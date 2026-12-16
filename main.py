@@ -1235,8 +1235,12 @@ class JaneWindow(QMainWindow):
 
         self.monitoring_active = True
         self._roll_button_visible = False
+        self._roll_button_was_seen = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
+        self._aura_reveal_pending = False
+        self._aura_reveal_frames = []
+        self.aura_capture_timer.stop()
         self.update_start_button()
         self.set_monitor_status("Looking for the Roblox window…")
         self.roll_detection_timer.start()
@@ -1244,8 +1248,12 @@ class JaneWindow(QMainWindow):
 
     def stop_monitoring(self):
         self.roll_detection_timer.stop()
+        self.aura_capture_timer.stop()
+        self._aura_reveal_pending = False
+        self._aura_reveal_frames = []
         self.monitoring_active = False
         self._roll_button_visible = False
+        self._roll_button_was_seen = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
         self.update_start_button()
@@ -1284,11 +1292,15 @@ class JaneWindow(QMainWindow):
             self._roll_match_hits = 0
             self._roll_match_misses += 1
             if self._roll_match_misses >= 2:
+                was_visible = self._roll_button_visible
                 self._roll_button_visible = False
+                if was_visible and self._roll_button_was_seen:
+                    self._roll_button_was_seen = False
+                    self.begin_aura_reveal_capture()
             self.set_monitor_status("Waiting for the Roblox window…")
             return
 
-        screenshot, capture_source, minimized = capture_window_frame(
+        screenshot, _color, capture_source, _minimized = capture_window_frame(
             window_handle
         )
         if screenshot is None:
@@ -1303,7 +1315,15 @@ class JaneWindow(QMainWindow):
             self._roll_match_hits += 1
             self._roll_match_misses = 0
             if not self._roll_button_visible and self._roll_match_hits >= 2:
+                # If the control returns during sampling, finish the reveal early
+                # only after a reasonable minimum sample window.
+                if self._aura_reveal_pending:
+                    elapsed = time.monotonic() - self._aura_reveal_started_at
+                    if elapsed >= 1.25 and len(self._aura_reveal_frames) >= 4:
+                        self.finish_aura_reveal()
+
                 self._roll_button_visible = True
+                self._roll_button_was_seen = True
                 self.set_monitor_status("Roll button detected")
                 self.notify_roll_button_detected()
             elif self._roll_button_visible:
@@ -1314,12 +1334,229 @@ class JaneWindow(QMainWindow):
             self._roll_match_hits = 0
             self._roll_match_misses += 1
             if self._roll_match_misses >= 2:
-                self._roll_button_visible = False
-            self.set_monitor_status("Watching Roblox · Roll not visible")
+                if self._roll_button_visible:
+                    self._roll_button_visible = False
+                    if self._roll_button_was_seen:
+                        self._roll_button_was_seen = False
+                        self.begin_aura_reveal_capture()
+                elif self._aura_reveal_pending:
+                    self.set_monitor_status("Aura reveal · checking frames…")
+                else:
+                    self.set_monitor_status("Watching Roblox · Roll not visible")
+
+    def _set_aura_library_status(self, message):
+        if hasattr(self, "aura_library_status_label"):
+            self.aura_library_status_label.setText(message)
+        if hasattr(self, "aura_sync_status_label"):
+            self.aura_sync_status_label.setText(message)
+
+    def load_aura_library_async(self):
+        if self._aura_library_loading:
+            return
+        self._aura_library_loading = True
+        self._set_aura_library_status("Loading local aura references…")
+        worker = FunctionWorker(
+            lambda: AuraReferenceLibrary(BASE_DIR / "assets" / "aura_library")
+        )
+        self._aura_library_worker = worker
+        worker.signals.finished.connect(self.on_aura_library_loaded)
+        worker.signals.failed.connect(self.on_aura_library_load_failed)
+        self.thread_pool.start(worker)
+
+    def on_aura_library_loaded(self, library):
+        self._aura_library_loading = False
+        self.aura_library = library
+        if library.ready:
+            message = (
+                f"Aura library ready · {len(library.auras)} auras · "
+                f"{library.reference_count} images"
+            )
+            self._set_aura_library_status(message)
+        else:
+            self._set_aura_library_status(
+                "Aura library not synced · use Sync aura references from Wiki in Settings"
+            )
+
+    def on_aura_library_load_failed(self, message):
+        self._aura_library_loading = False
+        self._set_aura_library_status(f"Could not load aura library: {message}")
+
+    def start_aura_library_sync(self):
+        if self.aura_sync_process is not None and (
+            self.aura_sync_process.state() != QProcess.ProcessState.NotRunning
+        ):
+            self._set_aura_library_status("Aura library sync is already running…")
+            return
+
+        script_path = BASE_DIR / "tools" / "sync_aura_library.py"
+        if not script_path.exists():
+            self._set_aura_library_status("Aura sync script was not found.")
+            return
+
+        process = QProcess(self)
+        self.aura_sync_process = process
+        process.setWorkingDirectory(str(BASE_DIR))
+        process.readyReadStandardOutput.connect(self.on_aura_sync_output)
+        process.readyReadStandardError.connect(self.on_aura_sync_error_output)
+        process.finished.connect(self.on_aura_sync_finished)
+        process.errorOccurred.connect(self.on_aura_sync_process_error)
+        self._set_aura_library_status("Syncing aura references from Sol's RNG Wiki…")
+        process.start(sys.executable, [str(script_path)])
+
+    def on_aura_sync_output(self):
+        if self.aura_sync_process is None:
+            return
+        output = bytes(self.aura_sync_process.readAllStandardOutput()).decode(
+            "utf-8", errors="replace"
+        ).strip()
+        if output:
+            last_line = output.splitlines()[-1]
+            self._set_aura_library_status(last_line[:220])
+
+    def on_aura_sync_error_output(self):
+        if self.aura_sync_process is None:
+            return
+        output = bytes(self.aura_sync_process.readAllStandardError()).decode(
+            "utf-8", errors="replace"
+        ).strip()
+        if output:
+            self._set_aura_library_status(output.splitlines()[-1][:220])
+
+    def on_aura_sync_process_error(self, error):
+        self._set_aura_library_status(
+            f"Wiki sync could not start: {self.aura_sync_process.errorString()}"
+        )
+
+    def on_aura_sync_finished(self, exit_code, exit_status):
+        self.aura_sync_process = None
+        if exit_code != 0:
+            self._set_aura_library_status(
+                "Aura sync did not finish successfully. Check the terminal output."
+            )
+            return
+        self._set_aura_library_status("Wiki references downloaded · loading images…")
+        self.load_aura_library_async()
+
+    def begin_aura_reveal_capture(self):
+        if self._aura_reveal_pending:
+            return
+        self._aura_reveal_pending = True
+        self._aura_reveal_frames = []
+        self._aura_reveal_attempts = 0
+        self._aura_reveal_started_at = time.monotonic()
+        self.aura_capture_timer.start()
+        self.set_monitor_status("Aura reveal detected · verifying visuals…")
+        self.aura_result_label.setText("Aura reveal detected · checking several frames…")
+
+    def capture_aura_reveal_frame(self):
+        if not self._aura_reveal_pending:
+            self.aura_capture_timer.stop()
+            return
+
+        window_handle, _title = find_roblox_window()
+        if not window_handle:
+            self.finish_aura_reveal("Roblox window disappeared during the reveal.")
+            return
+
+        _gray, color, capture_source, _minimized = capture_window_frame(
+            window_handle
+        )
+        self._aura_reveal_attempts += 1
+        if color is not None:
+            height, width = color.shape[:2]
+            scale = min(1.0, 900.0 / max(width, height))
+            if scale < 1.0:
+                color = cv2.resize(
+                    color,
+                    (max(1, round(width * scale)), max(1, round(height * scale))),
+                    interpolation=cv2.INTER_AREA,
+                )
+            self._aura_reveal_frames.append(color)
+
+        elapsed = time.monotonic() - self._aura_reveal_started_at
+        if elapsed >= 2.05 or len(self._aura_reveal_frames) >= 12:
+            self.finish_aura_reveal()
+
+    def finish_aura_reveal(self, reason=None):
+        if not self._aura_reveal_pending:
+            return
+        self.aura_capture_timer.stop()
+        self._aura_reveal_pending = False
+
+        frames = list(self._aura_reveal_frames)
+        self._aura_reveal_frames = []
+
+        if reason:
+            self.aura_result_label.setText(reason)
+            self.set_monitor_status(reason)
+            return
+
+        if self.aura_library is None or not self.aura_library.ready:
+            message = "Reveal captured · sync the Wiki aura library before identification."
+            self.aura_result_label.setText(message)
+            self.set_monitor_status("Reveal captured · aura library unavailable")
+            return
+
+        if len(frames) < 4:
+            message = "Reveal captured, but not enough fresh frames were available."
+            self.aura_result_label.setText(message)
+            self.set_monitor_status("Aura verification incomplete · insufficient frames")
+            return
+
+        self.set_monitor_status(
+            f"Comparing {len(frames)} reveal frames with Wiki references…"
+        )
+        worker = FunctionWorker(
+            lambda library=self.aura_library, samples=frames: library.recognize(samples)
+        )
+        self._aura_recognition_worker = worker
+        worker.signals.finished.connect(self.on_aura_recognition_finished)
+        worker.signals.failed.connect(self.on_aura_recognition_failed)
+        self.thread_pool.start(worker)
+
+    def on_aura_recognition_finished(self, result):
+        self._aura_recognition_worker = None
+        if result is None:
+            message = "Aura not identified · visual evidence was not consistent enough."
+            self.aura_result_label.setText(message)
+            self.set_monitor_status("Reveal checked · no reliable aura match")
+            return
+
+        name = result["name"]
+        tier = result.get("tier") or "Tier unavailable"
+        similarity = round(float(result["visual_score"]) * 100)
+        stability = round(float(result["stability"]) * 100)
+        points = result.get("star_points")
+        star_text = f" · {points}-point star" if points else ""
+        message = (
+            f"Possible aura: {name} · {tier}\n"
+            f"Visual similarity {similarity}% · frame agreement {stability}%{star_text}"
+        )
+        self.aura_result_label.setText(message)
+        self.set_monitor_status(f"Possible aura match · {name}")
+
+        notify = self.user_settings.value(
+            "macro/notify_aura", True, type=bool
+        )
+        if notify and self.tray_icon is not None:
+            self.tray_icon.showMessage(
+                "Possible aura match",
+                f"{name} · {tier} · visual similarity {similarity}%",
+                QSystemTrayIcon.MessageIcon.Information,
+                6000,
+            )
+
+    def on_aura_recognition_failed(self, message):
+        self._aura_recognition_worker = None
+        self.aura_result_label.setText(f"Aura verification failed: {message}")
+        self.set_monitor_status("Aura verification failed")
 
     def save_macro_configuration(self):
         self.user_settings.setValue(
             "macro/notify_roll", self.notify_roll_checkbox.isChecked()
+        )
+        self.user_settings.setValue(
+            "macro/notify_aura", self.notify_aura_checkbox.isChecked()
         )
         self.user_settings.setValue("macro/configured", True)
         self.user_settings.sync()
@@ -1583,15 +1820,19 @@ class JaneWindow(QMainWindow):
 
         activity_title = QLabel("Recent activity")
         activity_title.setObjectName("CardTitle")
-        activity_hint = QLabel("New discoveries will show up here.")
+        activity_hint = QLabel("Aura reveals confirmed by repeated visual checks.")
         activity_hint.setObjectName("Muted")
-        empty = QLabel("No recent activity")
-        empty.setObjectName("EmptyState")
-        empty.setAlignment(Qt.AlignCenter)
+        self.aura_result_label = QLabel("No aura reveals analyzed yet")
+        self.aura_result_label.setObjectName("EmptyState")
+        self.aura_result_label.setWordWrap(True)
+        self.aura_library_status_label = QLabel("Aura reference library: checking…")
+        self.aura_library_status_label.setObjectName("SmallMuted")
+        self.aura_library_status_label.setWordWrap(True)
 
         activity_layout.addWidget(activity_title)
         activity_layout.addWidget(activity_hint)
-        activity_layout.addWidget(empty, 1)
+        activity_layout.addWidget(self.aura_result_label, 1)
+        activity_layout.addWidget(self.aura_library_status_label)
 
         shortcuts = Card()
         shortcuts_layout = QVBoxLayout(shortcuts)
@@ -1674,6 +1915,24 @@ class JaneWindow(QMainWindow):
         self.notify_roll_checkbox.setChecked(
             self.user_settings.value("macro/notify_roll", True, type=bool)
         )
+        self.notify_aura_checkbox = QCheckBox(
+            "Show a Windows notification when an aura is recognized"
+        )
+        self.notify_aura_checkbox.setChecked(
+            self.user_settings.value("macro/notify_aura", True, type=bool)
+        )
+
+        self.aura_sync_status_label = QLabel(
+            "Aura library: checking local files…"
+        )
+        self.aura_sync_status_label.setObjectName("SmallMuted")
+        self.aura_sync_status_label.setWordWrap(True)
+
+        sync_aura_button = MotionButton("Sync aura references from Wiki")
+        sync_aura_button.setObjectName("SecondaryButton")
+        sync_aura_button.set_motion_icon_size(16)
+        sync_aura_button.setFixedWidth(250)
+        sync_aura_button.clicked.connect(self.start_aura_library_sync)
 
         self.settings_saved_note = QLabel(
             "Configuration saved."
@@ -1692,7 +1951,10 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(note)
         card_layout.addSpacing(8)
         card_layout.addWidget(self.notify_roll_checkbox)
+        card_layout.addWidget(self.notify_aura_checkbox)
         card_layout.addSpacing(4)
+        card_layout.addWidget(sync_aura_button, 0, Qt.AlignLeft)
+        card_layout.addWidget(self.aura_sync_status_label)
         card_layout.addWidget(save_button, 0, Qt.AlignLeft)
         card_layout.addWidget(self.settings_saved_note)
         card_layout.addStretch()
