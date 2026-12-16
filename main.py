@@ -163,7 +163,7 @@ def window_is_offscreen(window_handle):
         return False
 
 
-def move_window_no_activate(window_handle, x, y, width, height, show=True):
+def move_window_no_activate(window_handle, x, y, width, height):
     if sys.platform != "win32" or not window_handle:
         return False
     try:
@@ -177,9 +177,9 @@ def move_window_no_activate(window_handle, x, y, width, height, show=True):
         ]
         user32.SetWindowPos.restype = wintypes.BOOL
 
-        flags = 0x0004 | 0x0010 | 0x4000  # NOZORDER | NOACTIVATE | ASYNC
-        if show:
-            flags |= 0x0040  # SWP_SHOWWINDOW
+        # NOZORDER | NOACTIVATE; synchronous so the next capture sees
+        # the new bounds. The Roblox window must already be visible.
+        flags = 0x0004 | 0x0010
 
         return bool(user32.SetWindowPos(
             wintypes.HWND(int(window_handle)),
@@ -988,13 +988,16 @@ class JaneWindow(QMainWindow):
             )
             return
 
-        # Convert minimized/maximized Roblox into a normal window first.
-        was_maximized = window_is_maximized(window_handle)
-        if was_maximized or window_is_minimized(window_handle):
-            user32 = ctypes.WinDLL("user32", use_last_error=True)
-            user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
-            user32.ShowWindow.restype = ctypes.c_int
-            user32.ShowWindow(ctypes.c_void_p(int(window_handle)), 9)  # SW_RESTORE
+        # Only park a normal, windowed window. This avoids changing Roblox's
+        # minimized/maximized state or accidentally activating it.
+        if window_is_minimized(window_handle) or window_is_maximized(window_handle):
+            QMessageBox.information(
+                self,
+                "Use windowed mode first",
+                "Restore Roblox to a normal, non-maximized window before "
+                "parking it. Jane will preserve that exact window size and position.",
+            )
+            return
 
         rect = get_window_rect(window_handle)
         if rect is None:
@@ -1037,7 +1040,7 @@ class JaneWindow(QMainWindow):
         self._roblox_parked = True
         self._parked_roblox_handle = int(window_handle)
         self._parked_restore_rect = (left, top, width, height)
-        self._parked_was_maximized = was_maximized
+        self._parked_was_maximized = False
 
         saved = {
             "roblox/parked": True,
@@ -1046,7 +1049,7 @@ class JaneWindow(QMainWindow):
             "roblox/restore_top": top,
             "roblox/restore_width": width,
             "roblox/restore_height": height,
-            "roblox/was_maximized": was_maximized,
+            "roblox/was_maximized": False,
         }
         for key, value in saved.items():
             self.user_settings.setValue(key, value)
@@ -1091,12 +1094,6 @@ class JaneWindow(QMainWindow):
                     f"Windows could not restore the Roblox window (error {error_code})."
                 )
             return
-
-        if self._parked_was_maximized:
-            user32 = ctypes.WinDLL("user32", use_last_error=True)
-            user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
-            user32.ShowWindow.restype = ctypes.c_int
-            user32.ShowWindow(ctypes.c_void_p(int(handle)), 3)  # SW_MAXIMIZE
 
         self.clear_parked_window_state()
         self.refresh_roblox_status()
