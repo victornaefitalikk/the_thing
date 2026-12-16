@@ -2,12 +2,21 @@ import ctypes
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize, QTimer
+from PySide6.QtCore import (
+    QEasingCurve,
+    QParallelAnimationGroup,
+    QPropertyAnimation,
+    Qt,
+    QSize,
+    QTimer,
+    QRect,
+)
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QGridLayout,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -226,12 +235,80 @@ class JaneWindow(QMainWindow):
         self.setCentralWidget(root)
         self.apply_style()
 
+        # Prepare the intro effects before the window is shown so there is
+        # no one-frame flash of the fully-rendered interface.
+        self._intro_effects = []
+        self._intro_fade_animations = []
+        self._intro_window_group = None
+        self._prepare_intro_animation(sidebar, content_widget)
+
         # Window-title detection runs while Jane is open.
         self.roblox_timer = QTimer(self)
         self.roblox_timer.setInterval(1500)
         self.roblox_timer.timeout.connect(self.refresh_roblox_status)
         self.roblox_timer.start()
         self.refresh_roblox_status()
+
+    def _prepare_intro_animation(self, sidebar, content_widget):
+        """Set up layered opacity effects for the opening sequence."""
+        for widget in (sidebar, content_widget):
+            effect = QGraphicsOpacityEffect(widget)
+            widget.setGraphicsEffect(effect)
+            effect.setOpacity(0.0)
+            self._intro_effects.append(effect)
+
+        # Let the navigation icons and labels arrive one after another.
+        for button in self.nav_buttons:
+            effect = QGraphicsOpacityEffect(button)
+            button.setGraphicsEffect(effect)
+            effect.setOpacity(0.0)
+            self._intro_effects.append(effect)
+
+        self.setWindowOpacity(0.0)
+
+    def _fade_in(self, effect, delay_ms, duration_ms=380):
+        animation = QPropertyAnimation(effect, b"opacity", self)
+        animation.setDuration(duration_ms)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setEasingCurve(QEasingCurve.OutCubic)
+        self._intro_fade_animations.append(animation)
+        QTimer.singleShot(delay_ms, animation.start)
+
+    def start_intro_animation(self):
+        """Ease the window open, then fade in its sections and navigation."""
+        final_geometry = self.geometry()
+        start_width = int(final_geometry.width() * 0.96)
+        start_height = int(final_geometry.height() * 0.96)
+        start_x = final_geometry.x() + (final_geometry.width() - start_width) // 2
+        start_y = final_geometry.y() + (final_geometry.height() - start_height) // 2 + 12
+        start_geometry = QRect(start_x, start_y, start_width, start_height)
+
+        self.setGeometry(start_geometry)
+        self.setWindowOpacity(0.0)
+
+        geometry_animation = QPropertyAnimation(self, b"geometry", self)
+        geometry_animation.setDuration(560)
+        geometry_animation.setStartValue(start_geometry)
+        geometry_animation.setEndValue(final_geometry)
+        geometry_animation.setEasingCurve(QEasingCurve.OutCubic)
+
+        opacity_animation = QPropertyAnimation(self, b"windowOpacity", self)
+        opacity_animation.setDuration(430)
+        opacity_animation.setStartValue(0.0)
+        opacity_animation.setEndValue(1.0)
+        opacity_animation.setEasingCurve(QEasingCurve.OutCubic)
+
+        self._intro_window_group = QParallelAnimationGroup(self)
+        self._intro_window_group.addAnimation(geometry_animation)
+        self._intro_window_group.addAnimation(opacity_animation)
+        self._intro_window_group.start()
+
+        # Sidebar first, then the main page, followed by a subtle nav cascade.
+        self._fade_in(self._intro_effects[0], 100, 420)
+        self._fade_in(self._intro_effects[1], 230, 470)
+        for index, effect in enumerate(self._intro_effects[2:]):
+            self._fade_in(effect, 260 + index * 65, 340)
 
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
@@ -632,4 +709,5 @@ if __name__ == "__main__":
     app.setFont(QFont("Segoe UI", 10))
     window = JaneWindow()
     window.show()
+    QTimer.singleShot(0, window.start_intro_animation)
     sys.exit(app.exec())
