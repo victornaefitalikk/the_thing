@@ -100,6 +100,109 @@ def find_roblox_window():
         return None, None
 
 
+def get_window_rect(window_handle):
+    if sys.platform != "win32" or not window_handle:
+        return None
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetWindowRect.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+        ]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(
+            wintypes.HWND(int(window_handle)), ctypes.byref(rect)
+        ):
+            return None
+        return (rect.left, rect.top, rect.right, rect.bottom)
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
+
+
+def window_is_valid(window_handle):
+    if sys.platform != "win32" or not window_handle:
+        return False
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.IsWindow.argtypes = [ctypes.c_void_p]
+        user32.IsWindow.restype = ctypes.c_int
+        return bool(user32.IsWindow(ctypes.c_void_p(int(window_handle))))
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
+
+
+def window_is_offscreen(window_handle):
+    rect = get_window_rect(window_handle)
+    if rect is None:
+        return False
+    left, top, right, bottom = rect
+
+    if sys.platform != "win32":
+        return False
+
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        user32.GetSystemMetrics.restype = ctypes.c_int
+        virtual_left = user32.GetSystemMetrics(76)   # SM_XVIRTUALSCREEN
+        virtual_top = user32.GetSystemMetrics(77)    # SM_YVIRTUALSCREEN
+        virtual_width = user32.GetSystemMetrics(78)  # SM_CXVIRTUALSCREEN
+        virtual_height = user32.GetSystemMetrics(79) # SM_CYVIRTUALSCREEN
+        virtual_right = virtual_left + virtual_width
+        virtual_bottom = virtual_top + virtual_height
+
+        return (
+            right <= virtual_left
+            or left >= virtual_right
+            or bottom <= virtual_top
+            or top >= virtual_bottom
+        )
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
+
+
+def move_window_no_activate(window_handle, x, y, width, height, show=True):
+    if sys.platform != "win32" or not window_handle:
+        return False
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.SetWindowPos.argtypes = [
+            wintypes.HWND, wintypes.HWND,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.UINT,
+        ]
+        user32.SetWindowPos.restype = wintypes.BOOL
+
+        flags = 0x0004 | 0x0010 | 0x4000  # NOZORDER | NOACTIVATE | ASYNC
+        if show:
+            flags |= 0x0040  # SWP_SHOWWINDOW
+
+        return bool(user32.SetWindowPos(
+            wintypes.HWND(int(window_handle)),
+            None,
+            int(x), int(y), int(width), int(height),
+            flags,
+        ))
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
+
+
+def window_is_maximized(window_handle):
+    if sys.platform != "win32" or not window_handle:
+        return False
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.IsZoomed.argtypes = [ctypes.c_void_p]
+        user32.IsZoomed.restype = ctypes.c_int
+        return bool(user32.IsZoomed(ctypes.c_void_p(int(window_handle))))
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
+
+
 def window_is_minimized(window_handle):
     if sys.platform != "win32" or not window_handle:
         return False
@@ -297,6 +400,20 @@ def capture_window_frame(window_handle):
         return None, None, "Window not found", False
 
     minimized = window_is_minimized(window_handle)
+    offscreen = window_is_offscreen(window_handle)
+
+    # A parked window is still windowed, but it no longer intersects any
+    # monitor. Request a direct window render before attempting a screen grab.
+    if offscreen and not minimized:
+        gray, preview = _capture_with_printwindow(window_handle)
+        if gray is not None:
+            return gray, preview, "PrintWindow · parked off-screen", False
+        return (
+            None,
+            None,
+            "Roblox is parked off-screen, but Windows returned no fresh frame.",
+            False,
+        )
 
     # A minimized window cannot be grabbed from the visible desktop. Try
     # PrintWindow without restoring or bringing Roblox to the foreground.
@@ -603,6 +720,24 @@ class JaneWindow(QMainWindow):
         self.nav_buttons = []
         self.hero_panel = None
         self.user_settings = QSettings("Jane", "JaneDesktop")
+        self._roblox_parked = self.user_settings.value(
+            "roblox/parked", False, type=bool
+        )
+        self._parked_roblox_handle = self.user_settings.value(
+            "roblox/handle", 0, type=int
+        )
+        self._parked_restore_rect = tuple(
+            self.user_settings.value(key, 0, type=int)
+            for key in (
+                "roblox/restore_left",
+                "roblox/restore_top",
+                "roblox/restore_width",
+                "roblox/restore_height",
+            )
+        )
+        self._parked_was_maximized = self.user_settings.value(
+            "roblox/was_maximized", False, type=bool
+        )
         self.roll_template = load_roll_button_template()
         self.monitoring_active = False
         self.roblox_window_handle = None
@@ -813,6 +948,177 @@ class JaneWindow(QMainWindow):
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
 
+    def update_park_restore_button(self, window_handle=None):
+        if self._roblox_parked:
+            self.park_restore_button.setText("Bring Roblox back")
+            self.park_restore_button.setEnabled(
+                window_is_valid(self._parked_roblox_handle)
+            )
+        else:
+            self.park_restore_button.setText("Park Roblox off-screen")
+            self.park_restore_button.setEnabled(bool(window_handle))
+
+    def toggle_roblox_parking(self):
+        if self._roblox_parked:
+            self.restore_roblox_window()
+        else:
+            self.park_roblox_window()
+
+    def park_roblox_window(self):
+        if sys.platform != "win32":
+            QMessageBox.warning(
+                self, "Windows required",
+                "Off-screen window parking is only available on Windows."
+            )
+            return
+
+        window_handle, _title = find_roblox_window()
+        if not window_handle:
+            QMessageBox.information(
+                self, "Roblox not found",
+                "Open the Roblox game window before parking it."
+            )
+            self.refresh_roblox_status()
+            return
+
+        if window_is_offscreen(window_handle):
+            QMessageBox.information(
+                self, "Already off-screen",
+                "This Roblox window is already outside the visible desktop."
+            )
+            return
+
+        # Convert minimized/maximized Roblox into a normal window first.
+        was_maximized = window_is_maximized(window_handle)
+        if was_maximized or window_is_minimized(window_handle):
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            user32.ShowWindow.restype = ctypes.c_int
+            user32.ShowWindow(ctypes.c_void_p(int(window_handle)), 9)  # SW_RESTORE
+
+        rect = get_window_rect(window_handle)
+        if rect is None:
+            QMessageBox.warning(
+                self, "Could not read Roblox position",
+                "Windows did not return the Roblox window bounds."
+            )
+            return
+
+        left, top, right, bottom = rect
+        width = right - left
+        height = bottom - top
+        if width < 160 or height < 120:
+            QMessageBox.warning(
+                self, "Invalid Roblox window size",
+                "Jane could not read a usable Roblox window size."
+            )
+            return
+
+        # Use the virtual desktop origin so the window is fully beyond every
+        # connected monitor, including monitors positioned left of primary.
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        user32.GetSystemMetrics.restype = ctypes.c_int
+        virtual_left = user32.GetSystemMetrics(76)
+        virtual_top = user32.GetSystemMetrics(77)
+        park_x = virtual_left - width - 240
+        park_y = virtual_top - height - 240
+
+        if not move_window_no_activate(
+            window_handle, park_x, park_y, width, height
+        ):
+            error_code = ctypes.get_last_error()
+            QMessageBox.warning(
+                self, "Could not park Roblox",
+                f"Windows could not move the Roblox window (error {error_code})."
+            )
+            return
+
+        self._roblox_parked = True
+        self._parked_roblox_handle = int(window_handle)
+        self._parked_restore_rect = (left, top, width, height)
+        self._parked_was_maximized = was_maximized
+
+        saved = {
+            "roblox/parked": True,
+            "roblox/handle": int(window_handle),
+            "roblox/restore_left": left,
+            "roblox/restore_top": top,
+            "roblox/restore_width": width,
+            "roblox/restore_height": height,
+            "roblox/was_maximized": was_maximized,
+        }
+        for key, value in saved.items():
+            self.user_settings.setValue(key, value)
+        self.user_settings.sync()
+
+        self.update_park_restore_button(window_handle)
+        self.set_monitor_status(
+            "Roblox parked off-screen · still running as a window"
+        )
+
+    def restore_roblox_window(self, show_feedback=True):
+        if not self._roblox_parked:
+            return
+
+        handle = self._parked_roblox_handle
+        if not window_is_valid(handle):
+            self.clear_parked_window_state()
+            if show_feedback:
+                QMessageBox.information(
+                    self, "Roblox window not found",
+                    "The parked Roblox window is no longer available."
+                )
+            self.update_park_restore_button(self.roblox_window_handle)
+            return
+
+        left, top, width, height = self._parked_restore_rect
+        if width < 160 or height < 120:
+            self.clear_parked_window_state()
+            if show_feedback:
+                QMessageBox.warning(
+                    self, "Saved position unavailable",
+                    "Jane could not restore the saved Roblox window bounds."
+                )
+            self.update_park_restore_button(self.roblox_window_handle)
+            return
+
+        if not move_window_no_activate(handle, left, top, width, height):
+            error_code = ctypes.get_last_error()
+            if show_feedback:
+                QMessageBox.warning(
+                    self, "Could not restore Roblox",
+                    f"Windows could not restore the Roblox window (error {error_code})."
+                )
+            return
+
+        if self._parked_was_maximized:
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            user32.ShowWindow.restype = ctypes.c_int
+            user32.ShowWindow(ctypes.c_void_p(int(handle)), 3)  # SW_MAXIMIZE
+
+        self.clear_parked_window_state()
+        self.refresh_roblox_status()
+        self.set_monitor_status("Roblox restored to its previous position")
+
+    def clear_parked_window_state(self):
+        self._roblox_parked = False
+        self._parked_roblox_handle = 0
+        self._parked_restore_rect = (0, 0, 0, 0)
+        self._parked_was_maximized = False
+        for key in (
+            "roblox/parked",
+            "roblox/handle",
+            "roblox/restore_left",
+            "roblox/restore_top",
+            "roblox/restore_width",
+            "roblox/restore_height",
+            "roblox/was_maximized",
+        ):
+            self.user_settings.remove(key)
+        self.user_settings.sync()
+
     def set_monitor_status(self, message):
         self.monitor_status_label.setText(message)
 
@@ -1005,7 +1311,11 @@ class JaneWindow(QMainWindow):
 
         timestamp = datetime.now().strftime("%H:%M:%S")
         self._preview_timestamp = timestamp
-        state = "MINIMIZED" if minimized else "LIVE"
+        state = (
+            "PARKED"
+            if "parked off-screen" in capture_source
+            else "MINIMIZED" if minimized else "LIVE"
+        )
         self.preview_info_label.setText(
             f"{state} · {capture_source} · updated {timestamp}"
         )
@@ -1121,6 +1431,7 @@ class JaneWindow(QMainWindow):
         )
         self._roblox_detected = connected
 
+        self.update_park_restore_button(window_handle)
         self.session_status.setText(
             "Roblox detected" if connected else "Not detected"
         )
@@ -1217,6 +1528,18 @@ class JaneWindow(QMainWindow):
         self.register_intro_button(settings_button)
         settings_button.clicked.connect(lambda: self.navigate(3))
         actions.addWidget(settings_button)
+
+        self.park_restore_button = MotionButton(
+            "Bring Roblox back" if self._roblox_parked else "Park Roblox off-screen"
+        )
+        self.park_restore_button.setObjectName("SecondaryButton")
+        self.park_restore_button.setIcon(icon("overview.svg"))
+        self.park_restore_button.set_motion_icon_size(16)
+        self.park_restore_button.setFixedWidth(205)
+        self.register_intro_button(self.park_restore_button)
+        self.park_restore_button.clicked.connect(self.toggle_roblox_parking)
+        self.park_restore_button.setEnabled(self._roblox_parked)
+        actions.addWidget(self.park_restore_button)
         actions.addStretch()
         hero_text.addLayout(actions)
 
@@ -1395,6 +1718,8 @@ class JaneWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.stop_monitoring()
+        if self._roblox_parked:
+            self.restore_roblox_window(show_feedback=False)
         if hasattr(self, "hotkey_poll_timer"):
             self.hotkey_poll_timer.stop()
         if self._hotkey_user32 is not None:
