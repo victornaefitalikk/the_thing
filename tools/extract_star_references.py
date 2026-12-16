@@ -202,8 +202,31 @@ def get_file_metadata(file_name: str) -> dict | None:
 def reusable_license(name: str | None) -> bool:
     if not name:
         return False
-    normalized = name.lower().replace("-", "").replace(" ", "")
-    return "ccby" in normalized
+
+    normalized = re.sub(r"[^a-z0-9]", "", name.lower())
+    # Only accept licenses that permit redistribution and adaptations.
+    # Explicitly reject NonCommercial and NoDerivatives variants.
+    if "noncommercial" in normalized or "noderivatives" in normalized:
+        return False
+    if re.search(r"ccby(nc|nd)", normalized):
+        return False
+
+    explicit_cc = (
+        normalized.startswith("ccbysa")
+        or normalized.startswith("ccby") and not normalized.startswith("ccbync")
+        or (
+            "creativecommonsattribution" in normalized
+            and "sharealike" in normalized
+        )
+        or (
+            "creativecommonsattribution" in normalized
+            and "sharealike" not in normalized
+            and "noncommercial" not in normalized
+            and "noderivatives" not in normalized
+            and "nocreativederivatives" not in normalized
+        )
+    )
+    return bool(explicit_cc)
 
 
 def radial_star_points(contour: np.ndarray, center: tuple[float, float]) -> int | None:
