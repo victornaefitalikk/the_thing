@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ROOT / "assets" / "aura_library"
 STAR_DIR = LIBRARY / "stars"
 CONTEXT_DIR = LIBRARY / "star_context"
+ANNOTATED_DIR = STAR_DIR / "annotated"
 CATALOG_PATH = LIBRARY / "catalog.json"
 STAR_INDEX_PATH = STAR_DIR / "star_index.json"
 
@@ -521,15 +522,44 @@ def save_hit(
 
     STAR_DIR.mkdir(parents=True, exist_ok=True)
     CONTEXT_DIR.mkdir(parents=True, exist_ok=True)
+    ANNOTATED_DIR.mkdir(parents=True, exist_ok=True)
 
     star_path = STAR_DIR / star_name
     context_path = CONTEXT_DIR / context_name
+    annotated_name = f"{slug}__annotated_{number:02d}.jpg"
+    annotated_path = ANNOTATED_DIR / annotated_name
     if not cv2.imwrite(str(star_path), crop, [cv2.IMWRITE_JPEG_QUALITY, 94]):
         raise OSError(f"could not save {star_path}")
     if not cv2.imwrite(
         str(context_path), frame, [cv2.IMWRITE_JPEG_QUALITY, 90]
     ):
         raise OSError(f"could not save {context_path}")
+
+    annotated = frame.copy()
+    box_x, box_y, box_w, box_h = hit["bbox"]
+    cv2.rectangle(
+        annotated,
+        (box_x, box_y),
+        (box_x + box_w, box_y + box_h),
+        (70, 255, 160),
+        3,
+    )
+    label = f"{hit['point_count']}-point star · {hit['score']:.2f}"
+    text_y = max(28, box_y - 10)
+    cv2.putText(
+        annotated,
+        label,
+        (max(8, box_x), text_y),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.75,
+        (70, 255, 160),
+        2,
+        cv2.LINE_AA,
+    )
+    if not cv2.imwrite(
+        str(annotated_path), annotated, [cv2.IMWRITE_JPEG_QUALITY, 90]
+    ):
+        raise OSError(f"could not save {annotated_path}")
 
     attribution = {
         "source_page": spec["source_page"],
@@ -582,6 +612,7 @@ def save_hit(
         "detection_score": round(hit["score"], 4),
         "star_file": star_entry["file"],
         "context_file": context_entry["file"],
+        "annotated_file": f"stars/annotated/{annotated_name}",
         **attribution,
     }
 
