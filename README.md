@@ -54,16 +54,13 @@ The Wiki's Opening Cutscenes index has a separate video for many aura reveals. S
 
 Open the [Build aura star references workflow](https://github.com/victornaefitalikk/the_thing/actions/workflows/build-star-references.yml) in GitHub, select **Run workflow**, and keep the defaults to scan up to 80 videos with a 650 MB download budget. When it finishes successfully, the workflow commits the extracted references into the repository.
 
-The workflow produces:
+The workflow writes:
 
 ```text
-assets/aura_library/stars/          # padded crops around detected stars
-assets/aura_library/stars/annotated/ # context frames with star bounding boxes
-assets/aura_library/star_context/   # clean full-frame context
-assets/aura_library/stars/star_index.json # points, hue, bbox, timestamp, source/license
+assets/aura_library/stars/star_index.json
 ```
 
-It samples each video, searches around the centre of the frame, and keeps up to three strong star candidates per cutscene. Files without an explicit reusable CC BY or CC BY-SA license are skipped. A detection is a candidate, not guaranteed ground truth; inspect the annotated frames when tuning the matcher.
+For each cutscene, it samples frames, searches near the centre, and records up to three candidate detections with the frame timestamp, pixel and normalized bounding boxes, estimated point count, hue, shape score, and source file page. The original clips and extracted still images are not committed: Fandom treats non-text media separately, so an image/video license must be verified on the individual file page before redistributing frames. The coordinates are heuristic detections, not guaranteed ground truth.
 
 You can also run it locally from the repository folder:
 
