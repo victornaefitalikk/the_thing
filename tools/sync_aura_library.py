@@ -33,7 +33,7 @@ CATALOG_PATH = LIBRARY_DIR / "catalog.json"
 
 DIRECTORY_URL = "https://rollingsimulator.com/auras/"
 USER_AGENT = "JaneAuraReferenceSync/1.0 (local desktop companion; wiki image attribution retained)"
-WIKI_LICENSE = "CC BY-SA 4.0"
+WIKI_LICENSE_NOTE = "Check the linked original Wiki file page; reuse terms may vary by asset."
 IMAGE_HOST_SUFFIX = "static.wikia.nocookie.net"
 MAX_IMAGES_PER_AURA = 2
 
@@ -87,6 +87,7 @@ class ProfileParser(HTMLParser):
         self.page_text_parts: list[str] = []
         self.image_urls: list[str] = []
         self.wiki_urls: list[str] = []
+        self.file_page_urls: list[str] = []
         self._in_h1 = False
         self._anchor: dict | None = None
 
@@ -132,6 +133,8 @@ class ProfileParser(HTMLParser):
                 self._maybe_add_image(href)
             elif host.endswith("fandom.com") and "/wiki/" in urlparse(href).path:
                 self.wiki_urls.append(href)
+                if "/wiki/File:" in urlparse(href).path:
+                    self.file_page_urls.append(href)
 
             for image_url in self._anchor["images"]:
                 self._maybe_add_image(image_url)
@@ -144,7 +147,6 @@ class ProfileParser(HTMLParser):
         if (
             host.endswith(IMAGE_HOST_SUFFIX)
             and "/sol-rng/images/" in path
-            and path.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif"))
         ):
             if url not in self.image_urls:
                 self.image_urls.append(url)
@@ -185,7 +187,17 @@ def save_reference_image(url: str, destination: Path) -> bool:
 
 
 def extract_tier(page_text: str) -> str | None:
-    match = re.search(r"Aura profile\s*/\s*([A-Za-z][A-Za-z +:-]*)", page_text, re.I)
+    tiers = (
+        "Challenged+", "Dimensional", "Transcendent", "Glorious",
+        "Legendary", "Mythic", "Exalted", "Unique", "Epic", "Basic",
+        "Dev Exclusive", "Biome exclusive", "Event", "Unobtainable",
+    )
+    tier_pattern = "|".join(re.escape(tier) for tier in tiers)
+    match = re.search(
+        rf"Aura profile\s*/\s*({tier_pattern})(?=\s|$)",
+        page_text,
+        re.I,
+    )
     if not match:
         return None
     tier = match.group(1).strip()
@@ -241,11 +253,19 @@ def build_library(max_auras: int | None = None) -> int:
                     saved = False
 
                 if saved:
+                    file_page = (
+                        parser.file_page_urls[image_index - 1]
+                        if image_index - 1 < len(parser.file_page_urls)
+                        else None
+                    )
                     references.append({
                         "file": f"images/{filename}",
+                        "kind": "Collection" if image_index == 1 else "In-game",
                         "image_url": image_url,
                         "source_page": profile_url,
-                        "license": WIKI_LICENSE,
+                        "wiki_file_page": file_page,
+                        "license": None,
+                        "license_note": WIKI_LICENSE_NOTE,
                         "attribution": "Sol's RNG Wiki contributors",
                     })
                     total_images += 1
@@ -276,12 +296,12 @@ def build_library(max_auras: int | None = None) -> int:
         "schema_version": 1,
         "source_directory": DIRECTORY_URL,
         "source_wiki": "https://solsrngwiki.com/wiki/auras/",
-        "license": WIKI_LICENSE,
+        "license_note": WIKI_LICENSE_NOTE,
         "attribution": (
             "Aura names, metadata and reference images are adapted from "
-            "Sol's RNG Wiki. The wiki states that its content is available "
-            "under CC BY-SA 4.0. Each image entry retains its source URL "
-            "and profile page."
+            "Sol's RNG Wiki. Each reference retains its source image URL, "
+            "profile page and, where available, original Wiki file page. "
+            "Check the original file page for the applicable license."
         ),
         "synced_at": datetime.now(timezone.utc).isoformat(),
         "aura_count": len(entries),
@@ -300,12 +320,11 @@ images adapted from the community-maintained Sol's RNG Wiki.
 
 - Wiki: https://solsrngwiki.com/wiki/auras/
 - Image/profile index: {DIRECTORY_URL}
-- License stated by the wiki: {WIKI_LICENSE}
+- Reuse terms: check each linked original Wiki file page; they can vary by asset.
 - Original authors retain their rights.
-- Each catalog entry records its profile page and image source URL.
+- Each catalog entry records its profile page, image URL and original Wiki file page when available.
 
-If you redistribute this library or modifications, preserve this attribution
-and comply with CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+Preserve the source links and attribution when using or sharing this local library.
 """
     (LIBRARY_DIR / "ATTRIBUTION.md").write_text(attribution, encoding="utf-8")
 
