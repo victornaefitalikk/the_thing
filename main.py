@@ -1,6 +1,7 @@
 import base64
 import ctypes
 import sys
+import time
 
 import cv2
 import numpy as np
@@ -15,6 +16,12 @@ from PySide6.QtCore import (
     QSize,
     QTimer,
     QSettings,
+    QObject,
+    QRunnable,
+    QThreadPool,
+    QProcess,
+    Signal,
+    Slot,
 )
 from PySide6.QtGui import (
     QColor, QFont, QGuiApplication, QIcon, QImage, QLinearGradient,
@@ -38,6 +45,28 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from aura_recognition import AuraReferenceLibrary
+
+
+class WorkerSignals(QObject):
+    finished = Signal(object)
+    failed = Signal(str)
+
+
+class FunctionWorker(QRunnable):
+    def __init__(self, function):
+        super().__init__()
+        self.function = function
+        self.signals = WorkerSignals()
+
+    @Slot()
+    def run(self):
+        try:
+            self.signals.finished.emit(self.function())
+        except Exception as exc:
+            self.signals.failed.emit(str(exc))
+
 
 BASE_DIR = Path(__file__).resolve().parent
 ICON_DIR = BASE_DIR / "assets" / "icons"
@@ -215,25 +244,34 @@ def window_is_minimized(window_handle):
 
 
 def _frame_from_qimage(image):
-    """Convert a captured Qt image into a grayscale frame for recognition."""
+    """Convert a captured Qt image to grayscale and RGB recognition frames."""
     if image is None or image.isNull():
-        return None
+        return None, None
 
     gray_image = image.convertToFormat(QImage.Format.Format_Grayscale8)
-    bits = gray_image.constBits()
-    if hasattr(bits, "setsize"):
-        bits.setsize(gray_image.sizeInBytes())
-
-    rows = np.frombuffer(bits, dtype=np.uint8).reshape(
+    gray_bits = gray_image.constBits()
+    if hasattr(gray_bits, "setsize"):
+        gray_bits.setsize(gray_image.sizeInBytes())
+    gray_rows = np.frombuffer(gray_bits, dtype=np.uint8).reshape(
         gray_image.height(), gray_image.bytesPerLine()
     )
-    gray = rows[:, :gray_image.width()].copy()
+    gray = gray_rows[:, :gray_image.width()].copy()
 
-    # Uniform frames commonly mean a minimized DirectX window did not render.
+    rgb_image = image.convertToFormat(QImage.Format.Format_RGB888)
+    rgb_bits = rgb_image.constBits()
+    if hasattr(rgb_bits, "setsize"):
+        rgb_bits.setsize(rgb_image.sizeInBytes())
+    rgb_rows = np.frombuffer(rgb_bits, dtype=np.uint8).reshape(
+        rgb_image.height(), rgb_image.bytesPerLine()
+    )
+    rgb = rgb_rows[:, :rgb_image.width() * 3].reshape(
+        rgb_image.height(), rgb_image.width(), 3
+    ).copy()
+
     if gray.size == 0 or float(np.std(gray)) < 1.2:
-        return None
+        return None, None
 
-    return gray
+    return gray, rgb
 
 
 def _capture_with_printwindow(window_handle):
@@ -364,8 +402,9 @@ def _capture_with_printwindow(window_handle):
         ).copy()
         gray = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
         if gray.size == 0 or float(np.std(gray)) < 1.2:
-            return None
-        return gray
+            return None, None
+        rgb = cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
+        return gray, rgb
 
     except (AttributeError, OSError, TypeError, ValueError, cv2.error):
         return None
@@ -381,29 +420,29 @@ def _capture_with_printwindow(window_handle):
 
 
 def capture_window_frame(window_handle):
-    """Capture a Roblox frame for detection without displaying a live preview."""
+    """Capture grayscale for the Roll button and RGB for aura recognition."""
     if not window_handle:
-        return None, "Window not found", False
+        return None, None, "Window not found", False
 
     minimized = window_is_minimized(window_handle)
     offscreen = window_is_offscreen(window_handle)
 
     if offscreen and not minimized:
-        gray = _capture_with_printwindow(window_handle)
+        gray, color = _capture_with_printwindow(window_handle)
         if gray is not None:
-            return gray, "PrintWindow · parked off-screen", False
+            return gray, color, "PrintWindow · parked off-screen", False
         return (
-            None,
+            None, None,
             "Roblox is parked off-screen, but Windows returned no fresh frame.",
             False,
         )
 
     if minimized:
-        gray = _capture_with_printwindow(window_handle)
+        gray, color = _capture_with_printwindow(window_handle)
         if gray is not None:
-            return gray, "PrintWindow · minimized", True
+            return gray, color, "PrintWindow · minimized", True
         return (
-            None,
+            None, None,
             "Roblox is minimized, but Windows returned no fresh frame.",
             True,
         )
@@ -412,17 +451,17 @@ def capture_window_frame(window_handle):
         for screen in QGuiApplication.screens():
             pixmap = screen.grabWindow(int(window_handle))
             if not pixmap.isNull():
-                gray = _frame_from_qimage(pixmap.toImage())
+                gray, color = _frame_from_qimage(pixmap.toImage())
                 if gray is not None:
-                    return gray, "Window capture", False
+                    return gray, color, "Window capture", False
     except (RuntimeError, ValueError, TypeError):
         pass
 
-    gray = _capture_with_printwindow(window_handle)
+    gray, color = _capture_with_printwindow(window_handle)
     if gray is not None:
-        return gray, "PrintWindow", False
+        return gray, color, "PrintWindow", False
 
-    return None, "Window capture returned no usable frame.", False
+    return None, None, "Window capture returned no usable frame.", False
 
 
 def load_roll_button_template():
@@ -722,6 +761,17 @@ class JaneWindow(QMainWindow):
         self._roll_button_visible = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
+        self._roll_button_was_seen = False
+        self._aura_reveal_frames = []
+        self._aura_reveal_attempts = 0
+        self._aura_reveal_started_at = 0.0
+        self._aura_reveal_pending = False
+        self._aura_library_loading = False
+        self.aura_library = None
+        self._aura_library_worker = None
+        self._aura_recognition_worker = None
+        self.thread_pool = QThreadPool.globalInstance()
+        self.aura_sync_process = None
         self._registered_hotkeys = []
         self._hotkey_user32 = None
         self._hotkey_message_type = None
@@ -868,12 +918,17 @@ class JaneWindow(QMainWindow):
         self.roblox_timer.start()
 
         self.roll_detection_timer = QTimer(self)
-        self.roll_detection_timer.setInterval(650)
+        self.roll_detection_timer.setInterval(260)
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
+
+        self.aura_capture_timer = QTimer(self)
+        self.aura_capture_timer.setInterval(165)
+        self.aura_capture_timer.timeout.connect(self.capture_aura_reveal_frame)
 
         self._setup_tray_notifications()
         self.register_global_hotkeys()
         self.refresh_roblox_status()
+        self.load_aura_library_async()
 
     def register_intro_button(self, button):
         """Hide a control initially so it can expand smoothly during startup."""
