@@ -1417,6 +1417,14 @@ class JaneWindow(QMainWindow):
                 self.stop_monitoring()
 
     def refresh_roblox_status(self):
+        # A persisted parked handle can become stale if Roblox was closed
+        # while Jane was not running. Clear it so a new session can be parked.
+        if (
+            self._roblox_parked
+            and not window_is_valid(self._parked_roblox_handle)
+        ):
+            self.clear_parked_window_state()
+
         window_handle, _window_title = find_roblox_window()
         self.roblox_window_handle = window_handle
         connected = window_handle is not None
