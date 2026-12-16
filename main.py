@@ -1,7 +1,6 @@
 import base64
 import ctypes
 import sys
-from datetime import datetime
 
 import cv2
 import numpy as np
@@ -19,7 +18,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QFont, QGuiApplication, QIcon, QImage, QLinearGradient,
-    QPainter, QPen, QPixmap, QRadialGradient,
+    QPainter, QPen, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -216,11 +215,10 @@ def window_is_minimized(window_handle):
 
 
 def _frame_from_qimage(image):
-    """Convert a Qt image into a matcher frame and a safe preview copy."""
+    """Convert a captured Qt image into a grayscale frame for recognition."""
     if image is None or image.isNull():
-        return None, None
+        return None
 
-    rgb_image = image.convertToFormat(QImage.Format.Format_RGB32)
     gray_image = image.convertToFormat(QImage.Format.Format_Grayscale8)
     bits = gray_image.constBits()
     if hasattr(bits, "setsize"):
@@ -233,19 +231,15 @@ def _frame_from_qimage(image):
 
     # Uniform frames commonly mean a minimized DirectX window did not render.
     if gray.size == 0 or float(np.std(gray)) < 1.2:
-        return None, None
+        return None
 
-    return gray, rgb_image.copy()
+    return gray
 
 
 def _capture_with_printwindow(window_handle):
-    """Ask Windows to render the window into an off-screen bitmap.
-
-    This is attempted for minimized windows too, but GPU-rendered games may
-    return a blank frame when Windows/the game has stopped painting.
-    """
+    """Ask Windows to render the target window into an off-screen bitmap."""
     if sys.platform != "win32" or not window_handle:
-        return None, None
+        return None
 
     from ctypes import wintypes
 
@@ -265,7 +259,10 @@ def _capture_with_printwindow(window_handle):
         ]
 
     class BitmapInfo(ctypes.Structure):
-        _fields_ = [("bmiHeader", BitmapInfoHeader), ("bmiColors", wintypes.DWORD * 3)]
+        _fields_ = [
+            ("bmiHeader", BitmapInfoHeader),
+            ("bmiColors", wintypes.DWORD * 3),
+        ]
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -304,12 +301,12 @@ def _capture_with_printwindow(window_handle):
     hwnd = ctypes.c_void_p(int(window_handle))
     rect = wintypes.RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-        return None, None
+        return None
 
     width = rect.right - rect.left
     height = rect.bottom - rect.top
     if width < 2 or height < 2 or width > 6000 or height > 6000:
-        return None, None
+        return None
 
     screen_dc = None
     memory_dc = None
@@ -319,36 +316,34 @@ def _capture_with_printwindow(window_handle):
     try:
         screen_dc = user32.GetDC(None)
         if not screen_dc:
-            return None, None
+            return None
 
         memory_dc = gdi32.CreateCompatibleDC(screen_dc)
         bitmap = gdi32.CreateCompatibleBitmap(screen_dc, width, height)
         if not memory_dc or not bitmap:
-            return None, None
+            return None
 
         previous_object = gdi32.SelectObject(memory_dc, bitmap)
         if not previous_object:
-            return None, None
+            return None
 
-        # PW_RENDERFULLCONTENT asks DWM to include rendered client content.
+        # PW_RENDERFULLCONTENT requests the DWM-rendered window contents.
         rendered = user32.PrintWindow(hwnd, memory_dc, 0x00000002)
         if not rendered:
             rendered = user32.PrintWindow(hwnd, memory_dc, 0)
-
         if not rendered:
-            return None, None
+            return None
 
         info = BitmapInfo()
         info.bmiHeader.biSize = ctypes.sizeof(BitmapInfoHeader)
         info.bmiHeader.biWidth = width
-        info.bmiHeader.biHeight = -height  # top-down pixel rows
+        info.bmiHeader.biHeight = -height
         info.bmiHeader.biPlanes = 1
         info.bmiHeader.biBitCount = 32
-        info.bmiHeader.biCompression = 0  # BI_RGB
+        info.bmiHeader.biCompression = 0
         info.bmiHeader.biSizeImage = width * height * 4
 
         pixel_buffer = (ctypes.c_ubyte * (width * height * 4))()
-        # GetDIBits requires the bitmap to be deselected from its DC.
         gdi32.SelectObject(memory_dc, previous_object)
         previous_object = None
 
@@ -362,27 +357,18 @@ def _capture_with_printwindow(window_handle):
             0,
         )
         if copied_lines <= 0:
-            return None, None
+            return None
 
         bgra = np.ctypeslib.as_array(pixel_buffer).reshape(
             height, width, 4
         ).copy()
         gray = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
         if gray.size == 0 or float(np.std(gray)) < 1.2:
-            return None, None
-
-        rgb = cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
-        preview = QImage(
-            rgb.data,
-            width,
-            height,
-            int(rgb.strides[0]),
-            QImage.Format.Format_RGB888,
-        ).copy()
-        return gray, preview
+            return None
+        return gray
 
     except (AttributeError, OSError, TypeError, ValueError, cv2.error):
-        return None, None
+        return None
     finally:
         if memory_dc and previous_object:
             gdi32.SelectObject(memory_dc, previous_object)
@@ -395,56 +381,48 @@ def _capture_with_printwindow(window_handle):
 
 
 def capture_window_frame(window_handle):
-    """Capture one Roblox frame, preferring a non-activating minimized path."""
+    """Capture a Roblox frame for detection without displaying a live preview."""
     if not window_handle:
-        return None, None, "Window not found", False
+        return None, "Window not found", False
 
     minimized = window_is_minimized(window_handle)
     offscreen = window_is_offscreen(window_handle)
 
-    # A parked window is still windowed, but it no longer intersects any
-    # monitor. Request a direct window render before attempting a screen grab.
     if offscreen and not minimized:
-        gray, preview = _capture_with_printwindow(window_handle)
+        gray = _capture_with_printwindow(window_handle)
         if gray is not None:
-            return gray, preview, "PrintWindow · parked off-screen", False
+            return gray, "PrintWindow · parked off-screen", False
         return (
-            None,
             None,
             "Roblox is parked off-screen, but Windows returned no fresh frame.",
             False,
         )
 
-    # A minimized window cannot be grabbed from the visible desktop. Try
-    # PrintWindow without restoring or bringing Roblox to the foreground.
     if minimized:
-        gray, preview = _capture_with_printwindow(window_handle)
+        gray = _capture_with_printwindow(window_handle)
         if gray is not None:
-            return gray, preview, "PrintWindow · minimized", True
+            return gray, "PrintWindow · minimized", True
         return (
-            None,
             None,
             "Roblox is minimized, but Windows returned no fresh frame.",
             True,
         )
 
-    # Normal window capture works when the game is visible.
     try:
         for screen in QGuiApplication.screens():
             pixmap = screen.grabWindow(int(window_handle))
             if not pixmap.isNull():
-                gray, preview = _frame_from_qimage(pixmap.toImage())
+                gray = _frame_from_qimage(pixmap.toImage())
                 if gray is not None:
-                    return gray, preview, "Window capture", False
+                    return gray, "Window capture", False
     except (RuntimeError, ValueError, TypeError):
         pass
 
-    # Fallback for occluded windows when the app supports WM_PRINT.
-    gray, preview = _capture_with_printwindow(window_handle)
+    gray = _capture_with_printwindow(window_handle)
     if gray is not None:
-        return gray, preview, "PrintWindow", False
+        return gray, "PrintWindow", False
 
-    return None, None, "Window capture returned no usable frame.", False
+    return None, "Window capture returned no usable frame.", False
 
 
 def load_roll_button_template():
@@ -747,8 +725,6 @@ class JaneWindow(QMainWindow):
         self._registered_hotkeys = []
         self._hotkey_user32 = None
         self._hotkey_message_type = None
-        self._preview_pixmap = None
-        self._preview_timestamp = None
         self._intro_buttons = []
         self._intro_animations = []
         self._window_fade_animation = None
@@ -1255,18 +1231,15 @@ class JaneWindow(QMainWindow):
             if self._roll_match_misses >= 2:
                 self._roll_button_visible = False
             self.set_monitor_status("Waiting for the Roblox window…")
-            self.mark_preview_stale("Roblox window not found · preview paused")
             return
 
-        screenshot, preview, capture_source, minimized = capture_window_frame(
+        screenshot, capture_source, minimized = capture_window_frame(
             window_handle
         )
         if screenshot is None:
             self.set_monitor_status(capture_source)
-            self.mark_preview_stale(capture_source)
             return
 
-        self.update_roblox_preview(preview, capture_source, minimized)
         matched, confidence = find_roll_button_match(
             screenshot, self.roll_template
         )
@@ -1288,55 +1261,6 @@ class JaneWindow(QMainWindow):
             if self._roll_match_misses >= 2:
                 self._roll_button_visible = False
             self.set_monitor_status("Watching Roblox · Roll not visible")
-
-    def mark_preview_stale(self, reason):
-        if self._preview_timestamp is None:
-            self.preview_info_label.setText(f"NO FRAME · {reason}")
-        else:
-            self.preview_info_label.setText(
-                f"STALE · last fresh frame {self._preview_timestamp} · {reason}"
-            )
-
-    def update_roblox_preview(self, image, capture_source, minimized):
-        if image is None:
-            return
-
-        pixmap = QPixmap.fromImage(image)
-        if pixmap.isNull():
-            self.preview_info_label.setText("Captured frame could not be displayed")
-            return
-
-        self._preview_pixmap = pixmap
-        self.preview_image.setText("")
-        self.preview_image.setPixmap(
-            pixmap.scaled(
-                self.preview_image.size(),
-                Qt.KeepAspectRatio,
-                Qt.SmoothTransformation,
-            )
-        )
-
-        timestamp = datetime.now().strftime("%H:%M:%S")
-        self._preview_timestamp = timestamp
-        state = (
-            "PARKED"
-            if "parked off-screen" in capture_source
-            else "MINIMIZED" if minimized else "LIVE"
-        )
-        self.preview_info_label.setText(
-            f"{state} · {capture_source} · updated {timestamp}"
-        )
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if getattr(self, "_preview_pixmap", None) is not None:
-            self.preview_image.setPixmap(
-                self._preview_pixmap.scaled(
-                    self.preview_image.size(),
-                    Qt.KeepAspectRatio,
-                    Qt.SmoothTransformation,
-                )
-            )
 
     def save_macro_configuration(self):
         self.user_settings.setValue(
@@ -1602,28 +1526,18 @@ class JaneWindow(QMainWindow):
         activity_layout.setContentsMargins(17, 16, 17, 16)
         activity_layout.setSpacing(10)
 
-        activity_title = QLabel("Roblox live preview")
+        activity_title = QLabel("Recent activity")
         activity_title.setObjectName("CardTitle")
-        activity_hint = QLabel(
-            "Frames captured from the Roblox window appear here."
-        )
+        activity_hint = QLabel("New discoveries will show up here.")
         activity_hint.setObjectName("Muted")
-
-        self.preview_image = QLabel("Start detection to preview Roblox")
-        self.preview_image.setObjectName("PreviewFrame")
-        self.preview_image.setAlignment(Qt.AlignCenter)
-        self.preview_image.setMinimumSize(300, 190)
-        self.preview_image.setWordWrap(True)
-
-        self.preview_info_label = QLabel("Waiting for a capture")
-        self.preview_info_label.setObjectName("SmallMuted")
-        self.preview_info_label.setWordWrap(True)
+        empty = QLabel("No recent activity")
+        empty.setObjectName("EmptyState")
+        empty.setAlignment(Qt.AlignCenter)
 
         activity_layout.addWidget(activity_title)
         activity_layout.addWidget(activity_hint)
-        activity_layout.addWidget(self.preview_image, 1)
-        activity_layout.addWidget(self.preview_info_label)
-        
+        activity_layout.addWidget(empty, 1)
+
         shortcuts = Card()
         shortcuts_layout = QVBoxLayout(shortcuts)
         shortcuts_layout.setContentsMargins(17, 16, 17, 16)
