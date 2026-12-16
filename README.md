@@ -26,6 +26,7 @@ py main.py
 - Start and stop visual monitoring from the dashboard
 - Global hotkeys: F7 starts monitoring and F8 stops it
 - Visual matching for the supplied Roll-button reference image
+- Live Roblox preview in the dashboard, with a minimized-window PrintWindow fallback where supported
 - Optional Windows notification when the Roll button appears
 - First-run setup recommendation before the first unconfigured start
 
@@ -37,6 +38,6 @@ The first time you start without saving a configuration, Jane recommends reviewi
 
 ## Notes
 
-- Keep the Roblox game window visible while testing screen capture. Minimized or protected windows may not provide a usable screenshot.
+- Keep Roblox visible for the most reliable capture. When minimized, Jane tries the Windows PrintWindow fallback without restoring the game; some GPU-rendered windows may still return no fresh frame. In that case the preview keeps the last image and clearly labels it stale.
 - F7 and F8 are registered as global hotkeys while Jane is running.
 - If the screen capture or template match is unavailable, Jane reports that in the dashboard instead of clicking or interacting with Roblox.
