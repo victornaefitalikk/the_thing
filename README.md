@@ -1,12 +1,12 @@
 # Jane — Sol's RNG Companion
 
-The first desktop UI prototype for Jane, built with Python and PySide6.
+Jane is a Windows desktop companion built with Python and PySide6.
 
 ## Run on Windows 11
 
 1. Install Python 3.11 or newer.
 2. Open a terminal in this folder.
-3. Install the dependency:
+3. Install the dependencies:
 
 ```powershell
 py -m pip install -r requirements.txt
@@ -18,12 +18,25 @@ py -m pip install -r requirements.txt
 py main.py
 ```
 
-## Current prototype
+## Current features
 
-- Dark desktop layout with sidebar navigation
-- Overview dashboard
-- Aura and inventory placeholder pages
-- Basic settings page
-- Offline session indicator
+- Dark desktop interface with sidebar navigation
+- Overview dashboard and settings page
+- Roblox game-window detection by window title
+- Start and stop visual monitoring from the dashboard
+- Global hotkeys: F7 starts monitoring and F8 stops it
+- Visual matching for the supplied Roll-button reference image
+- Optional Windows notification when the Roll button appears
+- First-run setup recommendation before the first unconfigured start
 
-This is a UI-only prototype. It does not connect to Roblox, read game memory, automate gameplay, or modify the game. The next step is to refine the visual design against the Roblox Studio reference and then add supported, user-controlled features.
+## Visual monitor scope
+
+The current monitor captures the visible Roblox window and compares its pixels with the supplied Roll-button reference image. It confirms a match across consecutive scans before notifying. It does not click the Roll button, send game inputs, inspect Roblox memory, or modify the game.
+
+The first time you start without saving a configuration, Jane recommends reviewing Settings. You can save the notification preference there.
+
+## Notes
+
+- Keep the Roblox game window visible while testing screen capture. Minimized or protected windows may not provide a usable screenshot.
+- F7 and F8 are registered as global hotkeys while Jane is running.
+- If the screen capture or template match is unavailable, Jane reports that in the dashboard instead of clicking or interacting with Roblox.
