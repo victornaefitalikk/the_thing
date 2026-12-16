@@ -15,18 +15,6 @@ import cv2
 import numpy as np
 
 
-EXPECTED_STAR_POINTS = {
-    "unique": 4,
-    "legendary": 4,
-    "mythic": 8,
-    "exalted": 8,
-}
-
-
-def _normalize_tier(value: str | None) -> str:
-    return (value or "").strip().lower().replace("+", " plus")
-
-
 def _center_crops(frame: np.ndarray) -> list[np.ndarray]:
     height, width = frame.shape[:2]
     crops = []
@@ -231,6 +219,7 @@ class AuraReferenceLibrary:
 
                 hist = _hsv_histogram(image)
                 descriptors = _orb_descriptors(image)
+                reference_star_points, reference_star_hue = _detect_star_geometry(image)
                 background_luma, background_saturation = _background_signature(image)
                 hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
                 saturated_hues = hsv[:, :, 0][hsv[:, :, 1] > 55]
@@ -242,6 +231,8 @@ class AuraReferenceLibrary:
                     "kind": image_entry.get("kind", "unknown"),
                     "hist": hist,
                     "descriptors": descriptors,
+                    "star_points": reference_star_points,
+                    "star_hue": reference_star_hue,
                     "background_luma": background_luma,
                     "background_saturation": background_saturation,
                     "dominant_hue": dominant_hue,
@@ -320,7 +311,20 @@ class AuraReferenceLibrary:
             reference["descriptors"],
             self._orb,
         )
-        return 0.76 * coarse_score + 0.24 * orb_score
+
+        # Compare star silhouettes only when the reference actually contains
+        # a recognizable star. Collection art without a star stays neutral.
+        star_score = 0.5
+        observed_points = signature["star_points"]
+        reference_points = reference["star_points"]
+        if observed_points is not None and reference_points is not None:
+            star_score = 1.0 if observed_points == reference_points else 0.0
+
+        return (
+            0.70 * coarse_score
+            + 0.22 * orb_score
+            + 0.08 * star_score
+        )
 
     def _score_aura(self, signature: dict, aura: dict) -> float:
         visual_score = max(
@@ -328,19 +332,8 @@ class AuraReferenceLibrary:
             for reference in aura["references"]
         )
 
-        expected_points = EXPECTED_STAR_POINTS.get(
-            _normalize_tier(aura.get("tier"))
-        )
-        detected_points = signature["star_points"]
-
-        # Star geometry is supporting evidence only because custom stars,
-        # starless cutscenes and special aura variants exist.
-        if expected_points is not None and detected_points is not None:
-            if expected_points == detected_points:
-                visual_score += 0.075
-            else:
-                visual_score -= 0.055
-
+        # The per-image star comparison above is supporting evidence only.
+        # Do not assume all auras in a rarity tier share an identical cutscene.
         return float(np.clip(visual_score, 0.0, 1.0))
 
     def recognize(self, frames: list[np.ndarray]) -> dict | None:
