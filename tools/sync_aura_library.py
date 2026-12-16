@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Build Jane's local aura reference library from wiki-sourced visual archives.
-
-The directory and profile pages are from Sol's RNG Rolling Simulator. Its
-profile pages identify their Collection/In-game images as Sol's RNG Wiki
-assets and link each preview back to the source wiki file/page.
+"""Sync aura reference images directly from the Sol's RNG Wiki.
 
 Run from the repository root:
     py tools/sync_aura_library.py
-    py tools/sync_aura_library.py --max-auras 30
+    py tools/sync_aura_library.py --max-auras 25
+
+The synchronizer reads the Wiki's Auras index and individual aura pages.
+It preserves a source page and image URL for each local reference.
 """
 from __future__ import annotations
 
@@ -18,10 +17,10 @@ import sys
 import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
-from io import BytesIO
 
 from PIL import Image, UnidentifiedImageError
 
@@ -31,143 +30,218 @@ LIBRARY_DIR = ROOT / "assets" / "aura_library"
 IMAGE_DIR = LIBRARY_DIR / "images"
 CATALOG_PATH = LIBRARY_DIR / "catalog.json"
 
-DIRECTORY_URL = "https://rollingsimulator.com/auras/"
-USER_AGENT = "JaneAuraReferenceSync/1.0 (local desktop companion; wiki image attribution retained)"
-WIKI_LICENSE_NOTE = "Check the linked original Wiki file page; reuse terms may vary by asset."
-IMAGE_HOST_SUFFIX = "static.wikia.nocookie.net"
-MAX_IMAGES_PER_AURA = 2
+WIKI_BASE = "https://solsrngwiki.com"
+AURAS_INDEX_URL = f"{WIKI_BASE}/wiki/auras/"
+IMAGE_HOST = "static.wikia.nocookie.net"
+USER_AGENT = "JaneDesktopAuraLibrary/1.0 (local visual reference sync)"
+WIKI_LICENSE = "CC BY-SA 4.0"
+MAX_REFERENCES_PER_AURA = 4
+EXCLUDED_SLUGS = {
+    "auras", "collection", "settings", "items", "effects", "biomes",
+    "npcs", "npc", "events", "special-auras", "special", "index",
+}
 
 
 def fetch_text(url: str) -> str:
     request = Request(url, headers={"User-Agent": USER_AGENT})
-    with urlopen(request, timeout=25) as response:
-        charset = response.headers.get_content_charset() or "utf-8"
-        return response.read().decode(charset, errors="replace")
+    with urlopen(request, timeout=30) as response:
+        encoding = response.headers.get_content_charset() or "utf-8"
+        return response.read().decode(encoding, errors="replace")
 
 
 def fetch_bytes(url: str) -> bytes:
     request = Request(url, headers={"User-Agent": USER_AGENT})
-    with urlopen(request, timeout=35) as response:
+    with urlopen(request, timeout=40) as response:
         return response.read()
 
 
-def clean_slug(value: str) -> str:
-    value = value.strip("/").lower()
-    return re.sub(r"[^a-z0-9-]+", "-", value).strip("-")
+def canonical_wiki_page(url: str) -> str | None:
+    absolute = urljoin(WIKI_BASE, url)
+    parsed = urlparse(absolute)
+    if parsed.netloc.lower() not in ("solsrngwiki.com", "www.solsrngwiki.com"):
+        return None
+
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) != 2 or parts[0].lower() != "wiki":
+        return None
+    slug = parts[1].lower()
+    if slug in EXCLUDED_SLUGS or slug.startswith("category:"):
+        return None
+    return f"{WIKI_BASE}/wiki/{parts[1].strip('/')}/"
 
 
-class DirectoryParser(HTMLParser):
+def slug_from_url(url: str) -> str:
+    path = urlparse(url).path.rstrip("/")
+    return re.sub(r"[^a-z0-9-]+", "-", path.split("/")[-1].lower()).strip("-")
+
+
+def normalize_image_url(url: str, page_url: str) -> str | None:
+    absolute = urljoin(page_url, url.strip())
+    parsed = urlparse(absolute)
+    if parsed.netloc.lower() != IMAGE_HOST:
+        return None
+    if "/sol-rng/images/" not in parsed.path.lower():
+        return None
+    if parsed.path.lower().endswith(".svg"):
+        return None
+    return absolute
+
+
+def _image_candidates(attrs: dict[str, str]) -> list[str]:
+    candidates = []
+    for key in ("data-src", "data-lazy-src", "data-original", "src"):
+        value = attrs.get(key)
+        if value:
+            candidates.append(value)
+
+    srcset = attrs.get("srcset")
+    if srcset:
+        for candidate in srcset.split(","):
+            url = candidate.strip().split(" ", 1)[0]
+            if url:
+                candidates.append(url)
+
+    return candidates
+
+
+class AurasIndexParser(HTMLParser):
+    """Collect profile links from the Wiki's own Auras page."""
+
     def __init__(self) -> None:
         super().__init__()
-        self.profile_urls: set[str] = set()
-        self._anchor_href: str | None = None
+        self.profile_pages: dict[str, str] = {}
+        self._anchor: dict | None = None
 
     def handle_starttag(self, tag: str, attrs) -> None:
         values = dict(attrs)
         if tag == "a":
             href = values.get("href")
             if href:
-                absolute = urljoin(DIRECTORY_URL, href)
-                parsed = urlparse(absolute)
-                parts = [part for part in parsed.path.split("/") if part]
-                if (
-                    parsed.netloc.endswith("rollingsimulator.com")
-                    and len(parts) == 2
-                    and parts[0] == "auras"
-                    and clean_slug(parts[1])
-                ):
-                    self.profile_urls.add(absolute.split("?")[0])
+                page = canonical_wiki_page(href)
+                self._anchor = {"page": page, "text": [], "has_image": False}
+        elif tag == "img" and self._anchor is not None:
+            self._anchor["has_image"] = True
+
+    def handle_data(self, data: str) -> None:
+        if self._anchor is not None and data.strip():
+            self._anchor["text"].append(data.strip())
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self._anchor is not None:
+            page = self._anchor.get("page")
+            text = " ".join(self._anchor.get("text", [])).strip()
+            if page and (text or self._anchor.get("has_image")):
+                self.profile_pages[page] = text
+            self._anchor = None
 
 
-class ProfileParser(HTMLParser):
+class AuraPageParser(HTMLParser):
+    """Extract page heading, tier text, Wiki images and file-page links."""
+
     def __init__(self, page_url: str) -> None:
         super().__init__()
         self.page_url = page_url
-        self.title_parts: list[str] = []
-        self.page_text_parts: list[str] = []
-        self.image_urls: list[str] = []
-        self.wiki_urls: list[str] = []
-        self.file_page_urls: list[str] = []
-        self._in_h1 = False
+        self.heading_parts: list[str] = []
+        self.text_parts: list[str] = []
+        self.images: list[dict] = []
+        self.file_pages: list[str] = []
+        self._heading_level: str | None = None
+        self._heading_parts_current: list[str] = []
         self._anchor: dict | None = None
+        self._last_section = ""
 
     def handle_starttag(self, tag: str, attrs) -> None:
         values = dict(attrs)
-        if tag == "h1":
-            self._in_h1 = True
+        if tag in ("h1", "h2", "h3", "h4"):
+            self._heading_level = tag
+            self._heading_parts_current = []
+
         if tag == "a":
             href = values.get("href")
             self._anchor = {
                 "href": urljoin(self.page_url, href) if href else "",
-                "text": [],
                 "images": [],
             }
-        if tag in ("img", "source"):
-            for key in ("src", "data-src", "data-original", "data-lazy-src"):
-                value = values.get(key)
-                if value:
-                    absolute = urljoin(self.page_url, value)
+
+        if tag == "img":
+            for candidate in _image_candidates(values):
+                image_url = normalize_image_url(candidate, self.page_url)
+                if image_url:
+                    alt = values.get("alt", "").strip()
+                    title = values.get("title", "").strip()
+                    image = {
+                        "url": image_url,
+                        "alt": alt or title,
+                        "section": self._last_section,
+                    }
                     if self._anchor is not None:
-                        self._anchor["images"].append(absolute)
+                        self._anchor["images"].append(image)
                     else:
-                        self._maybe_add_image(absolute)
+                        self._append_image(image)
                     break
 
     def handle_data(self, data: str) -> None:
         text = data.strip()
         if not text:
             return
-        self.page_text_parts.append(text)
-        if self._in_h1:
-            self.title_parts.append(text)
-        if self._anchor is not None:
-            self._anchor["text"].append(text)
+        self.text_parts.append(text)
+        if self._heading_level is not None:
+            self._heading_parts_current.append(text)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "h1":
-            self._in_h1 = False
+        if tag in ("h1", "h2", "h3", "h4") and self._heading_level == tag:
+            heading = " ".join(self._heading_parts_current).strip()
+            if heading:
+                self._last_section = heading
+                if tag == "h1":
+                    self.heading_parts.append(heading)
+            self._heading_level = None
+
         if tag == "a" and self._anchor is not None:
             href = self._anchor["href"]
-            host = urlparse(href).netloc.lower()
-            if host.endswith(IMAGE_HOST_SUFFIX):
-                self._maybe_add_image(href)
-            elif host.endswith("fandom.com") and "/wiki/" in urlparse(href).path:
-                self.wiki_urls.append(href)
-                if "/wiki/File:" in urlparse(href).path:
-                    self.file_page_urls.append(href)
-
-            for image_url in self._anchor["images"]:
-                self._maybe_add_image(image_url)
+            parsed = urlparse(href)
+            if parsed.netloc.lower() == "solsrngwiki.com" and "/wiki/File:" in parsed.path:
+                self.file_pages.append(href)
+            for image in self._anchor["images"]:
+                self._append_image(image)
             self._anchor = None
 
-    def _maybe_add_image(self, url: str) -> None:
-        parsed = urlparse(url)
-        host = parsed.netloc.lower()
-        path = parsed.path.lower()
-        if (
-            host.endswith(IMAGE_HOST_SUFFIX)
-            and "/sol-rng/images/" in path
-        ):
-            if url not in self.image_urls:
-                self.image_urls.append(url)
+    def _append_image(self, image: dict) -> None:
+        if not any(existing["url"] == image["url"] for existing in self.images):
+            self.images.append(image)
 
     @property
     def title(self) -> str:
-        return " ".join(self.title_parts).strip()
+        return " ".join(self.heading_parts).strip()
 
     @property
     def page_text(self) -> str:
-        return " ".join(self.page_text_parts)
+        return " ".join(self.text_parts)
 
 
-def image_extension(url: str) -> str:
-    suffix = Path(urlparse(url).path).suffix.lower()
-    if suffix not in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
-        return ".png"
-    return suffix
+def tier_from_page_text(text: str) -> str | None:
+    tiers = (
+        "CHALLENGED+", "CHALLENGED", "DIMENSIONAL", "TRANSCENDENT",
+        "GLORIOUS", "EXALTED", "MYTHIC", "LEGENDARY", "UNIQUE", "EPIC",
+        "BASIC", "EVENT", "CRAFTABLE", "DEV EXCLUSIVE", "UNOBTAINABLE",
+    )
+    upper = text.upper()
+    for tier in tiers:
+        if re.search(rf"(?<![A-Z]){re.escape(tier)}(?![A-Z])", upper):
+            return tier.title()
+    return None
 
 
-def save_reference_image(url: str, destination: Path) -> bool:
+def classify_reference(image: dict) -> str:
+    combined = f"{image.get('alt', '')} {image.get('section', '')}".lower()
+    if "collection" in combined:
+        return "Collection"
+    if "in-game" in combined or "ingame" in combined or "in game" in combined:
+        return "In-game"
+    return "Wiki reference"
+
+
+def save_image(url: str, destination: Path) -> bool:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() and destination.stat().st_size > 0:
         return True
@@ -175,7 +249,6 @@ def save_reference_image(url: str, destination: Path) -> bool:
     raw = fetch_bytes(url)
     try:
         with Image.open(BytesIO(raw)) as image:
-            # Animated wiki previews are represented by their first stable frame.
             try:
                 image.seek(0)
             except EOFError:
@@ -186,167 +259,129 @@ def save_reference_image(url: str, destination: Path) -> bool:
         return False
 
 
-def extract_tier(page_text: str) -> str | None:
-    tiers = (
-        "Challenged+", "Dimensional", "Transcendent", "Glorious",
-        "Legendary", "Mythic", "Exalted", "Unique", "Epic", "Basic",
-        "Dev Exclusive", "Biome exclusive", "Event", "Unobtainable",
-    )
-    tier_pattern = "|".join(re.escape(tier) for tier in tiers)
-    match = re.search(
-        rf"Aura profile\s*/\s*({tier_pattern})(?=\s|$)",
-        page_text,
-        re.I,
-    )
-    if not match:
-        return None
-    tier = match.group(1).strip()
-    for stop in ("Visual archive", "Version", "Description", "Image"):
-        if stop.lower() in tier.lower():
-            tier = tier.split(stop, 1)[0].strip()
-    return tier or None
+def build_library(max_auras: int | None = None) -> tuple[int, int]:
+    print(f"Reading official Wiki index: {AURAS_INDEX_URL}")
+    index_parser = AurasIndexParser()
+    index_parser.feed(fetch_text(AURAS_INDEX_URL))
 
-
-def build_library(max_auras: int | None = None) -> int:
-    print("Fetching the aura directory…")
-    directory_html = fetch_text(DIRECTORY_URL)
-    directory_parser = DirectoryParser()
-    directory_parser.feed(directory_html)
-    profile_urls = sorted(
-        directory_parser.profile_urls,
-        key=lambda url: urlparse(url).path.casefold(),
-    )
-
-    if not profile_urls:
+    pages = sorted(index_parser.profile_pages)
+    if not pages:
         raise RuntimeError(
-            "No aura profiles were found in the directory page. "
-            "The source may have changed its page structure."
+            "No aura profile links were found on the Wiki Auras page. "
+            "The Wiki may have changed its HTML layout."
         )
 
     if max_auras is not None:
-        profile_urls = profile_urls[:max_auras]
+        pages = pages[:max_auras]
 
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
-    entries: list[dict] = []
-    total_images = 0
+    entries = []
+    image_count = 0
 
-    for index, profile_url in enumerate(profile_urls, start=1):
-        slug = clean_slug(urlparse(profile_url).path.split("/")[-2])
-        print(f"[{index}/{len(profile_urls)}] {slug}")
+    for number, page_url in enumerate(pages, start=1):
+        slug = slug_from_url(page_url)
+        print(f"[{number}/{len(pages)}] {slug}")
         try:
-            parser = ProfileParser(profile_url)
-            parser.feed(fetch_text(profile_url))
+            parser = AuraPageParser(page_url)
+            parser.feed(fetch_text(page_url))
+            title = parser.title or index_parser.profile_pages.get(page_url) or slug.title()
+            tier = tier_from_page_text(parser.page_text)
 
-            name = parser.title or slug.replace("-", " ").title()
-            tier = extract_tier(parser.page_text)
-
+            candidates = parser.images[:MAX_REFERENCES_PER_AURA]
             references = []
-            for image_index, image_url in enumerate(
-                parser.image_urls[:MAX_IMAGES_PER_AURA], start=1
-            ):
-                filename = f"{slug}__{image_index:02d}.png"
+            for image_number, image in enumerate(candidates, start=1):
+                filename = f"{slug}__{image_number:02d}.png"
                 destination = IMAGE_DIR / filename
                 try:
-                    saved = save_reference_image(image_url, destination)
+                    saved = save_image(image["url"], destination)
                 except Exception as exc:
                     print(f"  image skipped: {exc}")
                     saved = False
 
-                if saved:
-                    file_page = (
-                        parser.file_page_urls[image_index - 1]
-                        if image_index - 1 < len(parser.file_page_urls)
-                        else None
-                    )
-                    references.append({
-                        "file": f"images/{filename}",
-                        "kind": "Collection" if image_index == 1 else "In-game",
-                        "image_url": image_url,
-                        "source_page": profile_url,
-                        "wiki_file_page": file_page,
-                        "license": None,
-                        "license_note": WIKI_LICENSE_NOTE,
-                        "attribution": "Sol's RNG Wiki contributors",
-                    })
-                    total_images += 1
+                if not saved:
+                    continue
 
-            wiki_source = next(
-                (
-                    url for url in parser.wiki_urls
-                    if "/wiki/File:" not in url
-                ),
-                None,
-            )
+                file_page = (
+                    parser.file_pages[image_number - 1]
+                    if image_number - 1 < len(parser.file_pages)
+                    else None
+                )
+                references.append({
+                    "file": f"images/{filename}",
+                    "kind": classify_reference(image),
+                    "image_url": image["url"],
+                    "source_page": page_url,
+                    "wiki_file_page": file_page,
+                    "license": WIKI_LICENSE,
+                    "attribution": "Sol's RNG Wiki contributors",
+                })
+                image_count += 1
 
             entries.append({
-                "name": name,
+                "name": title,
                 "slug": slug,
                 "tier": tier,
-                "source_page": profile_url,
-                "wiki_source": wiki_source,
+                "source_page": page_url,
                 "images": references,
             })
         except Exception as exc:
             print(f"  profile skipped: {exc}")
 
-        # Keep the source comfortable; the sync is a one-time/manual action.
         time.sleep(0.08)
 
-    manifest = {
-        "schema_version": 1,
-        "source_directory": DIRECTORY_URL,
-        "source_wiki": "https://solsrngwiki.com/wiki/auras/",
-        "license_note": WIKI_LICENSE_NOTE,
+    if not entries:
+        raise RuntimeError("The Wiki index was found, but no aura pages could be read.")
+
+    LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
+    catalog = {
+        "schema_version": 2,
+        "source_wiki": AURAS_INDEX_URL,
+        "source_home": f"{WIKI_BASE}/",
+        "license": WIKI_LICENSE,
         "attribution": (
-            "Aura names, metadata and reference images are adapted from "
-            "Sol's RNG Wiki. Each reference retains its source image URL, "
-            "profile page and, where available, original Wiki file page. "
-            "Check the original file page for the applicable license."
+            "Aura names, profile metadata and reference images are adapted "
+            "from the community-maintained Sol's RNG Wiki, which states that "
+            "its content is available under CC BY-SA 4.0. Each entry keeps "
+            "its source page and image URL. Original authors retain their rights."
         ),
         "synced_at": datetime.now(timezone.utc).isoformat(),
         "aura_count": len(entries),
-        "image_count": total_images,
+        "image_count": image_count,
         "auras": entries,
     }
     CATALOG_PATH.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2),
+        json.dumps(catalog, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
 
     attribution = f"""# Aura reference library attribution
 
-This local reference library uses aura names, metadata, and visual reference
+This local library contains aura names, profile metadata, and reference
 images adapted from the community-maintained Sol's RNG Wiki.
 
-- Wiki: https://solsrngwiki.com/wiki/auras/
-- Image/profile index: {DIRECTORY_URL}
-- Reuse terms: check each linked original Wiki file page; they can vary by asset.
+- Source: {AURAS_INDEX_URL}
+- Home: {WIKI_BASE}/
+- License stated by the Wiki: {WIKI_LICENSE}
+- Each entry records its source page and original image URL.
 - Original authors retain their rights.
-- Each catalog entry records its profile page, image URL and original Wiki file page when available.
 
-Preserve the source links and attribution when using or sharing this local library.
+Preserve this attribution and the source URLs when using or sharing the
+library. CC BY-SA 4.0 requires attribution and share-alike terms:
+https://creativecommons.org/licenses/by-sa/4.0/
 """
-    (LIBRARY_DIR / "ATTRIBUTION.md").write_text(attribution, encoding="utf-8")
+    (LIBRARY_DIR / "ATTRIBUTION.md").write_text(
+        attribution, encoding="utf-8"
+    )
 
     print()
-    print(f"Saved {len(entries)} aura entries and {total_images} images.")
+    print(f"Saved {len(entries)} aura entries and {image_count} images.")
     print(f"Catalog: {CATALOG_PATH}")
-    if total_images == 0:
-        print(
-            "No images were downloaded. The site may have changed its markup; "
-            "the catalog still contains any profile metadata that was readable."
-        )
-    return total_images
+    return len(entries), image_count
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--max-auras",
-        type=int,
-        default=None,
-        help="Only sync the first N profiles (useful for a quick test).",
-    )
+    parser.add_argument("--max-auras", type=int, default=None)
     args = parser.parse_args()
 
     try:
