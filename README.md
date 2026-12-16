@@ -33,7 +33,7 @@ py main.py
 
 ## Visual monitor scope
 
-The current monitor captures the Roblox window and compares its pixels with the supplied Roll-button reference image. It confirms a match across consecutive scans before notifying. It does not click the Roll button, send game inputs, inspect Roblox memory, or modify the game. The dashboard can park a normal, non-minimized, non-maximized Roblox window fully outside the virtual desktop and restore its saved position. The parked window remains visible to Windows, but GPU-rendered games may still stop producing fresh frames when off-screen.
+The current monitor captures the Roblox window and compares its pixels with the supplied Roll-button reference image. It confirms a match across consecutive scans before notifying. It does not click the Roll button, send game inputs, inspect Roblox memory, or modify the game. The dashboard can park a normal, non-minimized, non-maximized Roblox window fully outside the virtual desktop and restore its saved position, bringing it to the foreground when possible. The parked window remains visible to Windows, but GPU-rendered games may still stop producing fresh frames when off-screen.
 
 The first time you start without saving a configuration, Jane recommends reviewing Settings. You can save the notification preference there.
 
