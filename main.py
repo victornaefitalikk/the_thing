@@ -1,5 +1,9 @@
+import base64
 import ctypes
 import sys
+
+import cv2
+import numpy as np
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -10,12 +14,15 @@ from PySide6.QtCore import (
     Qt,
     QSize,
     QTimer,
+    QSettings,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QIcon, QLinearGradient, QPainter, QPen, QRadialGradient,
+    QColor, QFont, QGuiApplication, QIcon, QImage, QLinearGradient,
+    QPainter, QPen, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QFrame,
     QGridLayout,
     QGraphicsDropShadowEffect,
@@ -23,8 +30,11 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
+    QStyle,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -40,21 +50,25 @@ def icon(name: str) -> QIcon:
     return QIcon(str(path)) if path.exists() else QIcon()
 
 
-def find_roblox_window_title():
-    """Return the title of a visible Roblox game window, or None.
-
-    This only reads top-level window titles. It does not interact with
-    Roblox, inspect game memory, or automate gameplay.
-    """
+def find_roblox_window():
+    """Return (window_handle, title) for a visible Roblox game window."""
     if sys.platform != "win32":
-        return None
+        return None, None
 
     try:
         from ctypes import wintypes
 
         user32 = ctypes.WinDLL("user32", use_last_error=True)
-        matches = []
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [
+            wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
+        ]
+        user32.GetWindowTextW.restype = ctypes.c_int
 
+        matches = []
         enum_windows_proc = ctypes.WINFUNCTYPE(
             wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
         )
@@ -72,18 +86,88 @@ def find_roblox_window_title():
             title = title_buffer.value.strip()
             lowered = title.casefold()
 
-            # Ignore Studio so opening the editor alone does not count as
-            # an active Roblox game window.
             if "roblox" in lowered and "studio" not in lowered:
-                matches.append(title)
+                handle = getattr(hwnd, "value", hwnd)
+                matches.append((int(handle), title))
 
             return True
 
         callback = enum_windows_proc(visit_window)
         user32.EnumWindows(callback, 0)
-        return matches[0] if matches else None
-    except (AttributeError, OSError):
+        return matches[0] if matches else (None, None)
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None, None
+
+
+def capture_window_grayscale(window_handle):
+    """Capture a visible top-level window as an 8-bit grayscale array."""
+    if not window_handle:
         return None
+
+    try:
+        pixmap = None
+        for screen in QGuiApplication.screens():
+            candidate = screen.grabWindow(int(window_handle))
+            if not candidate.isNull():
+                pixmap = candidate
+                break
+
+        if pixmap is None or pixmap.isNull():
+            return None
+
+        image = pixmap.toImage().convertToFormat(QImage.Format.Format_Grayscale8)
+        bits = image.constBits()
+        if hasattr(bits, "setsize"):
+            bits.setsize(image.sizeInBytes())
+
+        rows = np.frombuffer(bits, dtype=np.uint8).reshape(
+            image.height(), image.bytesPerLine()
+        )
+        return rows[:, :image.width()].copy()
+    except (RuntimeError, ValueError, TypeError):
+        return None
+
+
+def load_roll_button_template():
+    """Decode the bundled reference image for local screenshot matching."""
+    template_path = BASE_DIR / "assets" / "roll_button_template.png.b64"
+    if not template_path.exists():
+        return None
+
+    try:
+        encoded = template_path.read_text(encoding="ascii").strip()
+        image_bytes = base64.b64decode(encoded, validate=True)
+        return cv2.imdecode(
+            np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE
+        )
+    except (OSError, ValueError, cv2.error):
+        return None
+
+
+def find_roll_button_match(screen_image, template):
+    """Find the Roll UI image at a few common Roblox UI scale factors."""
+    if screen_image is None or template is None:
+        return False, 0.0
+
+    frame_h, frame_w = screen_image.shape[:2]
+    template_h, template_w = template.shape[:2]
+    best_score = 0.0
+
+    for scale in (0.78, 0.88, 0.96, 1.0, 1.08, 1.18, 1.30):
+        width = max(1, round(template_w * scale))
+        height = max(1, round(template_h * scale))
+        if width > frame_w or height > frame_h:
+            continue
+
+        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
+        scaled = cv2.resize(template, (width, height), interpolation=interpolation)
+        result = cv2.matchTemplate(
+            screen_image, scaled, cv2.TM_CCOEFF_NORMED
+        )
+        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(result)
+        best_score = max(best_score, float(maximum))
+
+    return best_score >= 0.80, best_score
 
 
 class Card(QFrame):
@@ -316,6 +400,16 @@ class JaneWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.nav_buttons = []
         self.hero_panel = None
+        self.user_settings = QSettings("Jane", "JaneDesktop")
+        self.roll_template = load_roll_button_template()
+        self.monitoring_active = False
+        self.roblox_window_handle = None
+        self._roll_button_visible = False
+        self._roll_match_hits = 0
+        self._roll_match_misses = 0
+        self._registered_hotkeys = []
+        self._hotkey_user32 = None
+        self._hotkey_message_type = None
         self._intro_buttons = []
         self._intro_animations = []
         self._window_fade_animation = None
@@ -457,6 +551,13 @@ class JaneWindow(QMainWindow):
         self.roblox_timer.setInterval(1500)
         self.roblox_timer.timeout.connect(self.refresh_roblox_status)
         self.roblox_timer.start()
+
+        self.roll_detection_timer = QTimer(self)
+        self.roll_detection_timer.setInterval(650)
+        self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
+
+        self._setup_tray_notifications()
+        self.register_global_hotkeys()
         self.refresh_roblox_status()
 
     def register_intro_button(self, button):
@@ -508,9 +609,256 @@ class JaneWindow(QMainWindow):
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
 
+    def set_monitor_status(self, message):
+        self.monitor_status_label.setText(message)
+
+    def update_start_button(self):
+        if self.monitoring_active:
+            self.start_button.setText("Stop monitoring")
+            self.start_button.setObjectName("StopButton")
+            self.start_button.setIcon(icon("settings.svg"))
+        else:
+            self.start_button.setText("Start detection")
+            self.start_button.setObjectName("PrimaryButton")
+            self.start_button.setIcon(icon("overview.svg"))
+
+        self.start_button.style().unpolish(self.start_button)
+        self.start_button.style().polish(self.start_button)
+        self.start_button.update()
+
+    def toggle_monitoring(self):
+        if self.monitoring_active:
+            self.stop_monitoring()
+        else:
+            self.request_start_monitoring()
+
+    def request_start_monitoring(self):
+        if self.monitoring_active:
+            return
+
+        if self.roll_template is None:
+            QMessageBox.critical(
+                self,
+                "Detection image missing",
+                "Jane could not load its Roll-button reference image. "
+                "Download the latest repository ZIP and try again.",
+            )
+            return
+
+        configured = self.user_settings.value(
+            "macro/configured", False, type=bool
+        )
+        if not configured:
+            dialog = QMessageBox(self)
+            dialog.setWindowTitle("Before you start")
+            dialog.setIcon(QMessageBox.Icon.Information)
+            dialog.setText("Jane hasn't been configured yet.")
+            dialog.setInformativeText(
+                "We recommend reviewing the macro settings first. For now, "
+                "Start only watches Roblox for the Roll button and sends a "
+                "Windows notification when it appears."
+            )
+            configure_button = dialog.addButton(
+                "Configure first", QMessageBox.ButtonRole.ActionRole
+            )
+            start_anyway_button = dialog.addButton(
+                "Start anyway", QMessageBox.ButtonRole.AcceptRole
+            )
+            dialog.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+            dialog.exec()
+
+            clicked = dialog.clickedButton()
+            if clicked is configure_button:
+                self.navigate(3)
+                return
+            if clicked is not start_anyway_button:
+                return
+
+        self.start_monitoring()
+
+    def start_monitoring(self):
+        if sys.platform != "win32":
+            QMessageBox.warning(
+                self,
+                "Windows required",
+                "Roblox window capture is currently supported on Windows.",
+            )
+            return
+
+        self.monitoring_active = True
+        self._roll_button_visible = False
+        self._roll_match_hits = 0
+        self._roll_match_misses = 0
+        self.update_start_button()
+        self.set_monitor_status("Looking for the Roblox window…")
+        self.roll_detection_timer.start()
+        self.scan_for_roll_button()
+
+    def stop_monitoring(self):
+        self.roll_detection_timer.stop()
+        self.monitoring_active = False
+        self._roll_button_visible = False
+        self._roll_match_hits = 0
+        self._roll_match_misses = 0
+        self.update_start_button()
+        self.set_monitor_status("Detection stopped")
+
+    def _setup_tray_notifications(self):
+        self.tray_icon = None
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            standard_icon = self.style().standardIcon(
+                QStyle.StandardPixmap.SP_ComputerIcon
+            )
+            self.tray_icon = QSystemTrayIcon(standard_icon, self)
+            self.tray_icon.setToolTip("Jane")
+            self.tray_icon.show()
+
+    def notify_roll_button_detected(self):
+        notifications_enabled = self.user_settings.value(
+            "macro/notify_roll", True, type=bool
+        )
+        if notifications_enabled and self.tray_icon is not None:
+            self.tray_icon.showMessage(
+                "Roll button detected",
+                "The Roll button is now visible in Roblox.",
+                QSystemTrayIcon.MessageIcon.Warning,
+                5500,
+            )
+
+    def scan_for_roll_button(self):
+        if not self.monitoring_active:
+            return
+
+        window_handle, _window_title = find_roblox_window()
+        self.roblox_window_handle = window_handle
+
+        if window_handle is None:
+            self._roll_match_hits = 0
+            self._roll_match_misses += 1
+            if self._roll_match_misses >= 2:
+                self._roll_button_visible = False
+            self.set_monitor_status("Waiting for the Roblox window…")
+            return
+
+        screenshot = capture_window_grayscale(window_handle)
+        if screenshot is None:
+            self.set_monitor_status("Roblox found · screen capture unavailable")
+            return
+
+        matched, confidence = find_roll_button_match(
+            screenshot, self.roll_template
+        )
+
+        if matched:
+            self._roll_match_hits += 1
+            self._roll_match_misses = 0
+            if not self._roll_button_visible and self._roll_match_hits >= 2:
+                self._roll_button_visible = True
+                self.set_monitor_status("Roll button detected")
+                self.notify_roll_button_detected()
+            elif self._roll_button_visible:
+                self.set_monitor_status("Roll button detected")
+            else:
+                self.set_monitor_status("Checking Roll button…")
+        else:
+            self._roll_match_hits = 0
+            self._roll_match_misses += 1
+            if self._roll_match_misses >= 2:
+                self._roll_button_visible = False
+            self.set_monitor_status("Watching Roblox · Roll not visible")
+
+    def save_macro_configuration(self):
+        self.user_settings.setValue(
+            "macro/notify_roll", self.notify_roll_checkbox.isChecked()
+        )
+        self.user_settings.setValue("macro/configured", True)
+        self.user_settings.sync()
+        self.settings_saved_note.setText("Configuration saved.")
+        self.settings_saved_note.setObjectName("StatusOnline")
+        self.settings_saved_note.style().unpolish(self.settings_saved_note)
+        self.settings_saved_note.style().polish(self.settings_saved_note)
+
+    def register_global_hotkeys(self):
+        if sys.platform != "win32":
+            self.hotkey_hint.setText("F7 Start · F8 Stop (Windows only)")
+            return
+
+        try:
+            from ctypes import wintypes
+
+            class NativePoint(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+            class NativeMessage(ctypes.Structure):
+                _fields_ = [
+                    ("hwnd", wintypes.HWND),
+                    ("message", wintypes.UINT),
+                    ("wParam", ctypes.c_size_t),
+                    ("lParam", ctypes.c_ssize_t),
+                    ("time", wintypes.DWORD),
+                    ("pt", NativePoint),
+                ]
+
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.RegisterHotKey.argtypes = [
+                wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT
+            ]
+            user32.RegisterHotKey.restype = wintypes.BOOL
+            user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
+            user32.UnregisterHotKey.restype = wintypes.BOOL
+            user32.PeekMessageW.argtypes = [
+                ctypes.POINTER(NativeMessage),
+                wintypes.HWND,
+                wintypes.UINT,
+                wintypes.UINT,
+                wintypes.UINT,
+            ]
+            user32.PeekMessageW.restype = wintypes.BOOL
+
+            self._hotkey_user32 = user32
+            self._hotkey_message_type = NativeMessage
+            hotkeys = ((0x4A01, 0x76), (0x4A02, 0x77))  # F7 and F8
+            for hotkey_id, virtual_key in hotkeys:
+                if user32.RegisterHotKey(
+                    None, hotkey_id, 0x4000, virtual_key
+                ):
+                    self._registered_hotkeys.append(hotkey_id)
+
+            if self._registered_hotkeys:
+                self.hotkey_poll_timer = QTimer(self)
+                self.hotkey_poll_timer.setInterval(25)
+                self.hotkey_poll_timer.timeout.connect(self.poll_global_hotkeys)
+                self.hotkey_poll_timer.start()
+
+            if len(self._registered_hotkeys) == 2:
+                self.hotkey_hint.setText("F7  Start    ·    F8  Stop")
+            else:
+                self.hotkey_hint.setText(
+                    "F7/F8 unavailable · use the Start/Stop button"
+                )
+        except (AttributeError, OSError, TypeError):
+            self.hotkey_hint.setText(
+                "F7/F8 unavailable · use the Start/Stop button"
+            )
+
+    def poll_global_hotkeys(self):
+        if self._hotkey_user32 is None or self._hotkey_message_type is None:
+            return
+
+        message = self._hotkey_message_type()
+        while self._hotkey_user32.PeekMessageW(
+            ctypes.byref(message), None, 0x0312, 0x0312, 0x0001
+        ):
+            hotkey_id = int(message.wParam)
+            if hotkey_id == 0x4A01:
+                self.request_start_monitoring()
+            elif hotkey_id == 0x4A02:
+                self.stop_monitoring()
+
     def refresh_roblox_status(self):
-        window_title = find_roblox_window_title()
-        connected = window_title is not None
+        window_handle, _window_title = find_roblox_window()
+        self.roblox_window_handle = window_handle
+        connected = window_handle is not None
 
         previous_state = getattr(self, "_roblox_detected", None)
         self.roblox_indicator.set_online(
@@ -529,7 +877,7 @@ class JaneWindow(QMainWindow):
         self.session_status.style().polish(self.session_status)
 
         self.session_note.setText(
-            f"Window: {window_title}"
+            "Game window found"
             if connected
             else "Open the Roblox game to detect it."
         )
@@ -595,14 +943,35 @@ class JaneWindow(QMainWindow):
         hero_text.addWidget(description)
         hero_text.addSpacing(8)
 
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+
+        self.start_button = MotionButton("Start detection")
+        self.start_button.setObjectName("PrimaryButton")
+        self.start_button.setIcon(icon("overview.svg"))
+        self.start_button.set_motion_icon_size(16)
+        self.start_button.setFixedWidth(158)
+        self.register_intro_button(self.start_button)
+        self.start_button.clicked.connect(self.toggle_monitoring)
+        actions.addWidget(self.start_button)
+
         settings_button = MotionButton("Open settings")
-        settings_button.setObjectName("PrimaryButton")
+        settings_button.setObjectName("SecondaryButton")
         settings_button.setIcon(icon("settings.svg"))
         settings_button.set_motion_icon_size(16)
-        settings_button.setFixedWidth(178)
+        settings_button.setFixedWidth(158)
         self.register_intro_button(settings_button)
         settings_button.clicked.connect(lambda: self.navigate(3))
-        hero_text.addWidget(settings_button)
+        actions.addWidget(settings_button)
+        actions.addStretch()
+        hero_text.addLayout(actions)
+
+        self.monitor_status_label = QLabel("Detection stopped")
+        self.monitor_status_label.setObjectName("SmallMuted")
+        self.hotkey_hint = QLabel("F7  Start    ·    F8  Stop")
+        self.hotkey_hint.setObjectName("HotkeyHint")
+        hero_text.addWidget(self.monitor_status_label)
+        hero_text.addWidget(self.hotkey_hint)
 
         hero_layout.addLayout(hero_text, 1)
 
@@ -716,31 +1085,59 @@ class JaneWindow(QMainWindow):
         card = Card()
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(22, 20, 22, 20)
-        card_layout.setSpacing(12)
+        card_layout.setSpacing(14)
 
-        title = QLabel("General")
+        title = QLabel("Macro configuration")
         title.setObjectName("CardTitle")
         note = QLabel(
-            "More options will be added as Jane's features are built."
+            "Review these preferences before starting. In this build, Jane "
+            "only watches the Roblox window for the Roll button; it does not "
+            "press buttons or automate gameplay."
         )
         note.setObjectName("Muted")
         note.setWordWrap(True)
 
-        app_name = QLabel("Application name")
-        app_name.setObjectName("FieldLabel")
-        name_input = QLineEdit("Jane")
-        name_input.setObjectName("TextInput")
-        name_input.setReadOnly(True)
+        self.notify_roll_checkbox = QCheckBox(
+            "Show a Windows notification when the Roll button appears"
+        )
+        self.notify_roll_checkbox.setChecked(
+            self.user_settings.value("macro/notify_roll", True, type=bool)
+        )
+
+        self.settings_saved_note = QLabel(
+            "Configuration saved."
+            if self.user_settings.value("macro/configured", False, type=bool)
+            else "Not configured yet."
+        )
+        self.settings_saved_note.setObjectName("SmallMuted")
+
+        save_button = MotionButton("Save configuration")
+        save_button.setObjectName("PrimaryButton")
+        save_button.set_motion_icon_size(16)
+        save_button.setFixedWidth(190)
+        save_button.clicked.connect(self.save_macro_configuration)
 
         card_layout.addWidget(title)
         card_layout.addWidget(note)
         card_layout.addSpacing(8)
-        card_layout.addWidget(app_name)
-        card_layout.addWidget(name_input)
+        card_layout.addWidget(self.notify_roll_checkbox)
+        card_layout.addSpacing(4)
+        card_layout.addWidget(save_button, 0, Qt.AlignLeft)
+        card_layout.addWidget(self.settings_saved_note)
         card_layout.addStretch()
 
         layout.addWidget(card, 1)
         return page
+
+    def closeEvent(self, event):
+        self.stop_monitoring()
+        if hasattr(self, "hotkey_poll_timer"):
+            self.hotkey_poll_timer.stop()
+        if self._hotkey_user32 is not None:
+            for hotkey_id in self._registered_hotkeys:
+                self._hotkey_user32.UnregisterHotKey(None, hotkey_id)
+        self._registered_hotkeys.clear()
+        super().closeEvent(event)
 
     def apply_style(self):
         self.setStyleSheet("""
@@ -847,6 +1244,69 @@ class JaneWindow(QMainWindow):
             #PrimaryButton:hover {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 #c0afff, stop:1 #967aff);
+            }
+            #PrimaryButton:pressed {
+                background: #7659d3;
+                padding-top: 12px;
+                padding-bottom: 8px;
+            }
+            #SecondaryButton {
+                background: #191f2d;
+                color: #d5d9e8;
+                border: 1px solid #343b50;
+                border-radius: 8px;
+                padding: 10px 12px;
+                font-weight: 650;
+            }
+            #SecondaryButton:hover {
+                background: #27223c;
+                border-color: #7664ab;
+                color: #eee9ff;
+            }
+            #SecondaryButton:pressed {
+                background: #30264b;
+                padding-top: 12px;
+                padding-bottom: 8px;
+            }
+            #StopButton {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 #8067d9, stop:1 #59469c);
+                color: #f5f1ff;
+                border: 1px solid #9b82ff;
+                border-radius: 8px;
+                padding: 10px 12px;
+                font-weight: 750;
+            }
+            #StopButton:hover {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 #927ced, stop:1 #6a53b5);
+            }
+            #StopButton:pressed {
+                background: #493a7f;
+                padding-top: 12px;
+                padding-bottom: 8px;
+            }
+            #HotkeyHint {
+                color: #9b8acb;
+                font-size: 8pt;
+                font-weight: 650;
+                letter-spacing: 0.5px;
+            }
+            QCheckBox {
+                color: #cbd1e1;
+                spacing: 9px;
+                padding: 5px 0;
+            }
+            QCheckBox::indicator {
+                width: 17px;
+                height: 17px;
+                border-radius: 4px;
+                border: 1px solid #55506f;
+                background: #111622;
+            }
+            QCheckBox::indicator:checked {
+                background: #9b82ff;
+                border-color: #b7a4ff;
             }
             #PrimaryButton:pressed {
                 background: #7659d3;
