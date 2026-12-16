@@ -1401,7 +1401,7 @@ class JaneWindow(QMainWindow):
         process.finished.connect(self.on_aura_sync_finished)
         process.errorOccurred.connect(self.on_aura_sync_process_error)
         self._set_aura_library_status("Syncing aura references from Sol's RNG Wiki…")
-        process.start(sys.executable, [str(script_path)])
+        process.start(sys.executable, ["-u", str(script_path)])
 
     def on_aura_sync_output(self):
         if self.aura_sync_process is None:
@@ -1423,9 +1423,9 @@ class JaneWindow(QMainWindow):
             self._set_aura_library_status(output.splitlines()[-1][:220])
 
     def on_aura_sync_process_error(self, error):
-        self._set_aura_library_status(
-            f"Wiki sync could not start: {self.aura_sync_process.errorString()}"
-        )
+        process = self.aura_sync_process
+        detail = process.errorString() if process is not None else str(error)
+        self._set_aura_library_status(f"Wiki sync could not start: {detail}")
 
     def on_aura_sync_finished(self, exit_code, exit_status):
         self.aura_sync_process = None
@@ -1903,8 +1903,8 @@ class JaneWindow(QMainWindow):
         title.setObjectName("CardTitle")
         note = QLabel(
             "Review these preferences before starting. In this build, Jane "
-            "only watches the Roblox window for the Roll button; it does not "
-            "press buttons or automate gameplay."
+            "watches for the Roll button, then checks the reveal against "
+            "Wiki reference images. Jane does not press buttons or automate gameplay."
         )
         note.setObjectName("Muted")
         note.setWordWrap(True)
@@ -1964,6 +1964,11 @@ class JaneWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.stop_monitoring()
+        if self.aura_sync_process is not None:
+            if self.aura_sync_process.state() != QProcess.ProcessState.NotRunning:
+                self.aura_sync_process.terminate()
+                if not self.aura_sync_process.waitForFinished(1500):
+                    self.aura_sync_process.kill()
         if self._roblox_parked:
             self.restore_roblox_window(show_feedback=False)
         if hasattr(self, "hotkey_poll_timer"):
