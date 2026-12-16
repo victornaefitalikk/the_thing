@@ -1095,6 +1095,16 @@ class JaneWindow(QMainWindow):
                 )
             return
 
+        # The dashboard button is a direct user action. Ask Windows to bring
+        # the restored Roblox window to the foreground as well as on-screen.
+        try:
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+            user32.SetForegroundWindow.restype = ctypes.c_int
+            user32.SetForegroundWindow(ctypes.c_void_p(int(handle)))
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
+
         self.clear_parked_window_state()
         self.refresh_roblox_status()
         self.set_monitor_status("Roblox restored to its previous position")
