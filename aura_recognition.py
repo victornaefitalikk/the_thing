@@ -20,7 +20,6 @@ EXPECTED_STAR_POINTS = {
     "legendary": 4,
     "mythic": 8,
     "exalted": 8,
-    "glorious": 8,
 }
 
 
@@ -232,10 +231,20 @@ class AuraReferenceLibrary:
 
                 hist = _hsv_histogram(image)
                 descriptors = _orb_descriptors(image)
+                background_luma, background_saturation = _background_signature(image)
+                hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
+                saturated_hues = hsv[:, :, 0][hsv[:, :, 1] > 55]
+                dominant_hue = (
+                    float(np.median(saturated_hues))
+                    if saturated_hues.size else None
+                )
                 references.append({
                     "kind": image_entry.get("kind", "unknown"),
                     "hist": hist,
                     "descriptors": descriptors,
+                    "background_luma": background_luma,
+                    "background_saturation": background_saturation,
+                    "dominant_hue": dominant_hue,
                     "source_page": image_entry.get("source_page"),
                     "image_url": image_entry.get("image_url"),
                 })
@@ -277,9 +286,36 @@ class AuraReferenceLibrary:
             orb_score = _orb_similarity(
                 crop["descriptors"], reference["descriptors"], self._orb
             )
-            # Color is more tolerant of camera/cutscene differences; ORB adds
-            # a useful check when artwork contains distinctive local details.
-            score = 0.62 * color_score + 0.38 * orb_score
+            # Compare the reveal border/background as another independent cue.
+            luma_delta = abs(
+                signature["background_luma"] - reference["background_luma"]
+            ) / 255.0
+            saturation_delta = abs(
+                signature["background_saturation"]
+                - reference["background_saturation"]
+            ) / 255.0
+            background_score = max(
+                0.0, 1.0 - (0.7 * luma_delta + 0.3 * saturation_delta)
+            )
+            # Star hue is supporting only: some auras have intentionally
+            # contrasting or custom-colored stars.
+            star_hue_score = 0.5
+            if (
+                signature["star_hue"] is not None
+                and reference["dominant_hue"] is not None
+            ):
+                hue_delta = abs(
+                    signature["star_hue"] - reference["dominant_hue"]
+                )
+                hue_delta = min(hue_delta, 180.0 - hue_delta)
+                star_hue_score = max(0.0, 1.0 - hue_delta / 90.0)
+
+            score = (
+                0.48 * color_score
+                + 0.32 * orb_score
+                + 0.14 * background_score
+                + 0.06 * star_hue_score
+            )
             best = max(best, score)
         return best
 
