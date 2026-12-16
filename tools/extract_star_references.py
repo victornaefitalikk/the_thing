@@ -113,6 +113,20 @@ def clean_wikitext_name(value: str) -> str:
     return value
 
 
+def aura_name_from_video_filename(file_name: str) -> str:
+    """Build a readable label from the media filename, not thumbnail markup."""
+    stem = Path(file_name).stem.replace("_", " ").strip()
+    stem = re.sub(
+        r"(?i)[\s-]*(?:opening|cut[\s_-]*scene|cutscene|animation|"
+        r"anim|eon\s*\d+|breakthrough|bt|roll(?:ing)?)(?:[\s_-].*)?$",
+        "",
+        stem,
+    )
+    stem = re.sub(r"(?i)[\s_-]+(?:opening|cutscene|animation|cs).*$", "", stem)
+    stem = re.sub(r"\s+", " ", stem).strip(" -_")
+    return stem or Path(file_name).stem.replace("_", " ").strip() or "Unknown aura"
+
+
 def parse_cutscene_rows(wikitext: str) -> list[dict]:
     rows = re.split(r"(?m)^\s*\|-\s*", wikitext)
     result = []
@@ -137,15 +151,11 @@ def parse_cutscene_rows(wikitext: str) -> list[dict]:
         if not files:
             continue
 
-        first_cell = re.split(r"\|\|", row, maxsplit=1)[0]
-        first_cell = re.sub(r"^\s*\|", "", first_cell, count=1)
-        aura_name = clean_wikitext_name(first_cell)
-        if not aura_name or aura_name.casefold() in {
-            "aura", "auras", "opening", "event", "unobtainable",
-        }:
-            continue
-
         for file_name in files:
+            # The first table cell is often just an image thumbnail with width
+            # options (for example "500px|frameless"), not the aura title.
+            # Derive a stable label from the video filename instead.
+            aura_name = aura_name_from_video_filename(file_name)
             key = (normalize_name(aura_name), file_name.casefold())
             if key in seen:
                 continue
@@ -510,110 +520,167 @@ def save_hit(
     hit: dict,
     number: int,
 ) -> dict:
-    slug = aura["slug"]
-    star_name = f"{slug}__star_{number:02d}.jpg"
-    context_name = f"{slug}__star_context_{number:02d}.jpg"
+    """Record star coordinates and shape/color metrics, not the source video frame.
 
-    left, top, crop_w, crop_h = hit["padded_bbox"]
+    Fandom says non-text media must be checked file-by-file; therefore the
+    repository stores machine-readable detection metadata only. No video or
+    extracted still image is redistributed by this extractor.
+    """
     frame = hit["frame"]
-    crop = frame[top:top + crop_h, left:left + crop_w]
-    if crop.size == 0:
-        raise ValueError("detected star crop was empty")
-
-    STAR_DIR.mkdir(parents=True, exist_ok=True)
-    CONTEXT_DIR.mkdir(parents=True, exist_ok=True)
-    ANNOTATED_DIR.mkdir(parents=True, exist_ok=True)
-
-    star_path = STAR_DIR / star_name
-    context_path = CONTEXT_DIR / context_name
-    annotated_name = f"{slug}__annotated_{number:02d}.jpg"
-    annotated_path = ANNOTATED_DIR / annotated_name
-    if not cv2.imwrite(str(star_path), crop, [cv2.IMWRITE_JPEG_QUALITY, 94]):
-        raise OSError(f"could not save {star_path}")
-    if not cv2.imwrite(
-        str(context_path), frame, [cv2.IMWRITE_JPEG_QUALITY, 90]
-    ):
-        raise OSError(f"could not save {context_path}")
-
-    annotated = frame.copy()
-    box_x, box_y, box_w, box_h = hit["bbox"]
-    cv2.rectangle(
-        annotated,
-        (box_x, box_y),
-        (box_x + box_w, box_y + box_h),
-        (70, 255, 160),
-        3,
-    )
-    label = f"{hit['point_count']}-point star · {hit['score']:.2f}"
-    text_y = max(28, box_y - 10)
-    cv2.putText(
-        annotated,
-        label,
-        (max(8, box_x), text_y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.75,
-        (70, 255, 160),
-        2,
-        cv2.LINE_AA,
-    )
-    if not cv2.imwrite(
-        str(annotated_path), annotated, [cv2.IMWRITE_JPEG_QUALITY, 90]
-    ):
-        raise OSError(f"could not save {annotated_path}")
-
-    attribution = {
-        "source_page": spec["source_page"],
-        "wiki_file_page": spec["file_page"],
-        "source_video_url": file_meta["url"],
-        "license": file_meta["license"],
-        "license_url": file_meta.get("license_url"),
-        "artist": file_meta.get("artist"),
-        "credit": file_meta.get("credit"),
-    }
-
-    star_entry = {
-        "file": f"stars/{star_name}",
-        "kind": "Opening star crop",
-        "frame_index": hit["frame_index"],
-        "timestamp_ms": hit["timestamp_ms"],
-        "star_points": hit["point_count"],
-        "star_hue": hit["hue"],
-        "star_bbox": hit["bbox"],
-        "detection_score": round(hit["score"], 4),
-        **attribution,
-    }
-    context_entry = {
-        "file": f"star_context/{context_name}",
-        "kind": "Opening star full context",
-        "frame_index": hit["frame_index"],
-        "timestamp_ms": hit["timestamp_ms"],
-        "star_points": hit["point_count"],
-        "star_hue": hit["hue"],
-        "star_bbox": hit["bbox"],
-        "detection_score": round(hit["score"], 4),
-        **attribution,
-    }
-
-    for entry in (star_entry, context_entry):
-        existing = {
-            image.get("file")
-            for image in aura.setdefault("images", [])
-        }
-        if entry["file"] not in existing:
-            aura["images"].append(entry)
+    frame_height, frame_width = frame.shape[:2]
+    x, y, box_w, box_h = hit["bbox"]
+    normalized_bbox = [
+        round(x / frame_width, 6),
+        round(y / frame_height, 6),
+        round(box_w / frame_width, 6),
+        round(box_h / frame_height, 6),
+    ]
+    center = [
+        round((x + box_w / 2) / frame_width, 6),
+        round((y + box_h / 2) / frame_height, 6),
+    ]
 
     return {
         "aura": aura["name"],
-        "file": spec["file_name"],
-        "star_points": hit["point_count"],
-        "star_hue": hit["hue"],
-        "timestamp_ms": hit["timestamp_ms"],
-        "bbox": hit["bbox"],
-        "detection_score": round(hit["score"], 4),
-        "star_file": star_entry["file"],
-        "context_file": context_entry["file"],
-        "annotated_file": f"stars/annotated/{annotated_name}",
-        **attribution,
+        "file_name": spec["file_name"],
+        "frame_index": int(hit["frame_index"]),
+        "timestamp_ms": int(hit["timestamp_ms"]),
+        "frame_size": [int(frame_width), int(frame_height)],
+        "star_points_estimate": int(hit["point_count"]),
+        "star_hue_hsv": hit.get("hue"),
+        "star_bbox_px": [int(x), int(y), int(box_w), int(box_h)],
+        "star_bbox_normalized": normalized_bbox,
+        "star_center_normalized": center,
+        "detection_score": round(float(hit["score"]), 4),
+        "solidity": round(float(hit["solidity"]), 4),
+        "mask_mode": hit["mask_mode"],
+        "source_page": spec["source_page"],
+        "wiki_file_page": spec["file_page"],
+        "source_video_url": file_meta["url"],
+        "media_license_reported": file_meta.get("license"),
+        "media_license_url": file_meta.get("license_url"),
+        "artist": file_meta.get("artist"),
+        "credit": file_meta.get("credit"),
+        "reference_kind": "derived star-location metadata; no frame image stored",
+    }
+
+
+def build(max_videos: int, total_mb: int) -> dict:
+    print("Reading Sol's RNG Wiki Opening Cutscenes index…")
+    wikitext = fetch_cutscene_wikitext()
+    specs = parse_cutscene_rows(wikitext)
+    if not specs:
+        raise RuntimeError("No cutscene video rows could be parsed from the Wiki index.")
+
+    specs = specs[:max_videos]
+    max_total_bytes = total_mb * 1024 * 1024
+    total_bytes = 0
+
+    detections = []
+    skipped = []
+    scanned_videos = 0
+
+    for index, spec in enumerate(specs, start=1):
+        print(f"[{index}/{len(specs)}] {spec['aura_name']} · {spec['file_name']}")
+
+        try:
+            file_meta = get_file_metadata(spec["file_name"])
+            if not file_meta or not file_meta.get("url"):
+                reason = "No direct media URL or file metadata."
+                skipped.append({"file": spec["file_name"], "reason": reason})
+                print(f"  Skipped: {reason}")
+                continue
+
+            size = int(file_meta.get("size", 0) or 0)
+            if size > MAX_VIDEO_BYTES:
+                reason = f"Video exceeds {MAX_VIDEO_BYTES // (1024 * 1024)} MB."
+                skipped.append({"file": spec["file_name"], "reason": reason})
+                print(f"  Skipped: {reason}")
+                continue
+            remaining = max_total_bytes - total_bytes
+            if remaining <= 0:
+                reason = "Total download budget reached."
+                skipped.append({"file": spec["file_name"], "reason": reason})
+                print(f"  Skipped: {reason}")
+                break
+
+            aura = {"name": spec["aura_name"]}
+            with tempfile.TemporaryDirectory(prefix="jane-star-ref-") as temp_dir:
+                suffix = Path(spec["file_name"]).suffix.lower() or ".mp4"
+                video_path = Path(temp_dir) / f"cutscene{suffix}"
+                payload = http_bytes(
+                    file_meta["url"],
+                    timeout=70,
+                    limit=min(MAX_VIDEO_BYTES, remaining),
+                )
+                total_bytes += len(payload)
+                video_path.write_bytes(payload)
+                hits = scan_video(video_path, aura["name"])
+
+            scanned_videos += 1
+            if not hits:
+                reason = "No centered star candidate passed the visual threshold."
+                skipped.append({"file": spec["file_name"], "reason": reason})
+                print(f"  No star candidate passed threshold (license metadata: {file_meta.get('license') or 'not stated'}).")
+                continue
+
+            video_detections = [
+                save_hit(aura, file_meta, spec, hit, number)
+                for number, hit in enumerate(hits, start=1)
+            ]
+            detections.extend(video_detections)
+            print(
+                f"  Found {len(hits)} candidate frame(s): "
+                + ", ".join(
+                    f"{item['star_points_estimate']}-point estimate @ "
+                    f"{item['timestamp_ms']} ms, bbox={item['star_bbox_normalized']}"
+                    for item in video_detections
+                )
+            )
+            if not reusable_license(file_meta.get("license")):
+                print("  Note: media license is not verified for image redistribution; only numeric coordinates/metadata are saved.")
+            time.sleep(0.05)
+
+        except Exception as exc:
+            reason = str(exc)
+            skipped.append({"file": spec["file_name"], "reason": reason})
+            print(f"  Skipped: {reason}")
+
+    STAR_DIR.mkdir(parents=True, exist_ok=True)
+    index_payload = {
+        "schema_version": 2,
+        "source_page": CUTSCENE_PAGE,
+        "built_at": datetime.now(timezone.utc).isoformat(),
+        "method": (
+            "Temporary video analysis; only star bounding boxes, normalized "
+            "coordinates, timestamps, estimated point counts, and color/shape "
+            "metrics are stored. Source clips and still frames are not stored."
+        ),
+        "videos_listed": len(specs),
+        "videos_scanned": scanned_videos,
+        "star_candidate_count": len(detections),
+        "distinct_video_count": len({item["file_name"] for item in detections}),
+        "detections": detections,
+        "skipped": skipped,
+        "downloaded_video_bytes": total_bytes,
+    }
+    STAR_INDEX_PATH.write_text(
+        json.dumps(index_payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    print()
+    print(f"Star-location records saved: {len(detections)}")
+    print(f"Videos with detections: {index_payload['distinct_video_count']}")
+    print(f"Videos scanned: {scanned_videos}/{len(specs)}")
+    print(f"Skipped videos/notes: {len(skipped)}")
+    print(f"Video bytes analyzed: {total_bytes / (1024 * 1024):.1f} MB")
+    print(f"Star index: {STAR_INDEX_PATH}")
+    return {
+        "star_references": len(detections),
+        "skipped": len(skipped),
+        "videos_scanned": scanned_videos,
+        "auras": index_payload["distinct_video_count"],
     }
 
 
