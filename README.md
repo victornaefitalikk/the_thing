@@ -48,11 +48,29 @@ assets/aura_library/ATTRIBUTION.md
 
 The synchronizer has per-video and total download limits. A video without usable source metadata, a supported license, or a decodable format is skipped and reported in the catalog warnings. The original Wiki file page and available author/license details are retained with each asset.
 
-You can also run the sync manually:
+### Extract star frames from cutscene videos
+
+The Wiki's Opening Cutscenes index has a separate video for many aura reveals. Static Collection art cannot show these stars, so Jane has a second extractor that scans the videos themselves.
+
+Open the [Build aura star references workflow](https://github.com/victornaefitalikk/the_thing/actions/workflows/build-star-references.yml) in GitHub, select **Run workflow**, and keep the defaults to scan up to 80 videos with a 650 MB download budget. When it finishes successfully, the workflow commits the extracted references into the repository.
+
+The workflow produces:
+
+```text
+assets/aura_library/stars/          # padded crops around detected stars
+assets/aura_library/stars/annotated/ # context frames with star bounding boxes
+assets/aura_library/star_context/   # clean full-frame context
+assets/aura_library/stars/star_index.json # points, hue, bbox, timestamp, source/license
+```
+
+It samples each video, searches around the centre of the frame, and keeps up to three strong star candidates per cutscene. Files without an explicit reusable CC BY or CC BY-SA license are skipped. A detection is a candidate, not guaranteed ground truth; inspect the annotated frames when tuning the matcher.
+
+You can also run it locally from the repository folder:
 
 ```powershell
-py tools/sync_aura_library.py
+py tools/extract_star_references.py
 ```
+
 
 For a small test:
 
