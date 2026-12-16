@@ -1,12 +1,12 @@
 # Jane — Sol's RNG Companion
 
-Jane is a Windows desktop companion built with Python and PySide6.
+Jane is a Windows desktop companion built with Python, PySide6, NumPy and OpenCV.
 
 ## Run on Windows 11
 
 1. Install Python 3.11 or newer.
 2. Open a terminal in this folder.
-3. Install the dependencies:
+3. Install dependencies:
 
 ```powershell
 py -m pip install -r requirements.txt
@@ -20,24 +20,74 @@ py main.py
 
 ## Current features
 
-- Dark desktop interface with sidebar navigation
-- Overview dashboard and settings page
+- Dark desktop interface with Overview, Auras, Inventory and Settings sections
 - Roblox game-window detection by window title
-- Start and stop visual monitoring from the dashboard
+- Start/stop visual monitoring from the dashboard
+- F7 starts monitoring; F8 stops it
 - Park Roblox outside the virtual desktop while keeping it a normal window, then restore its saved position
-- Global hotkeys: F7 starts monitoring and F8 stops it
-- Visual matching for the supplied Roll-button reference image
-- Optional Windows notification when the Roll button appears
-- First-run setup recommendation before the first unconfigured start
+- Detect the supplied Roll-button reference image
+- Capture a short color-frame sequence after the Roll button disappears
+- Compare reveal frames against Wiki aura artwork and sampled opening-cutscene frames
+- Verify candidates across multiple frames using color, image features, star geometry and background appearance
+- Optional Windows notifications for Roll-button and possible aura matches
 
-## Visual monitor scope
+## Build the aura reference library
 
-The current monitor captures the Roblox window in the background and compares its pixels with the supplied Roll-button reference image. It confirms a match across consecutive scans before notifying. It does not click the Roll button, send game inputs, inspect Roblox memory, or modify the game. The dashboard can park a normal, non-minimized, non-maximized Roblox window fully outside the virtual desktop and restore its saved position, bringing it to the foreground when possible. The parked window remains visible to Windows, but GPU-rendered games may still stop producing fresh frames when off-screen.
+Open Jane → Settings → **Sync aura references from Wiki**.
 
-The first time you start without saving a configuration, Jane recommends reviewing Settings. You can save the notification preference there.
+The synchronizer reads aura profile pages from the Sol's RNG Rolling Simulator archive. Those pages show separate Collection and In-game artwork and link to their Opening Cutscene video sources.
 
-## Notes
+Jane downloads available aura reference images and, where the original file page has reusable license metadata, the linked cutscene videos. It extracts a small number of still frames from each cutscene and deletes the temporary video file. The resulting local catalog is stored in:
 
-- Keep Roblox in a normal, non-minimized, non-maximized window before parking it. Jane saves its size and location, moves it beyond all connected monitors without activating it, and restores it from the dashboard. If Jane closes normally, it restores Roblox automatically. Some GPU-rendered windows may still stop producing fresh frames when off-screen.
+```text
+assets/aura_library/catalog.json
+assets/aura_library/images/
+assets/aura_library/cutscenes/
+assets/aura_library/ATTRIBUTION.md
+```
+
+The synchronizer has per-video and total download limits. A video without usable source metadata, a supported license, or a decodable format is skipped and reported in the catalog warnings. The original Wiki file page and available author/license details are retained with each asset.
+
+You can also run the sync manually:
+
+```powershell
+py tools/sync_aura_library.py
+```
+
+For a small test:
+
+```powershell
+py tools/sync_aura_library.py --max-auras 25
+```
+
+The recognizer only loads local reference files. Sync once while online; normal monitoring does not need to contact the Wiki.
+
+## Aura reveal recognition
+
+Jane treats the Roll button as the trigger. Once it has been seen and then disappears, Jane captures roughly two seconds of fresh color frames. It compares the sequence against the local reference library instead of trusting one screenshot.
+
+The comparison uses:
+- Aura artwork and dominant color distribution
+- Local image features from the reference images
+- Star point geometry when a comparable star is visible in a cutscene frame
+- Star hue and the reveal background's brightness/saturation
+- Agreement between the best candidate across several frames
+
+The star geometry is supporting evidence, not a rarity-tier shortcut: some auras have custom stars or no star at all. Static Collection art does not contain the cutscene star, which is why sampled video frames are included separately.
+
+A weak or inconsistent match is reported as **not identified**. Confidence percentages are similarity/agreement scores for debugging, not calibrated probabilities. Real reveal captures are still needed to tune thresholds and screen-region alignment.
+
+## Roblox window and capture notes
+
+- Keep Roblox in normal windowed mode before parking it. Jane saves its size and location, moves it beyond all connected monitors without activating it, and restores it from the dashboard.
+- If Jane closes normally, it restores a parked Roblox window automatically.
+- Some GPU-rendered windows may stop producing fresh frames when parked off-screen or minimized. Jane reports capture failures rather than treating a frozen frame as current.
 - F7 and F8 are registered as global hotkeys while Jane is running.
-- The temporary live screenshot preview has been removed; window capture remains active internally for visual detection. If screen capture or template matching is unavailable, Jane reports that in the dashboard instead of clicking or interacting with Roblox.
+- Jane performs visual recognition only. It does not click the Roll button, send game inputs, inspect Roblox memory, or modify the game.
+
+## Sources and attribution
+
+- Aura directory and profile archive: https://rollingsimulator.com/auras/
+- Current Sol's RNG Wiki: https://solsrngwiki.com/wiki/auras/
+- The profile archive links each Collection/In-game preview and Opening Cutscene back to its source on the Sol's RNG Wiki.
+- The local library writes per-asset source pages, media URLs, credits and available license metadata to `catalog.json`. See `assets/aura_library/ATTRIBUTION.md` after syncing.
