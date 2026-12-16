@@ -332,7 +332,7 @@ def capture_window_frame(window_handle):
 
 def load_roll_button_template():
     """Decode the bundled reference image for local screenshot matching."""
-    template_path = BASE_DIR / "assets" / "roll_button_template.png.b64"
+    template_path = BASE_DIR / "assets" / "roll_button_template.jpg.b64"
     if not template_path.exists():
         return None
 
@@ -355,7 +355,7 @@ def find_roll_button_match(screen_image, template):
     template_h, template_w = template.shape[:2]
     best_score = 0.0
 
-    for scale in (0.78, 0.88, 0.96, 1.0, 1.08, 1.18, 1.30):
+    for scale in (1.20, 1.35, 1.50, 1.65, 1.80, 1.90, 2.00, 2.10, 2.25, 2.40):
         width = max(1, round(template_w * scale))
         height = max(1, round(template_h * scale))
         if width > frame_w or height > frame_h:
