@@ -1,9 +1,12 @@
 import ctypes
+import math
 import sys
 from pathlib import Path
 
 from PySide6.QtCore import (
+    Property,
     QEasingCurve,
+    QPointF,
     QParallelAnimationGroup,
     QPropertyAnimation,
     Qt,
@@ -11,12 +14,12 @@ from PySide6.QtCore import (
     QTimer,
     QRect,
 )
-from PySide6.QtGui import QFont, QIcon
+from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QGridLayout,
-    QGraphicsOpacityEffect,
+    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -90,15 +93,136 @@ class Card(QFrame):
         self.setObjectName("Card")
 
 
-class NavButton(QPushButton):
+class MotionButton(QPushButton):
+    """Button with animated icon scaling and a soft purple hover/press glow."""
+
+    def __init__(self, label="", parent=None):
+        super().__init__(label, parent)
+        self.setCursor(Qt.PointingHandCursor)
+        self._base_icon_size = QSize(18, 18)
+        self._motion_group = None
+
+        self._shadow_effect = QGraphicsDropShadowEffect(self)
+        self._shadow_effect.setBlurRadius(0)
+        self._shadow_effect.setOffset(0, 2)
+        self._shadow_effect.setColor(QColor(155, 130, 255, 0))
+        self.setGraphicsEffect(self._shadow_effect)
+
+    def set_motion_icon_size(self, size):
+        self._base_icon_size = QSize(size, size)
+        self.setIconSize(self._base_icon_size)
+
+    def _animate_feedback(self, icon_scale, blur, alpha, duration, curve):
+        if self._motion_group is not None:
+            self._motion_group.stop()
+
+        group = QParallelAnimationGroup(self)
+
+        if not self.icon().isNull():
+            target_size = QSize(
+                max(10, round(self._base_icon_size.width() * icon_scale)),
+                max(10, round(self._base_icon_size.height() * icon_scale)),
+            )
+            icon_animation = QPropertyAnimation(self, b"iconSize", group)
+            icon_animation.setDuration(duration)
+            icon_animation.setStartValue(self.iconSize())
+            icon_animation.setEndValue(target_size)
+            icon_animation.setEasingCurve(curve)
+            group.addAnimation(icon_animation)
+
+        shadow_animation = QPropertyAnimation(
+            self._shadow_effect, b"blurRadius", group
+        )
+        shadow_animation.setDuration(duration)
+        shadow_animation.setStartValue(self._shadow_effect.blurRadius())
+        shadow_animation.setEndValue(blur)
+        shadow_animation.setEasingCurve(curve)
+        group.addAnimation(shadow_animation)
+
+        color_animation = QPropertyAnimation(
+            self._shadow_effect, b"color", group
+        )
+        color_animation.setDuration(duration)
+        color_animation.setStartValue(self._shadow_effect.color())
+        color_animation.setEndValue(QColor(155, 130, 255, alpha))
+        color_animation.setEasingCurve(curve)
+        group.addAnimation(color_animation)
+
+        self._motion_group = group
+        group.start()
+
+    def enterEvent(self, event):
+        self._animate_feedback(1.14, 15, 90, 170, QEasingCurve.OutCubic)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._animate_feedback(1.0, 0, 0, 160, QEasingCurve.OutCubic)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        self._animate_feedback(0.88, 18, 135, 90, QEasingCurve.OutCubic)
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if self.underMouse():
+            self._animate_feedback(1.20, 19, 135, 145, QEasingCurve.OutBack)
+            QTimer.singleShot(130, self._settle_hover)
+        else:
+            self._animate_feedback(1.0, 0, 0, 150, QEasingCurve.OutCubic)
+
+    def _settle_hover(self):
+        if self.underMouse() and not self.isDown():
+            self._animate_feedback(1.14, 15, 90, 140, QEasingCurve.OutCubic)
+
+
+class NavButton(MotionButton):
     def __init__(self, label, icon_name, active=False):
         super().__init__(label)
         self.setObjectName("NavButton")
         self.setCheckable(True)
         self.setChecked(active)
-        self.setCursor(Qt.PointingHandCursor)
         self.setIcon(icon(icon_name))
-        self.setIconSize(QSize(18, 18))
+        self.set_motion_icon_size(18)
+
+
+class GradientPanel(QFrame):
+    """A gently shifting gradient that stays within Jane's purple palette."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Hero")
+        self._gradient_phase = 0.0
+        self.setAttribute(Qt.WA_StyledBackground, False)
+
+    def _get_gradient_phase(self):
+        return self._gradient_phase
+
+    def _set_gradient_phase(self, value):
+        self._gradient_phase = float(value)
+        self.update()
+
+    gradientPhase = Property(float, _get_gradient_phase, _set_gradient_phase)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        rect = self.rect().adjusted(0, 0, -1, -1)
+        angle = self._gradient_phase * math.tau
+        drift = math.sin(angle) * 0.18
+        gradient = QLinearGradient(
+            QPointF(rect.left() + rect.width() * drift, rect.top()),
+            QPointF(rect.right() - rect.width() * drift, rect.bottom()),
+        )
+        gradient.setColorAt(0.0, QColor("#19172f"))
+        gradient.setColorAt(0.48, QColor("#292044"))
+        gradient.setColorAt(1.0, QColor("#403064"))
+
+        painter.setBrush(gradient)
+        painter.setPen(QPen(QColor("#453866"), 1))
+        painter.drawRoundedRect(rect, 16, 16)
+        painter.end()
 
 
 class JaneWindow(QMainWindow):
@@ -110,6 +234,10 @@ class JaneWindow(QMainWindow):
 
         self.pages = QStackedWidget()
         self.nav_buttons = []
+        self.hero_panel = None
+        self._intro_buttons = []
+        self._intro_animations = []
+        self._gradient_animation = None
 
         root = QWidget()
         root_layout = QHBoxLayout(root)
@@ -155,7 +283,9 @@ class JaneWindow(QMainWindow):
             ("Settings", "settings.svg", 3),
         ]
         for label, icon_name, index in nav_items:
-            button = NavButton(label, icon_name, index == 0)
+            button = self.register_intro_button(
+                NavButton(label, icon_name, index == 0)
+            )
             button.clicked.connect(
                 lambda checked=False, i=index: self.navigate(i)
             )
@@ -204,11 +334,6 @@ class JaneWindow(QMainWindow):
         topbar.addLayout(page_heading)
         topbar.addStretch()
 
-        profile = QLabel("J")
-        profile.setObjectName("Profile")
-        profile.setAlignment(Qt.AlignCenter)
-        profile.setFixedSize(40, 40)
-        topbar.addWidget(profile)
         content.addLayout(topbar)
 
         self.pages.addWidget(self.build_overview())
@@ -235,12 +360,9 @@ class JaneWindow(QMainWindow):
         self.setCentralWidget(root)
         self.apply_style()
 
-        # Prepare the intro effects before the window is shown so there is
-        # no one-frame flash of the fully-rendered interface.
-        self._intro_effects = []
-        self._intro_fade_animations = []
+        # Keep the text fully visible; only the controls expand into place.
         self._intro_window_group = None
-        self._prepare_intro_animation(sidebar, content_widget)
+        self._prepare_intro_animation()
 
         # Window-title detection runs while Jane is open.
         self.roblox_timer = QTimer(self)
@@ -249,34 +371,17 @@ class JaneWindow(QMainWindow):
         self.roblox_timer.start()
         self.refresh_roblox_status()
 
-    def _prepare_intro_animation(self, sidebar, content_widget):
-        """Set up layered opacity effects for the opening sequence."""
-        for widget in (sidebar, content_widget):
-            effect = QGraphicsOpacityEffect(widget)
-            widget.setGraphicsEffect(effect)
-            effect.setOpacity(0.0)
-            self._intro_effects.append(effect)
+    def register_intro_button(self, button):
+        """Hide a control initially so it can expand smoothly during startup."""
+        self._intro_buttons.append(button)
+        button.setMaximumHeight(0)
+        return button
 
-        # Let the navigation icons and labels arrive one after another.
-        for button in self.nav_buttons:
-            effect = QGraphicsOpacityEffect(button)
-            button.setGraphicsEffect(effect)
-            effect.setOpacity(0.0)
-            self._intro_effects.append(effect)
-
+    def _prepare_intro_animation(self):
         self.setWindowOpacity(0.0)
 
-    def _fade_in(self, effect, delay_ms, duration_ms=380):
-        animation = QPropertyAnimation(effect, b"opacity", self)
-        animation.setDuration(duration_ms)
-        animation.setStartValue(0.0)
-        animation.setEndValue(1.0)
-        animation.setEasingCurve(QEasingCurve.OutCubic)
-        self._intro_fade_animations.append(animation)
-        QTimer.singleShot(delay_ms, animation.start)
-
     def start_intro_animation(self):
-        """Ease the window open, then fade in its sections and navigation."""
+        """Ease the window open, then reveal buttons with a staggered expansion."""
         final_geometry = self.geometry()
         start_width = int(final_geometry.width() * 0.96)
         start_height = int(final_geometry.height() * 0.96)
@@ -304,11 +409,28 @@ class JaneWindow(QMainWindow):
         self._intro_window_group.addAnimation(opacity_animation)
         self._intro_window_group.start()
 
-        # Sidebar first, then the main page, followed by a subtle nav cascade.
-        self._fade_in(self._intro_effects[0], 100, 420)
-        self._fade_in(self._intro_effects[1], 230, 470)
-        for index, effect in enumerate(self._intro_effects[2:]):
-            self._fade_in(effect, 260 + index * 65, 340)
+        # Expand each actual button into place; text and cards stay visible.
+        for index, button in enumerate(self._intro_buttons):
+            target_height = max(38, button.sizeHint().height())
+            animation = QPropertyAnimation(button, b"maximumHeight", self)
+            animation.setDuration(390)
+            animation.setStartValue(0)
+            animation.setEndValue(target_height)
+            animation.setEasingCurve(QEasingCurve.OutBack)
+            self._intro_animations.append(animation)
+            QTimer.singleShot(120 + index * 65, animation.start)
+
+        # The hero gradient slowly drifts through the same violet palette.
+        if self.hero_panel is not None:
+            self._gradient_animation = QPropertyAnimation(
+                self.hero_panel, b"gradientPhase", self
+            )
+            self._gradient_animation.setDuration(15000)
+            self._gradient_animation.setStartValue(0.0)
+            self._gradient_animation.setEndValue(1.0)
+            self._gradient_animation.setLoopCount(-1)
+            self._gradient_animation.setEasingCurve(QEasingCurve.Linear)
+            self._gradient_animation.start()
 
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
@@ -381,8 +503,8 @@ class JaneWindow(QMainWindow):
         layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(14)
 
-        hero = QFrame()
-        hero.setObjectName("Hero")
+        hero = GradientPanel()
+        self.hero_panel = hero
         hero_layout = QHBoxLayout(hero)
         hero_layout.setContentsMargins(24, 22, 24, 22)
 
@@ -404,11 +526,12 @@ class JaneWindow(QMainWindow):
         hero_text.addWidget(description)
         hero_text.addSpacing(8)
 
-        settings_button = QPushButton("Open settings")
+        settings_button = MotionButton("Open settings")
         settings_button.setObjectName("PrimaryButton")
-        settings_button.setCursor(Qt.PointingHandCursor)
+        settings_button.setIcon(icon("settings.svg"))
+        settings_button.set_motion_icon_size(16)
+        self.register_intro_button(settings_button)
         settings_button.clicked.connect(lambda: self.navigate(3))
-        settings_button.setFixedWidth(142)
         hero_text.addWidget(settings_button)
 
         hero_layout.addLayout(hero_text, 1)
@@ -475,11 +598,11 @@ class JaneWindow(QMainWindow):
             ("Jane settings", "settings.svg", 3),
         ]
         for label, icon_name, target in shortcut_items:
-            button = QPushButton(label)
+            button = MotionButton(label)
             button.setObjectName("QuickButton")
-            button.setCursor(Qt.PointingHandCursor)
             button.setIcon(icon(icon_name))
-            button.setIconSize(QSize(18, 18))
+            button.set_motion_icon_size(18)
+            self.register_intro_button(button)
             button.clicked.connect(
                 lambda checked=False, i=target: self.navigate(i)
             )
@@ -564,7 +687,8 @@ class JaneWindow(QMainWindow):
                 border-radius: 16px;
             }
             #BrandMark {
-                background: #9b82ff;
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 #b7a4ff, stop:1 #805fff);
                 color: #0b0d14;
                 border-radius: 11px;
                 font-size: 21pt;
@@ -597,8 +721,15 @@ class JaneWindow(QMainWindow):
                 color: #f0edff;
             }
             #NavButton:checked {
-                background: #292342;
-                color: #c5b7ff;
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #332951, stop:1 #26203f);
+                border: 1px solid #4c3c72;
+                color: #d0c4ff;
+            }
+            #NavButton:pressed {
+                background: #3c2f5e;
+                padding-top: 14px;
+                padding-bottom: 10px;
             }
             #Card {
                 background: #121824;
@@ -620,8 +751,7 @@ class JaneWindow(QMainWindow):
                 font-weight: 700;
             }
             #Hero {
-                background: #1a1930;
-                border: 1px solid #393257;
+                border: 0;
                 border-radius: 16px;
             }
             #EyebrowAccent {
@@ -640,14 +770,23 @@ class JaneWindow(QMainWindow):
                 font-size: 10pt;
             }
             #PrimaryButton {
-                background: #9b82ff;
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 #b19aff, stop:1 #8565ed);
                 color: #11101a;
                 border: 0;
                 border-radius: 8px;
-                padding: 10px 12px;
+                padding: 10px 14px;
                 font-weight: 750;
             }
-            #PrimaryButton:hover { background: #b09eff; }
+            #PrimaryButton:hover {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 #c0afff, stop:1 #967aff);
+            }
+            #PrimaryButton:pressed {
+                background: #7659d3;
+                padding-top: 12px;
+                padding-bottom: 8px;
+            }
             #MetricValue {
                 color: #f3f4fb;
                 font-size: 19pt;
@@ -669,9 +808,16 @@ class JaneWindow(QMainWindow):
                 spacing: 12px;
             }
             #QuickButton:hover {
-                background: #25213b;
-                border-color: #574b82;
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #292440, stop:1 #211d35);
+                border-color: #7462aa;
                 color: #e2dbff;
+            }
+            #QuickButton:pressed {
+                background: #33294f;
+                border-color: #9b82ff;
+                padding-top: 14px;
+                padding-bottom: 10px;
             }
             #StatusOffline {
                 color: #e4b879;
