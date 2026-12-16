@@ -1,0 +1,328 @@
+{
+  "source_page": "https://sol-rng.fandom.com/wiki/Opening_Cutscenes",
+  "built_at": "2026-12-16T23:55:35.705438+00:00",
+  "detections": [],
+  "skipped": [
+    {
+      "file": "Diaboli Opening2.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Precious Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "AtomicOpening.gif.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Glock Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Magnetic Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Ash Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Glacier BREAKTHROUGH Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Player cutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Flora Cutscene.mkv",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "SidereumOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Bleeding Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "-Flushed- Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "HazardOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Quartz Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "HoneyOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "UndeadOpeningAnimation.mp4",
+      "reason": "No direct media URL or file metadata."
+    },
+    {
+      "file": "Corrosive opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Rage heated.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Ink-leak opening.mkv",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Powered Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "CopperOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "WattOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "AquaticOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Solar Opening (BT).mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Lunar Opening (BT).mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "StarlightBT.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Star Rider Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "FlushedLobotomyOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Hazard rays opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Nautilus Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "PermafrostOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "FlowOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "StormalOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Exotic Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Diaboli Void Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Comet Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "DivinusAngelCutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Jade opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "SpectreOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "JazzOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "2024-11-10 11-46-43.mkv",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Bounded opening1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Celestial Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "TerrorOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "RavenOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "WarlockAuraCutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "DevilOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Kyawthuite Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Arcane Opening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "ReversePolarityEon1Cs.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "UndefinedOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "RAGE BRAWLER Cutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "AstralOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "CosmosOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "GravitationalOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "UnboundEon1Cs.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "VirtualOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "ParasiteOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "SaviorCutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "CosmosAliceOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "AquaticFlameEon1Cs.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "PoseidonOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "ZeusOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "SolsticeEon1Cs.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "GalaxyOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "AnimaCutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "LunarFullMoonEon1Cs.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "TwilightOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "OriginOpeningCutscene.webm",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "HadesOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "CelestialDivineEon1Cs.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "AnubisCutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "HyperVoltOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "VelocityOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Nautilus-Lost Cutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Harnessed Cutscene.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "NihilityEon1Cs.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "HeliosOpening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "Stargazeropening.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    },
+    {
+      "file": "StarscourgeOpeningEon1.mp4",
+      "reason": "Unverified or non-reusable license: not stated"
+    }
+  ],
+  "downloaded_video_bytes": 0
+}
