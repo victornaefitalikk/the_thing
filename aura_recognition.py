@@ -1,0 +1,408 @@
+"""Conservative multi-frame aura recognition using local Wiki references.
+
+The recognizer is intentionally experimental. Collection/In-game reference art
+is not identical to every animated reveal frame, so it combines color and ORB
+similarity with cutscene star geometry and temporal agreement. It returns no
+match when evidence is weak rather than guessing.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+
+EXPECTED_STAR_POINTS = {
+    "unique": 4,
+    "legendary": 4,
+    "mythic": 8,
+    "exalted": 8,
+    "glorious": 8,
+}
+
+
+def _normalize_tier(value: str | None) -> str:
+    return (value or "").strip().lower().replace("+", " plus")
+
+
+def _center_crops(frame: np.ndarray) -> list[np.ndarray]:
+    height, width = frame.shape[:2]
+    crops = []
+    for fraction in (0.72, 0.56, 0.42):
+        crop_w = max(1, int(width * fraction))
+        crop_h = max(1, int(height * fraction))
+        left = (width - crop_w) // 2
+        top = (height - crop_h) // 2
+        crops.append(frame[top:top + crop_h, left:left + crop_w])
+    return crops
+
+
+def _hsv_histogram(image: np.ndarray) -> np.ndarray | None:
+    if image is None or image.size == 0:
+        return None
+    hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
+    saturation = hsv[:, :, 1]
+    mask = cv2.inRange(saturation, 28, 255)
+    if cv2.countNonZero(mask) < 32:
+        mask = None
+    hist = cv2.calcHist([hsv], [0, 1], mask, [24, 8], [0, 180, 0, 256])
+    cv2.normalize(hist, hist, alpha=1.0, norm_type=cv2.NORM_L1)
+    return hist
+
+
+def _hist_similarity(first: np.ndarray | None, second: np.ndarray | None) -> float:
+    if first is None or second is None:
+        return 0.0
+    correlation = float(
+        cv2.compareHist(first, second, cv2.HISTCMP_CORREL)
+    )
+    return float(np.clip((correlation + 1.0) / 2.0, 0.0, 1.0))
+
+
+def _orb_descriptors(image: np.ndarray):
+    if image is None or image.size == 0:
+        return None
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+    orb = cv2.ORB_create(nfeatures=650, scaleFactor=1.2, nlevels=8)
+    _keypoints, descriptors = orb.detectAndCompute(gray, None)
+    return descriptors
+
+
+def _orb_similarity(
+    first: np.ndarray | None,
+    second: np.ndarray | None,
+    matcher,
+) -> float:
+    if first is None or second is None or len(first) < 2 or len(second) < 2:
+        return 0.0
+    try:
+        pairs = matcher.knnMatch(first, second, k=2)
+    except cv2.error:
+        return 0.0
+    good = [
+        left for pair in pairs if len(pair) == 2
+        for left, right in [pair]
+        if left.distance < 0.76 * right.distance
+    ]
+    return float(min(1.0, len(good) / 22.0))
+
+
+def _detect_star_geometry(frame: np.ndarray) -> tuple[int | None, float | None]:
+    """Estimate 4/8-point reveal stars near screen centre.
+
+    The silhouette check is deliberately strict. Other bright particles often
+    form many small contours, so ambiguous shapes return None.
+    """
+    height, width = frame.shape[:2]
+    crop_w = max(1, int(width * 0.48))
+    crop_h = max(1, int(height * 0.62))
+    left = (width - crop_w) // 2
+    top = (height - crop_h) // 2
+    crop = frame[top:top + crop_h, left:left + crop_w]
+
+    hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+    # Reveal stars are bright; keep the threshold broad enough for colored stars.
+    bright = cv2.inRange(hsv, np.array([0, 0, 205]), np.array([179, 255, 255]))
+    kernel = np.ones((3, 3), np.uint8)
+    bright = cv2.morphologyEx(bright, cv2.MORPH_CLOSE, kernel, iterations=1)
+
+    contours, _hierarchy = cv2.findContours(
+        bright, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
+    crop_area = float(crop_w * crop_h)
+    center = (crop_w / 2.0, crop_h / 2.0)
+    candidates = []
+
+    for contour in contours:
+        area = cv2.contourArea(contour)
+        if area < crop_area * 0.0015 or area > crop_area * 0.22:
+            continue
+
+        moments = cv2.moments(contour)
+        if moments["m00"] <= 0:
+            continue
+        cx = moments["m10"] / moments["m00"]
+        cy = moments["m01"] / moments["m00"]
+        distance = math.hypot(
+            (cx - center[0]) / max(1.0, crop_w),
+            (cy - center[1]) / max(1.0, crop_h),
+        )
+        if distance > 0.26:
+            continue
+
+        perimeter = cv2.arcLength(contour, True)
+        approximation = cv2.approxPolyDP(
+            contour, max(1.0, perimeter * 0.018), True
+        )
+        vertices = len(approximation)
+        points = None
+        if 7 <= vertices <= 11:
+            points = 4
+        elif 13 <= vertices <= 19:
+            points = 8
+
+        if points is not None:
+            candidates.append((area * (1.0 - distance), contour, points))
+
+    if not candidates:
+        return None, None
+
+    _weight, contour, points = max(candidates, key=lambda item: item[0])
+    mask = np.zeros(crop.shape[:2], dtype=np.uint8)
+    cv2.drawContours(mask, [contour], -1, 255, thickness=-1)
+    saturated = cv2.inRange(hsv, np.array([0, 35, 100]), np.array([179, 255, 255]))
+    selected = cv2.bitwise_and(mask, saturated)
+    hues = hsv[:, :, 0][selected > 0]
+    hue = float(np.median(hues)) if hues.size else None
+    return points, hue
+
+
+def _background_signature(frame: np.ndarray) -> tuple[float, float]:
+    """Return mean edge brightness and saturation as reveal context."""
+    height, width = frame.shape[:2]
+    band_x = max(1, int(width * 0.08))
+    band_y = max(1, int(height * 0.08))
+    edge_pixels = np.concatenate(
+        (
+            frame[:band_y, :, :].reshape(-1, 3),
+            frame[-band_y:, :, :].reshape(-1, 3),
+            frame[:, :band_x, :].reshape(-1, 3),
+            frame[:, -band_x:, :].reshape(-1, 3),
+        ),
+        axis=0,
+    )
+    hsv = cv2.cvtColor(edge_pixels.reshape(-1, 1, 3), cv2.COLOR_RGB2HSV)
+    return (
+        float(np.mean(hsv[:, :, 2])),
+        float(np.mean(hsv[:, :, 1])),
+    )
+
+
+class AuraReferenceLibrary:
+    def __init__(self, library_dir: str | Path):
+        self.library_dir = Path(library_dir)
+        self.catalog_path = self.library_dir / "catalog.json"
+        self.auras: list[dict] = []
+        self.reference_count = 0
+        self.error: str | None = None
+        self._orb = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
+        self._load()
+
+    @property
+    def ready(self) -> bool:
+        return bool(self.auras and self.reference_count)
+
+    def _load(self) -> None:
+        if not self.catalog_path.exists():
+            self.error = "Aura library not synced"
+            return
+        try:
+            catalog = json.loads(self.catalog_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            self.error = f"Could not read aura catalog: {exc}"
+            return
+
+        for entry in catalog.get("auras", []):
+            references = []
+            for image_entry in entry.get("images", []):
+                relative = image_entry.get("file")
+                if not relative:
+                    continue
+                image_path = (self.library_dir / relative).resolve()
+                try:
+                    image_path.relative_to(self.library_dir.resolve())
+                except ValueError:
+                    continue
+                image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+                if image is None:
+                    continue
+
+                image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+                scale = min(1.0, 420.0 / max(image.shape[:2]))
+                if scale < 1.0:
+                    image = cv2.resize(
+                        image,
+                        (max(1, round(image.shape[1] * scale)),
+                         max(1, round(image.shape[0] * scale))),
+                        interpolation=cv2.INTER_AREA,
+                    )
+
+                hist = _hsv_histogram(image)
+                descriptors = _orb_descriptors(image)
+                references.append({
+                    "kind": image_entry.get("kind", "unknown"),
+                    "hist": hist,
+                    "descriptors": descriptors,
+                    "source_page": image_entry.get("source_page"),
+                    "image_url": image_entry.get("image_url"),
+                })
+
+            if references:
+                self.auras.append({
+                    "name": entry.get("name") or entry.get("slug", "Unknown"),
+                    "slug": entry.get("slug", ""),
+                    "tier": entry.get("tier"),
+                    "references": references,
+                })
+                self.reference_count += len(references)
+
+        if not self.ready:
+            self.error = "Aura catalog has no readable reference images"
+
+    def _frame_signature(self, frame: np.ndarray) -> dict:
+        crops = _center_crops(frame)
+        crop_features = []
+        for crop in crops:
+            crop_features.append({
+                "hist": _hsv_histogram(crop),
+                "descriptors": _orb_descriptors(crop),
+            })
+        star_points, star_hue = _detect_star_geometry(frame)
+        background_luma, background_saturation = _background_signature(frame)
+        return {
+            "crops": crop_features,
+            "star_points": star_points,
+            "star_hue": star_hue,
+            "background_luma": background_luma,
+            "background_saturation": background_saturation,
+        }
+
+    def _score_reference(self, signature: dict, reference: dict) -> float:
+        best = 0.0
+        for crop in signature["crops"]:
+            color_score = _hist_similarity(crop["hist"], reference["hist"])
+            orb_score = _orb_similarity(
+                crop["descriptors"], reference["descriptors"], self._orb
+            )
+            # Color is more tolerant of camera/cutscene differences; ORB adds
+            # a useful check when artwork contains distinctive local details.
+            score = 0.62 * color_score + 0.38 * orb_score
+            best = max(best, score)
+        return best
+
+    def _score_aura(self, signature: dict, aura: dict) -> float:
+        visual_score = max(
+            self._score_reference(signature, reference)
+            for reference in aura["references"]
+        )
+
+        expected_points = EXPECTED_STAR_POINTS.get(
+            _normalize_tier(aura.get("tier"))
+        )
+        detected_points = signature["star_points"]
+
+        # Star geometry is supporting evidence only because custom stars,
+        # starless cutscenes and special aura variants exist.
+        if expected_points is not None and detected_points is not None:
+            if expected_points == detected_points:
+                visual_score += 0.075
+            else:
+                visual_score -= 0.055
+
+        return float(np.clip(visual_score, 0.0, 1.0))
+
+    def recognize(self, frames: list[np.ndarray]) -> dict | None:
+        if not self.ready or len(frames) < 4:
+            return None
+
+        signatures = [
+            self._frame_signature(frame)
+            for frame in frames
+            if frame is not None and frame.size
+        ]
+        if len(signatures) < 4:
+            return None
+
+        per_frame: list[dict] = []
+        for signature in signatures:
+            scored = [
+                (self._score_aura(signature, aura), index)
+                for index, aura in enumerate(self.auras)
+            ]
+            scored.sort(reverse=True)
+            if not scored:
+                continue
+            best_score, best_index = scored[0]
+            next_score = scored[1][0] if len(scored) > 1 else 0.0
+            per_frame.append({
+                "winner": best_index,
+                "score": best_score,
+                "margin": best_score - next_score,
+                "star_points": signature["star_points"],
+                "star_hue": signature["star_hue"],
+                "background_luma": signature["background_luma"],
+                "background_saturation": signature["background_saturation"],
+            })
+
+        if len(per_frame) < 4:
+            return None
+
+        votes: dict[int, int] = {}
+        scores: dict[int, list[float]] = {}
+        for result in per_frame:
+            winner = result["winner"]
+            votes[winner] = votes.get(winner, 0) + 1
+            scores.setdefault(winner, []).append(result["score"])
+
+        ranked = sorted(
+            votes,
+            key=lambda index: (
+                votes[index] / len(per_frame),
+                float(np.mean(scores[index])),
+            ),
+            reverse=True,
+        )
+        if not ranked:
+            return None
+
+        best_index = ranked[0]
+        second_votes = votes[ranked[1]] if len(ranked) > 1 else 0
+        stability = votes[best_index] / len(per_frame)
+        mean_score = float(np.mean(scores[best_index]))
+        best_margin = float(np.mean([
+            result["margin"]
+            for result in per_frame
+            if result["winner"] == best_index
+        ]))
+        confidence = 0.70 * mean_score + 0.30 * stability
+
+        # These are conservative starting thresholds, not calibrated
+        # probabilities. Real reveal screenshots are still needed to tune them.
+        if (
+            votes[best_index] < 3
+            or stability < 0.55
+            or mean_score < 0.38
+            or (len(ranked) > 1 and votes[best_index] <= second_votes)
+            or best_margin < 0.025
+        ):
+            return None
+
+        winning_frames = [
+            result for result in per_frame
+            if result["winner"] == best_index
+        ]
+        star_votes = [
+            result["star_points"] for result in winning_frames
+            if result["star_points"] is not None
+        ]
+        star_points = None
+        if star_votes:
+            star_points = max(set(star_votes), key=star_votes.count)
+
+        aura = self.auras[best_index]
+        return {
+            "name": aura["name"],
+            "tier": aura.get("tier"),
+            "confidence": confidence,
+            "visual_score": mean_score,
+            "stability": stability,
+            "votes": votes[best_index],
+            "samples": len(per_frame),
+            "star_points": star_points,
+            "background_luma": float(np.mean([
+                item["background_luma"] for item in winning_frames
+            ])),
+        }
