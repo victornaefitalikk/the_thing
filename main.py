@@ -275,9 +275,9 @@ def _frame_from_qimage(image):
 
 
 def _capture_with_printwindow(window_handle):
-    """Ask Windows to render the target window into an off-screen bitmap."""
+    """Capture a window into grayscale and RGB arrays using Windows GDI."""
     if sys.platform != "win32" or not window_handle:
-        return None
+        return None, None
 
     from ctypes import wintypes
 
@@ -339,12 +339,12 @@ def _capture_with_printwindow(window_handle):
     hwnd = ctypes.c_void_p(int(window_handle))
     rect = wintypes.RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-        return None
+        return None, None
 
     width = rect.right - rect.left
     height = rect.bottom - rect.top
     if width < 2 or height < 2 or width > 6000 or height > 6000:
-        return None
+        return None, None
 
     screen_dc = None
     memory_dc = None
@@ -354,23 +354,22 @@ def _capture_with_printwindow(window_handle):
     try:
         screen_dc = user32.GetDC(None)
         if not screen_dc:
-            return None
+            return None, None
 
         memory_dc = gdi32.CreateCompatibleDC(screen_dc)
         bitmap = gdi32.CreateCompatibleBitmap(screen_dc, width, height)
         if not memory_dc or not bitmap:
-            return None
+            return None, None
 
         previous_object = gdi32.SelectObject(memory_dc, bitmap)
         if not previous_object:
-            return None
+            return None, None
 
-        # PW_RENDERFULLCONTENT requests the DWM-rendered window contents.
         rendered = user32.PrintWindow(hwnd, memory_dc, 0x00000002)
         if not rendered:
             rendered = user32.PrintWindow(hwnd, memory_dc, 0)
         if not rendered:
-            return None
+            return None, None
 
         info = BitmapInfo()
         info.bmiHeader.biSize = ctypes.sizeof(BitmapInfoHeader)
@@ -395,7 +394,7 @@ def _capture_with_printwindow(window_handle):
             0,
         )
         if copied_lines <= 0:
-            return None
+            return None, None
 
         bgra = np.ctypeslib.as_array(pixel_buffer).reshape(
             height, width, 4
@@ -403,11 +402,12 @@ def _capture_with_printwindow(window_handle):
         gray = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
         if gray.size == 0 or float(np.std(gray)) < 1.2:
             return None, None
+
         rgb = cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
         return gray, rgb
 
     except (AttributeError, OSError, TypeError, ValueError, cv2.error):
-        return None
+        return None, None
     finally:
         if memory_dc and previous_object:
             gdi32.SelectObject(memory_dc, previous_object)
