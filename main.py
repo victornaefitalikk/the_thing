@@ -92,6 +92,74 @@ class Card(QFrame):
         self.setObjectName("Card")
 
 
+class StatusPulseIndicator(QWidget):
+    """Status dot that emits a short expanding ring when its state changes."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(28, 24)
+        self._online = False
+        self._wave_frame = 24
+        self._wave_timer = QTimer(self)
+        self._wave_timer.setInterval(16)
+        self._wave_timer.timeout.connect(self._advance_wave)
+
+    def set_online(self, online, animate=False):
+        changed = self._online != bool(online)
+        self._online = bool(online)
+        if changed and animate:
+            self._wave_frame = 0
+            self._wave_timer.start()
+        self.update()
+
+    def _advance_wave(self):
+        self._wave_frame += 1
+        if self._wave_frame >= 24:
+            self._wave_frame = 24
+            self._wave_timer.stop()
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        center = QPointF(self.width() / 2, self.height() / 2)
+        color = QColor("#61d6a5" if self._online else "#d6a45f")
+
+        # A faint halo keeps the status dot visible without drawing attention.
+        halo = QColor(color)
+        halo.setAlpha(34)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(halo)
+        painter.drawEllipse(center, 8.0, 8.0)
+
+        # Two light rings create a tiny shockwave when Roblox opens or closes.
+        if self._wave_frame < 24:
+            progress = self._wave_frame / 24.0
+            wave = QColor(color)
+            wave.setAlpha(round(175 * (1.0 - progress)))
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(wave, max(0.8, 1.8 * (1.0 - progress))))
+            painter.drawEllipse(center, 4.5 + progress * 8.0,
+                                4.5 + progress * 8.0)
+
+            if self._wave_frame >= 6:
+                trail_progress = (self._wave_frame - 6) / 24.0
+                if trail_progress < 1.0:
+                    trail = QColor(color)
+                    trail.setAlpha(round(105 * (1.0 - trail_progress)))
+                    painter.setPen(
+                        QPen(trail, max(0.7, 1.4 * (1.0 - trail_progress)))
+                    )
+                    radius = 4.5 + trail_progress * 8.0
+                    painter.drawEllipse(center, radius, radius)
+
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(color)
+        painter.drawEllipse(center, 4.2, 4.2)
+        painter.end()
+
+
 class MotionButton(QPushButton):
     """Button with animated icon scaling and a soft purple hover/press glow."""
 
@@ -316,12 +384,20 @@ class JaneWindow(QMainWindow):
         connection_title.setObjectName("Eyebrow")
         self.session_status = QLabel("Not detected")
         self.session_status.setObjectName("StatusOffline")
+        self.roblox_indicator = StatusPulseIndicator()
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(4)
+        status_row.addWidget(self.session_status)
+        status_row.addWidget(self.roblox_indicator)
+        status_row.addStretch()
+
         self.session_note = QLabel("Open the Roblox game to detect it.")
         self.session_note.setObjectName("SmallMuted")
         self.session_note.setWordWrap(True)
 
         connection_layout.addWidget(connection_title)
-        connection_layout.addWidget(self.session_status)
+        connection_layout.addLayout(status_row)
         connection_layout.addWidget(self.session_note)
         side.addWidget(connection)
 
@@ -435,6 +511,13 @@ class JaneWindow(QMainWindow):
     def refresh_roblox_status(self):
         window_title = find_roblox_window_title()
         connected = window_title is not None
+
+        previous_state = getattr(self, "_roblox_detected", None)
+        self.roblox_indicator.set_online(
+            connected,
+            animate=previous_state is not None and previous_state != connected,
+        )
+        self._roblox_detected = connected
 
         self.session_status.setText(
             "Roblox detected" if connected else "Not detected"
