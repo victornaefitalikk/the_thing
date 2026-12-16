@@ -245,6 +245,10 @@ def _capture_with_printwindow(window_handle):
         info.bmiHeader.biSizeImage = width * height * 4
 
         pixel_buffer = (ctypes.c_ubyte * (width * height * 4))()
+        # GetDIBits requires the bitmap to be deselected from its DC.
+        gdi32.SelectObject(memory_dc, previous_object)
+        previous_object = None
+
         copied_lines = gdi32.GetDIBits(
             memory_dc,
             bitmap,
@@ -609,6 +613,7 @@ class JaneWindow(QMainWindow):
         self._hotkey_user32 = None
         self._hotkey_message_type = None
         self._preview_pixmap = None
+        self._preview_timestamp = None
         self._intro_buttons = []
         self._intro_animations = []
         self._window_fade_animation = None
@@ -937,9 +942,7 @@ class JaneWindow(QMainWindow):
             if self._roll_match_misses >= 2:
                 self._roll_button_visible = False
             self.set_monitor_status("Waiting for the Roblox window…")
-            self.preview_info_label.setText(
-                "Roblox window not found · preview paused"
-            )
+            self.mark_preview_stale("Roblox window not found · preview paused")
             return
 
         screenshot, preview, capture_source, minimized = capture_window_frame(
@@ -947,7 +950,7 @@ class JaneWindow(QMainWindow):
         )
         if screenshot is None:
             self.set_monitor_status(capture_source)
-            self.preview_info_label.setText(capture_source)
+            self.mark_preview_stale(capture_source)
             return
 
         self.update_roblox_preview(preview, capture_source, minimized)
@@ -973,6 +976,14 @@ class JaneWindow(QMainWindow):
                 self._roll_button_visible = False
             self.set_monitor_status("Watching Roblox · Roll not visible")
 
+    def mark_preview_stale(self, reason):
+        if self._preview_timestamp is None:
+            self.preview_info_label.setText(f"NO FRAME · {reason}")
+        else:
+            self.preview_info_label.setText(
+                f"STALE · last fresh frame {self._preview_timestamp} · {reason}"
+            )
+
     def update_roblox_preview(self, image, capture_source, minimized):
         if image is None:
             return
@@ -993,6 +1004,7 @@ class JaneWindow(QMainWindow):
         )
 
         timestamp = datetime.now().strftime("%H:%M:%S")
+        self._preview_timestamp = timestamp
         state = "MINIMIZED" if minimized else "LIVE"
         self.preview_info_label.setText(
             f"{state} · {capture_source} · updated {timestamp}"
