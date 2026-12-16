@@ -1842,13 +1842,6 @@ class JaneWindow(QMainWindow):
                 font-weight: 700;
             }
             #EmptyState { color: #727d94; font-size: 11pt; }
-            #PreviewFrame {
-                background: #090c14;
-                border: 1px solid #30364a;
-                border-radius: 10px;
-                color: #778198;
-                padding: 8px;
-            }
             #QuickButton {
                 background: #191f2d;
                 color: #c6cde0;
