@@ -219,7 +219,12 @@ class AuraReferenceLibrary:
 
                 hist = _hsv_histogram(image)
                 descriptors = _orb_descriptors(image)
-                reference_star_points, reference_star_hue = _detect_star_geometry(image)
+                reference_star_points = image_entry.get("star_points")
+                if not isinstance(reference_star_points, int):
+                    reference_star_points, _detected_hue = _detect_star_geometry(image)
+                reference_star_hue = image_entry.get("star_hue")
+                if reference_star_hue is None:
+                    _ignored_points, reference_star_hue = _detect_star_geometry(image)
                 background_luma, background_saturation = _background_signature(image)
                 hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
                 saturated_hues = hsv[:, :, 0][hsv[:, :, 1] > 55]
@@ -320,6 +325,19 @@ class AuraReferenceLibrary:
         if observed_points is not None and reference_points is not None:
             star_score = 1.0 if observed_points == reference_points else 0.0
 
+        reference_kind = str(reference.get("kind", "")).lower()
+        if "star crop" in reference_kind:
+            return (
+                0.48 * coarse_score
+                + 0.22 * orb_score
+                + 0.30 * star_score
+            )
+        if "star full context" in reference_kind:
+            return (
+                0.60 * coarse_score
+                + 0.22 * orb_score
+                + 0.18 * star_score
+            )
         return (
             0.70 * coarse_score
             + 0.22 * orb_score
