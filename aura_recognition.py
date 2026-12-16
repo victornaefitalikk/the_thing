@@ -279,45 +279,48 @@ class AuraReferenceLibrary:
             "background_saturation": background_saturation,
         }
 
-    def _score_reference(self, signature: dict, reference: dict) -> float:
-        best = 0.0
-        for crop in signature["crops"]:
-            color_score = _hist_similarity(crop["hist"], reference["hist"])
-            orb_score = _orb_similarity(
-                crop["descriptors"], reference["descriptors"], self._orb
-            )
-            # Compare the reveal border/background as another independent cue.
-            luma_delta = abs(
-                signature["background_luma"] - reference["background_luma"]
-            ) / 255.0
-            saturation_delta = abs(
-                signature["background_saturation"]
-                - reference["background_saturation"]
-            ) / 255.0
-            background_score = max(
-                0.0, 1.0 - (0.7 * luma_delta + 0.3 * saturation_delta)
-            )
-            # Star hue is supporting only: some auras have intentionally
-            # contrasting or custom-colored stars.
-            star_hue_score = 0.5
-            if (
-                signature["star_hue"] is not None
-                and reference["dominant_hue"] is not None
-            ):
-                hue_delta = abs(
-                    signature["star_hue"] - reference["dominant_hue"]
-                )
-                hue_delta = min(hue_delta, 180.0 - hue_delta)
-                star_hue_score = max(0.0, 1.0 - hue_delta / 90.0)
+    def _coarse_reference_score(self, signature: dict, reference: dict) -> float:
+        color_score = max(
+            _hist_similarity(crop["hist"], reference["hist"])
+            for crop in signature["crops"]
+        )
 
-            score = (
-                0.48 * color_score
-                + 0.32 * orb_score
-                + 0.14 * background_score
-                + 0.06 * star_hue_score
+        luma_delta = abs(
+            signature["background_luma"] - reference["background_luma"]
+        ) / 255.0
+        saturation_delta = abs(
+            signature["background_saturation"]
+            - reference["background_saturation"]
+        ) / 255.0
+        background_score = max(
+            0.0, 1.0 - (0.7 * luma_delta + 0.3 * saturation_delta)
+        )
+
+        star_hue_score = 0.5
+        if (
+            signature["star_hue"] is not None
+            and reference["dominant_hue"] is not None
+        ):
+            hue_delta = abs(
+                signature["star_hue"] - reference["dominant_hue"]
             )
-            best = max(best, score)
-        return best
+            hue_delta = min(hue_delta, 180.0 - hue_delta)
+            star_hue_score = max(0.0, 1.0 - hue_delta / 90.0)
+
+        return (
+            0.66 * color_score
+            + 0.26 * background_score
+            + 0.08 * star_hue_score
+        )
+
+    def _score_reference(self, signature: dict, reference: dict) -> float:
+        coarse_score = self._coarse_reference_score(signature, reference)
+        orb_score = _orb_similarity(
+            signature["crops"][1]["descriptors"],
+            reference["descriptors"],
+            self._orb,
+        )
+        return 0.76 * coarse_score + 0.24 * orb_score
 
     def _score_aura(self, signature: dict, aura: dict) -> float:
         visual_score = max(
@@ -353,11 +356,26 @@ class AuraReferenceLibrary:
             return None
 
         per_frame: list[dict] = []
+        candidate_limit = 18
+
         for signature in signatures:
-            scored = [
-                (self._score_aura(signature, aura), index)
-                for index, aura in enumerate(self.auras)
-            ]
+            coarse_rank = []
+            for index, aura in enumerate(self.auras):
+                coarse_score = max(
+                    self._coarse_reference_score(signature, reference)
+                    for reference in aura["references"]
+                )
+                coarse_rank.append((coarse_score, index))
+
+            # ORB feature matching is more expensive. Run it only on the most
+            # promising color/background candidates for each captured frame.
+            coarse_rank.sort(reverse=True)
+            scored = []
+            for _coarse_score, index in coarse_rank[:candidate_limit]:
+                aura = self.auras[index]
+                score = self._score_aura(signature, aura)
+                scored.append((score, index))
+
             scored.sort(reverse=True)
             if not scored:
                 continue
