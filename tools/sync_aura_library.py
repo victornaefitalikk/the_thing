@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Build Jane's visual reference library from Sol's RNG Wiki images and cutscenes.
+"""Sync Sol's RNG aura artwork and opening-cutscene video frames for Jane.
 
 Run from the repository root:
     py tools/sync_aura_library.py
-    py tools/sync_aura_library.py --max-auras 20
+    py tools/sync_aura_library.py --max-auras 25
     py tools/sync_aura_library.py --skip-videos
 
-Static aura art comes from the current Sol's RNG Wiki archive.
-Cutscene samples come from the Wiki's Opening Cutscenes file references.
-The original page, file page, and per-file license metadata are retained.
-Only cutscene files with a Creative Commons attribution license are sampled.
+The Rolling Simulator aura profiles index current Sol's RNG Wiki artwork and
+link to their Collection, In-game, and Opening Cutscene source files.
+Cutscene videos are sampled into still frames; the original video is deleted
+after sampling. Per-file source and license details are kept in catalog.json.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import unicodedata
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import quote, urlencode, unquote, urljoin, urlparse
+from urllib.parse import quote, unquote, urlencode, urljoin, urlparse
 from urllib.request import Request, urlopen
 
 import cv2
@@ -36,69 +36,94 @@ IMAGE_DIR = LIBRARY_DIR / "images"
 CUTSCENE_DIR = LIBRARY_DIR / "cutscenes"
 CATALOG_PATH = LIBRARY_DIR / "catalog.json"
 
-WIKI_BASE = "https://solsrngwiki.com"
-AURAS_INDEX_URL = f"{WIKI_BASE}/wiki/auras/"
-IMAGE_HOST = "wikiassets.net"
+ROLLING_SIMULATOR = "https://rollingsimulator.com"
+AURA_INDEX_URL = f"{ROLLING_SIMULATOR}/auras/"
 FANDOM_BASE = "https://sol-rng.fandom.com"
-CUTSCENES_PAGE = f"{FANDOM_BASE}/wiki/Opening_Cutscenes"
 FANDOM_API = f"{FANDOM_BASE}/api.php"
-USER_AGENT = "JaneDesktopAuraLibrary/1.1 (local visual reference sync)"
+IMAGE_HOSTS = {"static.wikia.nocookie.net", "wikiassets.net"}
+USER_AGENT = "JaneDesktopAuraLibrary/1.2 (local reference sync)"
 
-MAX_REFERENCES_PER_AURA = 4
-MAX_CUTSCENE_FRAMES = 5
-MAX_VIDEO_BYTES = 24 * 1024 * 1024
-MAX_TOTAL_VIDEO_BYTES = 420 * 1024 * 1024
-MAX_VIDEO_FILES = 100
-MAX_FRAME_WIDTH = 760
+MAX_STATIC_IMAGES_PER_AURA = 3
+MAX_VIDEO_FILES = 160
+MAX_VIDEO_BYTES = 28 * 1024 * 1024
+MAX_TOTAL_VIDEO_BYTES = 360 * 1024 * 1024
+MAX_VIDEO_FRAMES = 7
+MAX_FRAME_DIMENSION = 800
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
-EXCLUDED_SLUGS = {
-    "auras", "collection", "settings", "items", "effects", "biomes",
-    "npcs", "npc", "events", "special-auras", "special", "index",
-    "opening-cutscenes",
-}
 
 
-def open_url(url: str, timeout: int = 30):
+def http_read(url: str, timeout: int = 35, limit: int | None = None) -> bytes:
     request = Request(
         url,
         headers={
             "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/json,video/*,image/*,*/*",
+            "Accept": "text/html,application/json,image/*,video/*,*/*",
         },
     )
-    return urlopen(request, timeout=timeout)
+    with urlopen(request, timeout=timeout) as response:
+        if limit is None:
+            return response.read()
+        data = response.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError(f"response exceeded {limit} bytes")
+        return data
 
 
 def fetch_text(url: str) -> str:
-    with open_url(url, timeout=35) as response:
-        encoding = response.headers.get_content_charset() or "utf-8"
-        return response.read().decode(encoding, errors="replace")
-
-
-def canonical_wiki_page(url: str) -> str | None:
-    absolute = urljoin(WIKI_BASE, url)
-    parsed = urlparse(absolute)
-    if parsed.netloc.lower() not in ("solsrngwiki.com", "www.solsrngwiki.com"):
-        return None
-
-    parts = [part for part in parsed.path.split("/") if part]
-    if len(parts) != 2 or parts[0].lower() != "wiki":
-        return None
-    slug = parts[1].lower()
-    if slug in EXCLUDED_SLUGS or slug.startswith("category:"):
-        return None
-    return f"{WIKI_BASE}/wiki/{parts[1].strip('/')}/"
-
-
-def slug_from_url(url: str) -> str:
-    path = urlparse(url).path.rstrip("/")
-    return re.sub(r"[^a-z0-9-]+", "-", path.split("/")[-1].lower()).strip("-")
+    raw = http_read(url)
+    return raw.decode("utf-8", errors="replace")
 
 
 def normalize_name(value: str) -> str:
     value = unicodedata.normalize("NFKD", value)
-    value = "".join(char for char in value if not unicodedata.combining(char))
-    return "".join(char.lower() for char in value if char.isalnum())
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return "".join(ch.lower() for ch in value if ch.isalnum())
+
+
+def canonical_profile(url: str) -> str | None:
+    absolute = urljoin(AURA_INDEX_URL, url)
+    parsed = urlparse(absolute)
+    if parsed.netloc.lower() not in {"rollingsimulator.com", "www.rollingsimulator.com"}:
+        return None
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) != 2 or parts[0].lower() != "auras":
+        return None
+    if parts[1].lower() in {"index", "collection", "search"}:
+        return None
+    return f"{ROLLING_SIMULATOR}/auras/{parts[1].strip('/')}/"
+
+
+def slug_from_profile(url: str) -> str:
+    return re.sub(
+        r"[^a-z0-9-]+",
+        "-",
+        urlparse(url).path.rstrip("/").split("/")[-1].lower(),
+    ).strip("-")
+
+
+def _file_name_from_wiki_url(url: str) -> str | None:
+    parsed = urlparse(url)
+    path = unquote(parsed.path)
+    match = re.search(r"/wiki/File:(.+)$", path, flags=re.IGNORECASE)
+    if not match:
+        match = re.search(
+            r"/Special:Redirect/file/(.+)$", path, flags=re.IGNORECASE
+        )
+    if not match:
+        return None
+    return unquote(match.group(1).split("#", 1)[0]).strip()
+
+
+def _is_video_file(file_name: str | None) -> bool:
+    return bool(file_name and Path(file_name).suffix.lower() in VIDEO_EXTENSIONS)
+
+
+def _is_image_file(file_name: str | None) -> bool:
+    return bool(
+        file_name
+        and Path(file_name).suffix.lower()
+        in {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+    )
 
 
 def normalize_image_url(url: str, page_url: str) -> str | None:
@@ -106,132 +131,143 @@ def normalize_image_url(url: str, page_url: str) -> str | None:
     parsed = urlparse(absolute)
     host = parsed.netloc.lower()
     path = parsed.path.lower()
-
-    if host == IMAGE_HOST:
-        if "/roblox-sol-s-rng-61629e/images/" not in path:
-            return None
-        if path.endswith(".svg"):
-            return None
-        return absolute
-
-    if host == "static.wikia.nocookie.net" and "/sol-rng/images/" in path:
-        return absolute
-
-    return None
+    if host not in IMAGE_HOSTS and not host.endswith(".wikiassets.net"):
+        return None
+    if "images/" not in path or path.endswith(".svg"):
+        return None
+    return absolute
 
 
-def image_candidates(attrs: dict[str, str]) -> list[str]:
-    result = []
+def image_url_candidates(attrs: dict[str, str]) -> list[str]:
+    values = []
     for key in ("data-src", "data-lazy-src", "data-original", "src"):
         if attrs.get(key):
-            result.append(attrs[key])
-
-    srcset = attrs.get("srcset")
-    if srcset:
-        for candidate in srcset.split(","):
-            url = candidate.strip().split(" ", 1)[0]
-            if url:
-                result.append(url)
-    return result
+            values.append(attrs[key])
+    if attrs.get("srcset"):
+        for item in attrs["srcset"].split(","):
+            value = item.strip().split(" ", 1)[0]
+            if value:
+                values.append(value)
+    return values
 
 
-class AurasIndexParser(HTMLParser):
+class AuraIndexParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.profile_pages: dict[str, str] = {}
-        self._anchor: dict | None = None
+        self.profile_names: dict[str, str] = {}
+        self.anchor: dict | None = None
 
     def handle_starttag(self, tag: str, attrs) -> None:
         values = dict(attrs)
         if tag == "a":
             href = values.get("href")
-            if href:
-                self._anchor = {
-                    "page": canonical_wiki_page(href),
-                    "text": [],
-                    "has_image": False,
-                }
-        elif tag == "img" and self._anchor is not None:
-            self._anchor["has_image"] = True
+            self.anchor = {
+                "url": canonical_profile(href) if href else None,
+                "text": [],
+            }
 
     def handle_data(self, data: str) -> None:
-        if self._anchor is not None and data.strip():
-            self._anchor["text"].append(data.strip())
+        if self.anchor is not None and data.strip():
+            self.anchor["text"].append(data.strip())
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "a" and self._anchor is not None:
-            page = self._anchor.get("page")
-            title = " ".join(self._anchor.get("text", [])).strip()
-            if page and (title or self._anchor.get("has_image")):
-                self.profile_pages[page] = title
-            self._anchor = None
+        if tag == "a" and self.anchor is not None:
+            url = self.anchor.get("url")
+            if url:
+                self.profile_names[url] = " ".join(self.anchor["text"]).strip()
+            self.anchor = None
 
 
-class AuraPageParser(HTMLParser):
+class AuraProfileParser(HTMLParser):
     def __init__(self, page_url: str) -> None:
         super().__init__()
         self.page_url = page_url
         self.heading_parts: list[str] = []
         self.text_parts: list[str] = []
         self.images: list[dict] = []
-        self._heading_level: str | None = None
-        self._heading_parts_current: list[str] = []
-        self._last_section = ""
+        self.image_file_pages: list[str] = []
+        self.video_file_pages: list[str] = []
+        self.direct_video_urls: list[str] = []
+        self._heading: str | None = None
+        self._heading_data: list[str] = []
+        self._section = ""
         self._anchor: dict | None = None
 
     def handle_starttag(self, tag: str, attrs) -> None:
         values = dict(attrs)
+
         if tag in ("h1", "h2", "h3", "h4"):
-            self._heading_level = tag
-            self._heading_parts_current = []
+            self._heading = tag
+            self._heading_data = []
 
         if tag == "a":
             href = values.get("href")
             self._anchor = {
-                "href": urljoin(self.page_url, href) if href else "",
+                "url": urljoin(self.page_url, href) if href else "",
+                "text": [],
                 "images": [],
             }
 
         if tag == "img":
-            for candidate in image_candidates(values):
+            for candidate in image_url_candidates(values):
                 image_url = normalize_image_url(candidate, self.page_url)
                 if image_url:
                     image = {
                         "url": image_url,
                         "alt": values.get("alt", "").strip()
                         or values.get("title", "").strip(),
-                        "section": self._last_section,
+                        "section": self._section,
                     }
                     if self._anchor is not None:
                         self._anchor["images"].append(image)
                     else:
-                        self._append_image(image)
+                        self._add_image(image)
                     break
 
+        if tag in ("video", "source"):
+            src = values.get("src")
+            if src:
+                absolute = urljoin(self.page_url, src)
+                if _is_video_file(unquote(urlparse(absolute).path)):
+                    self.direct_video_urls.append(absolute)
+
     def handle_data(self, data: str) -> None:
-        text = data.strip()
-        if not text:
+        value = data.strip()
+        if not value:
             return
-        self.text_parts.append(text)
-        if self._heading_level is not None:
-            self._heading_parts_current.append(text)
+        self.text_parts.append(value)
+        if self._heading is not None:
+            self._heading_data.append(value)
+        if self._anchor is not None:
+            self._anchor["text"].append(value)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in ("h1", "h2", "h3", "h4") and self._heading_level == tag:
-            heading = " ".join(self._heading_parts_current).strip()
+        if tag in ("h1", "h2", "h3", "h4") and self._heading == tag:
+            heading = " ".join(self._heading_data).strip()
             if heading:
-                self._last_section = heading
+                self._section = heading
                 if tag == "h1":
                     self.heading_parts.append(heading)
-            self._heading_level = None
+            self._heading = None
 
         if tag == "a" and self._anchor is not None:
+            href = self._anchor["url"]
+            text = " ".join(self._anchor["text"]).strip()
+            file_name = _file_name_from_wiki_url(href)
+            if file_name:
+                if _is_video_file(file_name) or "video source" in text.lower():
+                    if href not in self.video_file_pages:
+                        self.video_file_pages.append(href)
+                elif _is_image_file(file_name) or "image source" in text.lower():
+                    if href not in self.image_file_pages:
+                        self.image_file_pages.append(href)
+
             for image in self._anchor["images"]:
-                self._append_image(image)
+                self._add_image(image)
             self._anchor = None
 
-    def _append_image(self, image: dict) -> None:
-        if not any(existing["url"] == image["url"] for existing in self.images):
+    def _add_image(self, image: dict) -> None:
+        if not any(entry["url"] == image["url"] for entry in self.images):
             self.images.append(image)
 
     @property
@@ -243,162 +279,11 @@ class AuraPageParser(HTMLParser):
         return " ".join(self.text_parts)
 
 
-class CutsceneTableParser(HTMLParser):
-    """Read aura/video links from the old Wiki's Opening Cutscenes tables."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.rows: list[list[dict]] = []
-        self._row: list[dict] | None = None
-        self._cell: dict | None = None
-        self._anchor: dict | None = None
-
-    def handle_starttag(self, tag: str, attrs) -> None:
-        values = dict(attrs)
-        if tag == "tr":
-            self._row = []
-        elif tag in ("td", "th") and self._row is not None:
-            self._cell = {"text": [], "links": []}
-        elif tag == "a" and self._cell is not None:
-            href = values.get("href")
-            if href:
-                self._anchor = {"href": urljoin(CUTSCENES_PAGE, href), "text": []}
-        elif tag in ("video", "source") and self._cell is not None:
-            src = values.get("src")
-            if src:
-                self._cell["links"].append(urljoin(CUTSCENES_PAGE, src))
-
-    def handle_data(self, data: str) -> None:
-        if self._cell is not None and data.strip():
-            self._cell["text"].append(data.strip())
-        if self._anchor is not None and data.strip():
-            self._anchor["text"].append(data.strip())
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "a" and self._anchor is not None:
-            if self._cell is not None:
-                self._cell["links"].append(self._anchor["href"])
-            self._anchor = None
-        elif tag in ("td", "th") and self._cell is not None:
-            self._row.append(self._cell)
-            self._cell = None
-        elif tag == "tr" and self._row is not None:
-            if self._cell is not None:
-                self._row.append(self._cell)
-                self._cell = None
-            self.rows.append(self._row)
-            self._row = None
-
-
-def cutscene_file_from_url(url: str) -> str | None:
-    parsed = urlparse(url)
-    path = unquote(parsed.path)
-    marker = "/wiki/File:"
-    if marker in path:
-        name = path.split(marker, 1)[1]
-    elif "/Special:Redirect/file/" in path:
-        name = path.split("/Special:Redirect/file/", 1)[1]
-    else:
-        suffix = Path(path).suffix.lower()
-        if suffix not in VIDEO_EXTENSIONS:
-            return None
-        name = Path(path).name
-
-    name = unquote(name.split("#", 1)[0]).strip("/")
-    if Path(name).suffix.lower() not in VIDEO_EXTENSIONS:
-        return None
-    return name
-
-
-def parse_cutscene_html(html: str) -> list[dict]:
-    parser = CutsceneTableParser()
-    parser.feed(html)
-    found = []
-    seen = set()
-
-    for row in parser.rows:
-        if not row:
-            continue
-
-        name = " ".join(row[0]["text"]).strip()
-        if not name or name.casefold() in {"auras", "aura", "opening"}:
-            continue
-
-        links = []
-        for cell in row:
-            links.extend(cell["links"])
-
-        for link in links:
-            file_name = cutscene_file_from_url(link)
-            if not file_name:
-                continue
-            key = (normalize_name(name), file_name.casefold())
-            if key in seen:
-                continue
-            seen.add(key)
-            found.append({
-                "aura_name": name,
-                "file_name": file_name,
-                "file_page": f"{FANDOM_BASE}/wiki/File:{quote(file_name, safe='')}",
-                "source_page": CUTSCENES_PAGE,
-            })
-
-    return found
-
-
-def parse_cutscene_wikitext(raw: str) -> list[dict]:
-    """Fallback when Fandom's rendered article HTML cannot be fetched."""
-    found = []
-    rows = re.split(r"(?m)^\s*\|-\s*", raw)
-    for row in rows:
-        video_names = re.findall(
-            r"(?:File:|/wiki/File:)([^|\]\s<>]+?\.(?:mp4|mov|mkv|webm|avi))",
-            row,
-            flags=re.IGNORECASE,
-        )
-        if not video_names:
-            continue
-
-        first_cell = re.split(r"\|\||(?<!\|)\|(?!\|)", row, maxsplit=1)[0]
-        name = re.sub(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", r"\1", first_cell)
-        name = re.sub(r"<[^>]+>", " ", name).strip(" |!\\n\\t")
-        name = re.sub(r"'{2,}", "", name).strip()
-        if not name or name.casefold() in {"auras", "aura", "opening"}:
-            continue
-
-        for value in video_names:
-            file_name = unquote(value)
-            found.append({
-                "aura_name": name,
-                "file_name": file_name,
-                "file_page": f"{FANDOM_BASE}/wiki/File:{quote(file_name, safe='')}",
-                "source_page": CUTSCENES_PAGE,
-            })
-    return found
-
-
-def fetch_cutscene_index() -> list[dict]:
-    errors = []
-    for url in (CUTSCENES_PAGE, CUTSCENES_PAGE + "?action=raw"):
-        try:
-            content = fetch_text(url)
-            if "action=raw" in url:
-                specs = parse_cutscene_wikitext(content)
-            else:
-                specs = parse_cutscene_html(content)
-            if specs:
-                return specs
-            errors.append(f"No video rows found at {url}")
-        except Exception as exc:
-            errors.append(f"{url}: {exc}")
-    raise RuntimeError("Could not read the Wiki cutscene index: " + " | ".join(errors))
-
-
 def tier_from_page_text(text: str) -> str | None:
     tiers = (
-        "CHALLENGED+", "CHALLENGED", "DIMENSIONAL", "TRANSCENDENT",
-        "GLORIOUS", "EXALTED", "MYTHIC", "LEGENDARY", "UNIQUE", "EPIC",
-        "BASIC", "EVENT", "CRAFTABLE", "DEV EXCLUSIVE", "UNOBTAINABLE",
+        "DIMENSIONAL", "TRANSCENDENT", "CHALLENGED+", "CHALLENGED",
+        "GLORIOUS", "EXALTED", "MYTHIC", "LEGENDARY", "UNIQUE",
+        "EPIC", "BASIC", "EVENT", "DEV EXCLUSIVE", "UNOBTAINABLE",
     )
     upper = text.upper()
     for tier in tiers:
@@ -407,98 +292,76 @@ def tier_from_page_text(text: str) -> str | None:
     return None
 
 
-def classify_image(image: dict) -> str:
-    label = f"{image.get('alt', '')} {image.get('section', '')}".lower()
-    if "collection" in label:
-        return "Collection"
-    if "in-game" in label or "ingame" in label or "in game" in label:
-        return "In-game"
-    return "Wiki artwork"
+def fandom_file_metadata(file_page_url: str) -> dict | None:
+    file_name = _file_name_from_wiki_url(file_page_url)
+    if not file_name:
+        return None
 
-
-def download_static_image(url: str, destination: Path) -> bool:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists() and destination.stat().st_size > 0:
-        return True
-
-    with open_url(url, timeout=40) as response:
-        raw = response.read(20 * 1024 * 1024)
-    image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
-    if image is None:
-        return False
-
-    height, width = image.shape[:2]
-    scale = min(1.0, MAX_FRAME_WIDTH / max(width, height))
-    if scale < 1.0:
-        image = cv2.resize(
-            image,
-            (max(1, round(width * scale)), max(1, round(height * scale))),
-            interpolation=cv2.INTER_AREA,
-        )
-
-    return bool(cv2.imwrite(
-        str(destination), image,
-        [cv2.IMWRITE_JPEG_QUALITY, 91],
-    ))
-
-
-def fandom_file_metadata(file_name: str) -> dict | None:
-    params = urlencode({
+    params = {
         "action": "query",
         "format": "json",
         "titles": f"File:{file_name}",
         "prop": "imageinfo",
-        "iiprop": "url|size|extmetadata",
-    })
-    url = f"{FANDOM_API}?{params}"
+        "iiprop": "url|size|mime|extmetadata",
+    }
+    endpoint = f"{FANDOM_API}?{urlencode(params)}"
 
     try:
-        with open_url(url, timeout=30) as response:
-            payload = json.loads(response.read().decode("utf-8", errors="replace"))
+        payload = json.loads(http_read(endpoint, timeout=30).decode("utf-8"))
         pages = payload.get("query", {}).get("pages", {})
         for page in pages.values():
-            info_list = page.get("imageinfo", [])
-            if not info_list:
+            image_info = page.get("imageinfo", [])
+            if not image_info:
                 continue
-            info = info_list[0]
-            metadata = info.get("extmetadata", {})
+            info = image_info[0]
+            extras = info.get("extmetadata", {})
 
-            def meta_value(key: str) -> str | None:
-                value = metadata.get(key, {})
-                return value.get("value") if isinstance(value, dict) else None
+            def get_meta(key: str) -> str | None:
+                raw = extras.get(key)
+                if isinstance(raw, dict):
+                    return raw.get("value")
+                return None
 
             return {
+                "file_name": file_name,
                 "url": info.get("url"),
                 "size": int(info.get("size", 0) or 0),
-                "license": meta_value("LicenseShortName"),
-                "license_url": meta_value("LicenseUrl"),
-                "artist": meta_value("Artist"),
-                "credit": meta_value("Credit"),
-                "description": meta_value("ImageDescription"),
+                "mime": info.get("mime"),
+                "license": get_meta("LicenseShortName"),
+                "license_url": get_meta("LicenseUrl"),
+                "artist": get_meta("Artist"),
+                "credit": get_meta("Credit"),
+                "description": get_meta("ImageDescription"),
             }
     except Exception as exc:
-        print(f"  file metadata unavailable for {file_name}: {exc}")
+        print(f"  source metadata skipped ({file_name}): {exc}")
     return None
 
 
-def license_allows_reference(value: str | None) -> bool:
-    if not value:
-        return False
-    normalized = value.upper().replace(" ", "").replace("-", "")
-    return "CCBYSA" in normalized or "CCBY" in normalized
+def reusable_license(metadata: dict | None) -> tuple[bool, str]:
+    if not metadata:
+        return False, "license metadata unavailable"
+
+    license_name = (metadata.get("license") or "").strip()
+    normalized = license_name.lower().replace("-", "").replace(" ", "")
+    if "ccby" in normalized:
+        return True, license_name
+
+    if license_name:
+        return False, license_name
+
+    # Fandom community pages state CC-BY-SA for community content unless
+    # a file is marked otherwise. Preserve this default and its source page.
+    return True, "CC BY-SA (Fandom community content default; check file page)"
 
 
-def download_video_limited(url: str, destination: Path, remaining_bytes: int) -> int:
-    limit = min(MAX_VIDEO_BYTES, remaining_bytes)
+def download_file(url: str, destination: Path, max_bytes: int) -> int:
     destination.parent.mkdir(parents=True, exist_ok=True)
-
-    with open_url(url, timeout=50) as response:
-        content_length = response.headers.get("Content-Length")
-        if content_length and int(content_length) > limit:
-            raise ValueError(
-                f"video is {int(content_length) / (1024 * 1024):.1f} MB; limit is "
-                f"{limit / (1024 * 1024):.1f} MB"
-            )
+    request = Request(url, headers={"User-Agent": USER_AGENT})
+    with urlopen(request, timeout=55) as response:
+        length = response.headers.get("Content-Length")
+        if length and int(length) > max_bytes:
+            raise ValueError(f"file is larger than {max_bytes // (1024 * 1024)} MB")
 
         total = 0
         with destination.open("wb") as output:
@@ -507,38 +370,83 @@ def download_video_limited(url: str, destination: Path, remaining_bytes: int) ->
                 if not chunk:
                     break
                 total += len(chunk)
-                if total > limit:
-                    raise ValueError("video exceeded the configured download budget")
+                if total > max_bytes:
+                    raise ValueError("file exceeded download-size limit")
                 output.write(chunk)
-
     return total
 
 
-def extract_video_frames(video_path: Path, aura_slug: str) -> list[dict]:
-    capture = cv2.VideoCapture(str(video_path))
-    if not capture.isOpened():
-        capture.release()
+def download_static_image(
+    url: str,
+    destination: Path,
+    file_page: str | None,
+) -> dict | None:
+    metadata = fandom_file_metadata(file_page) if file_page else None
+    allowed, license_name = reusable_license(metadata)
+    if not allowed:
+        print(f"  image skipped; license is {license_name}")
+        return None
+
+    source_url = metadata.get("url") if metadata and metadata.get("url") else url
+    raw = http_read(source_url, timeout=40, limit=16 * 1024 * 1024)
+    image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        return None
+
+    height, width = image.shape[:2]
+    scale = min(1.0, MAX_FRAME_DIMENSION / max(height, width))
+    if scale < 1.0:
+        image = cv2.resize(
+            image,
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+
+    if not cv2.imwrite(
+        str(destination), image,
+        [cv2.IMWRITE_JPEG_QUALITY, 91],
+    ):
+        return None
+
+    return {
+        "license": license_name,
+        "license_url": metadata.get("license_url") if metadata else None,
+        "artist": metadata.get("artist") if metadata else None,
+        "credit": metadata.get("credit") if metadata else None,
+        "wiki_file_page": file_page,
+        "image_url": source_url,
+    }
+
+
+def extract_video_frames(
+    video_path: Path,
+    aura_slug: str,
+) -> list[dict]:
+    video = cv2.VideoCapture(str(video_path))
+    if not video.isOpened():
+        video.release()
         return []
 
-    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+    frame_count = int(video.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    fps = float(video.get(cv2.CAP_PROP_FPS) or 0.0)
     if frame_count < 2:
-        capture.release()
+        video.release()
         return []
 
-    # Sample across the opening, with extra coverage before the final reveal.
-    positions = np.linspace(0.10, 0.82, MAX_CUTSCENE_FRAMES)
-    saved = []
+    # Spread samples across the full cutscene so the star, transition, and
+    # reveal/background frames can all be represented.
+    positions = np.linspace(0.08, 0.88, MAX_VIDEO_FRAMES)
+    result = []
 
     for number, position in enumerate(positions, start=1):
         frame_index = min(frame_count - 1, max(0, int(frame_count * position)))
-        capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
-        ok, frame = capture.read()
+        video.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+        ok, frame = video.read()
         if not ok or frame is None or frame.size == 0:
             continue
 
         height, width = frame.shape[:2]
-        scale = min(1.0, MAX_FRAME_WIDTH / max(width, height))
+        scale = min(1.0, MAX_FRAME_DIMENSION / max(height, width))
         if scale < 1.0:
             frame = cv2.resize(
                 frame,
@@ -546,227 +454,208 @@ def extract_video_frames(video_path: Path, aura_slug: str) -> list[dict]:
                 interpolation=cv2.INTER_AREA,
             )
 
-        filename = f"{aura_slug}__cutscene_{number:02d}.jpg"
-        destination = CUTSCENE_DIR / filename
+        file_name = f"{aura_slug}__cutscene_{number:02d}.jpg"
+        destination = CUTSCENE_DIR / file_name
         if not cv2.imwrite(
             str(destination), frame,
             [cv2.IMWRITE_JPEG_QUALITY, 90],
         ):
             continue
 
-        timestamp_ms = (
-            int(frame_index / fps * 1000) if fps > 0 else None
-        )
-        saved.append({
-            "file": f"cutscenes/{filename}",
+        result.append({
+            "file": f"cutscenes/{file_name}",
             "kind": "Cutscene frame",
-            "frame_index": frame_index,
-            "timestamp_ms": timestamp_ms,
+            "timestamp_ms": int(frame_index / fps * 1000) if fps > 0 else None,
         })
 
-    capture.release()
-    return saved
+    video.release()
+    return result
 
 
 def build_library(
     max_auras: int | None = None,
     skip_videos: bool = False,
 ) -> tuple[int, int, int]:
-    print(f"Reading aura directory: {AURAS_INDEX_URL}")
-    index_parser = AurasIndexParser()
-    index_parser.feed(fetch_text(AURAS_INDEX_URL))
+    print(f"Reading aura directory: {AURA_INDEX_URL}")
+    index = AuraIndexParser()
+    index.feed(fetch_text(AURA_INDEX_URL))
+    profiles = sorted(index.profile_names)
 
-    pages = sorted(index_parser.profile_pages)
-    if not pages:
+    if not profiles:
         raise RuntimeError(
-            "No aura profiles were found on the Wiki Auras page. "
+            "No aura profile links were found at rollingsimulator.com/auras/. "
             "The site may have changed its page structure."
         )
     if max_auras is not None:
-        pages = pages[:max_auras]
+        profiles = profiles[:max_auras]
 
-    CUTSCENE_DIR.mkdir(parents=True, exist_ok=True)
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    CUTSCENE_DIR.mkdir(parents=True, exist_ok=True)
 
     entries: list[dict] = []
-    by_normalized_name: dict[str, dict] = {}
-    image_count = 0
+    total_images = 0
+    total_videos = 0
+    total_video_bytes = 0
+    sync_warnings: list[str] = []
 
-    for number, page_url in enumerate(pages, start=1):
-        slug = slug_from_url(page_url)
-        print(f"[Aura {number}/{len(pages)}] {slug}")
+    for index_number, profile_url in enumerate(profiles, start=1):
+        slug = slug_from_profile(profile_url)
+        print(f"[Aura {index_number}/{len(profiles)}] {slug}")
+
         try:
-            parser = AuraPageParser(page_url)
-            parser.feed(fetch_text(page_url))
-            title = parser.title or index_parser.profile_pages.get(page_url) or slug.title()
+            parser = AuraProfileParser(profile_url)
+            parser.feed(fetch_text(profile_url))
+
+            name = parser.title or index.profile_names.get(profile_url) or slug.title()
             entry = {
-                "name": title,
+                "name": name,
                 "slug": slug,
                 "tier": tier_from_page_text(parser.page_text),
-                "source_page": page_url,
+                "source_page": profile_url,
                 "images": [],
                 "cutscenes": [],
             }
 
             for image_number, image in enumerate(
-                parser.images[:MAX_REFERENCES_PER_AURA], start=1
+                parser.images[:MAX_STATIC_IMAGES_PER_AURA], start=1
             ):
-                filename = f"{slug}__wiki_{image_number:02d}.jpg"
-                destination = IMAGE_DIR / filename
-                try:
-                    saved = download_static_image(image["url"], destination)
-                except Exception as exc:
-                    print(f"  artwork skipped: {exc}")
-                    saved = False
+                file_page = (
+                    parser.image_file_pages[image_number - 1]
+                    if image_number - 1 < len(parser.image_file_pages)
+                    else None
+                )
+                file_name = f"{slug}__wiki_{image_number:02d}.jpg"
+                destination = IMAGE_DIR / file_name
 
-                if saved:
-                    entry["images"].append({
-                        "file": f"images/{filename}",
-                        "kind": classify_image(image),
-                        "image_url": image["url"],
-                        "source_page": page_url,
-                        "license": "CC BY-SA 4.0",
-                        "attribution": "Sol's RNG Wiki contributors",
-                    })
-                    image_count += 1
+                try:
+                    info = download_static_image(
+                        image["url"], destination, file_page
+                    )
+                except Exception as exc:
+                    print(f"  image skipped: {exc}")
+                    info = None
+
+                if not info:
+                    continue
+
+                kind_hint = (
+                    f"{image.get('alt', '')} {image.get('section', '')}".lower()
+                )
+                if "collection" in kind_hint:
+                    kind = "Collection"
+                elif "in-game" in kind_hint or "ingame" in kind_hint or "in game" in kind_hint:
+                    kind = "In-game"
+                else:
+                    kind = "Wiki artwork"
+
+                entry["images"].append({
+                    "file": f"images/{file_name}",
+                    "kind": kind,
+                    "source_page": profile_url,
+                    **info,
+                })
+                total_images += 1
+
+            if not skip_videos:
+                video_pages = parser.video_file_pages[:MAX_VIDEO_FILES]
+                for video_page in video_pages:
+                    if total_videos >= MAX_VIDEO_FILES:
+                        break
+                    file_meta = fandom_file_metadata(video_page)
+                    if not file_meta or not file_meta.get("url"):
+                        sync_warnings.append(f"{name}: video metadata unavailable")
+                        continue
+
+                    allowed, license_name = reusable_license(file_meta)
+                    if not allowed:
+                        sync_warnings.append(
+                            f"{name}: cutscene skipped because license is {license_name}"
+                        )
+                        continue
+
+                    file_size = file_meta.get("size", 0)
+                    if file_size and file_size > MAX_VIDEO_BYTES:
+                        sync_warnings.append(f"{name}: cutscene exceeds per-video size limit")
+                        continue
+                    if total_video_bytes >= MAX_TOTAL_VIDEO_BYTES:
+                        sync_warnings.append("Total cutscene download budget reached")
+                        break
+
+                    ext = Path(file_meta.get("file_name", "cutscene.mp4")).suffix.lower()
+                    if ext not in VIDEO_EXTENSIONS:
+                        continue
+
+                    with tempfile.TemporaryDirectory(prefix="jane-cutscene-") as temp_dir:
+                        video_path = Path(temp_dir) / f"reference{ext}"
+                        try:
+                            byte_count = download_file(
+                                file_meta["url"],
+                                video_path,
+                                min(
+                                    MAX_VIDEO_BYTES,
+                                    MAX_TOTAL_VIDEO_BYTES - total_video_bytes,
+                                ),
+                            )
+                            total_video_bytes += byte_count
+                            frames = extract_video_frames(video_path, slug)
+                        except Exception as exc:
+                            sync_warnings.append(f"{name}: {exc}")
+                            continue
+
+                    if not frames:
+                        sync_warnings.append(f"{name}: no cutscene frames extracted")
+                        continue
+
+                    source_cutscene = {
+                        "wiki_file_page": video_page,
+                        "video_url": file_meta["url"],
+                        "license": license_name,
+                        "license_url": file_meta.get("license_url"),
+                        "artist": file_meta.get("artist"),
+                        "credit": file_meta.get("credit"),
+                        "source_page": profile_url,
+                        "frame_count": len(frames),
+                    }
+                    for frame in frames:
+                        entry["images"].append({
+                            **frame,
+                            **source_cutscene,
+                        })
+                        total_images += 1
+
+                    entry["cutscenes"].append(source_cutscene)
+                    total_videos += 1
+                    print(f"  cutscene sampled · {len(frames)} frames")
+                    time.sleep(0.05)
 
             entries.append(entry)
-            by_normalized_name[normalize_name(title)] = entry
-            by_normalized_name[normalize_name(slug.replace("-", " "))] = entry
         except Exception as exc:
-            print(f"  aura profile skipped: {exc}")
+            sync_warnings.append(f"{slug}: {exc}")
+            print(f"  profile skipped: {exc}")
 
         time.sleep(0.04)
 
-    cutscene_count = 0
-    video_bytes_total = 0
-    video_errors: list[str] = []
-
-    if not skip_videos:
-        print(f"Reading cutscene index: {CUTSCENES_PAGE}")
-        try:
-            specs = fetch_cutscene_index()
-        except Exception as exc:
-            specs = []
-            video_errors.append(str(exc))
-            print(f"Cutscene index unavailable: {exc}")
-
-        for index, spec in enumerate(specs[:MAX_VIDEO_FILES], start=1):
-            aura_name = spec["aura_name"]
-            aura_key = normalize_name(aura_name)
-            entry = by_normalized_name.get(aura_key)
-            if entry is None:
-                # Keep a cutscene entry even if the new archive does not yet
-                # have a page for an older/removed aura.
-                slug = re.sub(r"[^a-z0-9-]+", "-", aura_key).strip("-")
-                if not slug:
-                    continue
-                entry = {
-                    "name": aura_name,
-                    "slug": slug,
-                    "tier": None,
-                    "source_page": None,
-                    "images": [],
-                    "cutscenes": [],
-                }
-                entries.append(entry)
-                by_normalized_name[aura_key] = entry
-
-            file_name = spec["file_name"]
-            metadata = fandom_file_metadata(file_name)
-            if not metadata:
-                video_errors.append(f"{file_name}: missing per-file license metadata")
-                continue
-
-            if not license_allows_reference(metadata.get("license")):
-                video_errors.append(
-                    f"{file_name}: skipped because the file license is "
-                    f"{metadata.get('license') or 'not stated'}"
-                )
-                continue
-
-            if metadata.get("size", 0) > MAX_VIDEO_BYTES:
-                video_errors.append(f"{file_name}: exceeds per-video size limit")
-                continue
-            if video_bytes_total >= MAX_TOTAL_VIDEO_BYTES:
-                video_errors.append("total video download budget reached")
-                break
-
-            video_url = metadata.get("url")
-            if not video_url:
-                video_errors.append(f"{file_name}: no downloadable media URL")
-                continue
-
-            ext = Path(file_name).suffix.lower() or ".mp4"
-            with tempfile.TemporaryDirectory(prefix="jane-cutscene-") as temp_dir:
-                temp_path = Path(temp_dir) / f"cutscene{ext}"
-                try:
-                    byte_count = download_video_limited(
-                        video_url,
-                        temp_path,
-                        MAX_TOTAL_VIDEO_BYTES - video_bytes_total,
-                    )
-                    video_bytes_total += byte_count
-                    frame_refs = extract_video_frames(temp_path, entry["slug"])
-                except Exception as exc:
-                    video_errors.append(f"{file_name}: {exc}")
-                    continue
-
-            if not frame_refs:
-                video_errors.append(f"{file_name}: no frames could be extracted")
-                continue
-
-            for frame_ref in frame_refs:
-                entry["images"].append({
-                    **frame_ref,
-                    "source_page": spec["source_page"],
-                    "wiki_file_page": spec["file_page"],
-                    "source_video_url": video_url,
-                    "license": metadata.get("license"),
-                    "license_url": metadata.get("license_url"),
-                    "artist": metadata.get("artist"),
-                    "credit": metadata.get("credit"),
-                    "attribution": "Original uploader / Sol's RNG Wiki contributors",
-                })
-                image_count += 1
-            entry["cutscenes"].append({
-                "file_name": file_name,
-                "file_page": spec["file_page"],
-                "source_page": spec["source_page"],
-                "video_url": video_url,
-                "license": metadata.get("license"),
-                "license_url": metadata.get("license_url"),
-                "artist": metadata.get("artist"),
-                "frame_count": len(frame_refs),
-            })
-            cutscene_count += 1
-            print(
-                f"  [{index}/{min(len(specs), MAX_VIDEO_FILES)}] "
-                f"{aura_name}: extracted {len(frame_refs)} frames"
-            )
-            time.sleep(0.05)
-
     if not entries:
-        raise RuntimeError("The Wiki index was found, but no aura entries were read.")
+        raise RuntimeError("The aura profile directory was found, but no profiles loaded.")
 
     library = {
-        "schema_version": 3,
-        "source_wiki": AURAS_INDEX_URL,
-        "cutscene_source": CUTSCENES_PAGE,
-        "license": "CC BY-SA 4.0 for the current wiki archive",
+        "schema_version": 4,
+        "source_index": AURA_INDEX_URL,
+        "image_source": "Sol's RNG Wiki aura profile images",
+        "video_source": "Sol's RNG Wiki linked Opening Cutscene file pages",
         "attribution": (
-            "Aura names, metadata and artwork are adapted from the current "
-            "Sol's RNG Wiki archive. Cutscene frames are derived from the "
-            "Opening Cutscenes media index; each video frame records its "
-            "original file page, direct media URL, artist and individual "
-            "license metadata. Follow the linked file page's terms."
+            "Aura names, metadata, images and cutscene references are sourced "
+            "from Sol's RNG Wiki via Rolling Simulator profile pages. Each "
+            "asset records its profile page, Wiki file page, media URL, and "
+            "available attribution/license metadata. Fandom community files "
+            "use CC BY-SA unless the file page specifies otherwise."
         ),
         "synced_at": datetime.now(timezone.utc).isoformat(),
         "aura_count": len(entries),
-        "image_count": image_count,
-        "cutscene_count": cutscene_count,
-        "video_bytes_downloaded": video_bytes_total,
-        "video_errors": video_errors,
+        "image_count": total_images,
+        "cutscene_count": total_videos,
+        "video_bytes_downloaded": total_video_bytes,
+        "warnings": sync_warnings,
         "auras": entries,
     }
     CATALOG_PATH.write_text(
@@ -774,37 +663,38 @@ def build_library(
         encoding="utf-8",
     )
 
-    attribution = f"""# Jane aura reference library attribution
+    attribution = f"""# Jane aura reference library
 
-Aura artwork and profile metadata:
-- Source: {AURAS_INDEX_URL}
-- License stated by the archive: CC BY-SA 4.0
-- Attribution: Sol's RNG Wiki contributors
+Sources:
+- Aura index: {AURA_INDEX_URL}
+- Profile archive: {ROLLING_SIMULATOR}/auras/
+- Original image and video file pages: Sol's RNG Wiki on Fandom.
 
-Cutscene frames:
-- Source index: {CUTSCENES_PAGE}
-- Each cutscene entry stores its original file page, media URL, artist/credit
-  and per-file license metadata.
-- Files without a verifiable CC BY / CC BY-SA license are not copied into the
-  local reference library.
-- Check each linked file page for the exact terms and credit.
+The profile archive labels its Collection and In-game images and links to
+separate Opening Cutscene videos. Jane samples video frames locally for star
+and reveal-background comparison; the original videos are not kept.
 
-The catalog at catalog.json keeps the attribution fields for each reference.
+Community content on the Fandom wiki is CC BY-SA unless a file page specifies
+otherwise. Each catalog entry retains the original file page, author/credit,
+license and media URL when available. Check those source pages for exceptions.
+
+This library is intended as a local visual reference set. Preserve attribution
+and the source links when using or sharing the files.
 """
     (LIBRARY_DIR / "ATTRIBUTION.md").write_text(attribution, encoding="utf-8")
 
     print()
     print(
-        f"Saved {len(entries)} aura entries, {image_count} images and "
-        f"{cutscene_count} cutscene videos ({video_bytes_total / (1024 * 1024):.1f} MB downloaded)."
+        f"Saved {len(entries)} aura profiles, {total_images} reference images/"
+        f"frames, and {total_videos} cutscenes "
+        f"({total_video_bytes / (1024 * 1024):.1f} MB downloaded)."
     )
+    if sync_warnings:
+        print(f"Skipped/notes: {len(sync_warnings)}")
+        for warning in sync_warnings[:20]:
+            print(f"  - {warning}")
     print(f"Catalog: {CATALOG_PATH}")
-    if video_errors:
-        print(f"Cutscene notes/skips: {len(video_errors)}")
-        for message in video_errors[:12]:
-            print(f"  - {message}")
-
-    return len(entries), image_count, cutscene_count
+    return len(entries), total_images, total_videos
 
 
 def main() -> int:
@@ -813,7 +703,7 @@ def main() -> int:
     parser.add_argument(
         "--skip-videos",
         action="store_true",
-        help="Download static Wiki images only; do not fetch cutscene videos.",
+        help="Download only static Collection/In-game artwork.",
     )
     args = parser.parse_args()
 
