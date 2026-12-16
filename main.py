@@ -1,10 +1,8 @@
 import ctypes
-import math
 import sys
 from pathlib import Path
 
 from PySide6.QtCore import (
-    Property,
     QEasingCurve,
     QPointF,
     QParallelAnimationGroup,
@@ -12,9 +10,10 @@ from PySide6.QtCore import (
     Qt,
     QSize,
     QTimer,
-    QRect,
 )
-from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import (
+    QColor, QFont, QIcon, QLinearGradient, QPainter, QPen, QRadialGradient,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -186,41 +185,55 @@ class NavButton(MotionButton):
         self.set_motion_icon_size(18)
 
 
-class GradientPanel(QFrame):
-    """A gently shifting gradient that stays within Jane's purple palette."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("Hero")
-        self._gradient_phase = 0.0
-        self.setAttribute(Qt.WA_StyledBackground, False)
-
-    def _get_gradient_phase(self):
-        return self._gradient_phase
-
-    def _set_gradient_phase(self, value):
-        self._gradient_phase = float(value)
-        self.update()
-
-    gradientPhase = Property(float, _get_gradient_phase, _set_gradient_phase)
+class AmbientBackground(QWidget):
+    """Fixed, translucent violet light behind the interface."""
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
+        bounds = self.rect()
+        painter.fillRect(bounds, QColor("#0b0d14"))
 
-        rect = self.rect().adjusted(0, 0, -1, -1)
-        angle = self._gradient_phase * math.tau
-        drift = math.sin(angle) * 0.18
-        gradient = QLinearGradient(
-            QPointF(rect.left() + rect.width() * drift, rect.top()),
-            QPointF(rect.right() - rect.width() * drift, rect.bottom()),
+        upper_glow = QRadialGradient(
+            QPointF(bounds.width() * 0.82, bounds.height() * 0.14),
+            max(bounds.width(), bounds.height()) * 0.82,
         )
-        gradient.setColorAt(0.0, QColor("#19172f"))
-        gradient.setColorAt(0.48, QColor("#292044"))
-        gradient.setColorAt(1.0, QColor("#403064"))
+        upper_glow.setColorAt(0.0, QColor(137, 101, 255, 48))
+        upper_glow.setColorAt(0.48, QColor(115, 83, 224, 22))
+        upper_glow.setColorAt(1.0, QColor(115, 83, 224, 0))
+        painter.fillRect(bounds, upper_glow)
 
+        lower_glow = QRadialGradient(
+            QPointF(bounds.width() * 0.18, bounds.height() * 0.90),
+            max(bounds.width(), bounds.height()) * 0.68,
+        )
+        lower_glow.setColorAt(0.0, QColor(107, 79, 215, 30))
+        lower_glow.setColorAt(0.55, QColor(91, 68, 184, 12))
+        lower_glow.setColorAt(1.0, QColor(91, 68, 184, 0))
+        painter.fillRect(bounds, lower_glow)
+        painter.end()
+
+
+class GradientPanel(QFrame):
+    """A static, restrained violet gradient for the main hero card."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Hero")
+        self.setAttribute(Qt.WA_StyledBackground, False)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = self.rect().adjusted(0, 0, -1, -1)
+        gradient = QLinearGradient(
+            QPointF(rect.topLeft()), QPointF(rect.bottomRight())
+        )
+        gradient.setColorAt(0.0, QColor("#19172d"))
+        gradient.setColorAt(0.52, QColor("#241e39"))
+        gradient.setColorAt(1.0, QColor("#302448"))
         painter.setBrush(gradient)
-        painter.setPen(QPen(QColor("#453866"), 1))
+        painter.setPen(QPen(QColor("#403458"), 1))
         painter.drawRoundedRect(rect, 16, 16)
         painter.end()
 
@@ -237,9 +250,9 @@ class JaneWindow(QMainWindow):
         self.hero_panel = None
         self._intro_buttons = []
         self._intro_animations = []
-        self._gradient_animation = None
+        self._window_fade_animation = None
 
-        root = QWidget()
+        root = AmbientBackground()
         root_layout = QHBoxLayout(root)
         root_layout.setContentsMargins(14, 14, 14, 14)
         root_layout.setSpacing(14)
@@ -361,7 +374,6 @@ class JaneWindow(QMainWindow):
         self.apply_style()
 
         # Keep the text fully visible; only the controls expand into place.
-        self._intro_window_group = None
         self._prepare_intro_animation()
 
         # Window-title detection runs while Jane is open.
@@ -381,56 +393,30 @@ class JaneWindow(QMainWindow):
         self.setWindowOpacity(0.0)
 
     def start_intro_animation(self):
-        """Ease the window open, then reveal buttons with a staggered expansion."""
-        final_geometry = self.geometry()
-        start_width = int(final_geometry.width() * 0.96)
-        start_height = int(final_geometry.height() * 0.96)
-        start_x = final_geometry.x() + (final_geometry.width() - start_width) // 2
-        start_y = final_geometry.y() + (final_geometry.height() - start_height) // 2 + 12
-        start_geometry = QRect(start_x, start_y, start_width, start_height)
-
-        self.setGeometry(start_geometry)
+        """Fade in place, then gently expand the interactive controls."""
         self.setWindowOpacity(0.0)
 
-        geometry_animation = QPropertyAnimation(self, b"geometry", self)
-        geometry_animation.setDuration(560)
-        geometry_animation.setStartValue(start_geometry)
-        geometry_animation.setEndValue(final_geometry)
-        geometry_animation.setEasingCurve(QEasingCurve.OutCubic)
+        # No geometry tween: the window stays anchored, avoiding the drifting
+        # sensation caused by resizing and moving the whole application.
+        self._window_fade_animation = QPropertyAnimation(
+            self, b"windowOpacity", self
+        )
+        self._window_fade_animation.setDuration(520)
+        self._window_fade_animation.setStartValue(0.0)
+        self._window_fade_animation.setEndValue(1.0)
+        self._window_fade_animation.setEasingCurve(QEasingCurve.OutCubic)
+        self._window_fade_animation.start()
 
-        opacity_animation = QPropertyAnimation(self, b"windowOpacity", self)
-        opacity_animation.setDuration(430)
-        opacity_animation.setStartValue(0.0)
-        opacity_animation.setEndValue(1.0)
-        opacity_animation.setEasingCurve(QEasingCurve.OutCubic)
-
-        self._intro_window_group = QParallelAnimationGroup(self)
-        self._intro_window_group.addAnimation(geometry_animation)
-        self._intro_window_group.addAnimation(opacity_animation)
-        self._intro_window_group.start()
-
-        # Expand each actual button into place; text and cards stay visible.
+        # Reveal controls with a calm, non-overshooting expansion.
         for index, button in enumerate(self._intro_buttons):
-            target_height = max(38, button.sizeHint().height())
+            target_height = max(40, button.sizeHint().height())
             animation = QPropertyAnimation(button, b"maximumHeight", self)
-            animation.setDuration(390)
+            animation.setDuration(460)
             animation.setStartValue(0)
             animation.setEndValue(target_height)
-            animation.setEasingCurve(QEasingCurve.OutBack)
+            animation.setEasingCurve(QEasingCurve.OutCubic)
             self._intro_animations.append(animation)
-            QTimer.singleShot(120 + index * 65, animation.start)
-
-        # The hero gradient slowly drifts through the same violet palette.
-        if self.hero_panel is not None:
-            self._gradient_animation = QPropertyAnimation(
-                self.hero_panel, b"gradientPhase", self
-            )
-            self._gradient_animation.setDuration(15000)
-            self._gradient_animation.setStartValue(0.0)
-            self._gradient_animation.setEndValue(1.0)
-            self._gradient_animation.setLoopCount(-1)
-            self._gradient_animation.setEasingCurve(QEasingCurve.Linear)
-            self._gradient_animation.start()
+            QTimer.singleShot(150 + index * 85, animation.start)
 
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
@@ -530,6 +516,7 @@ class JaneWindow(QMainWindow):
         settings_button.setObjectName("PrimaryButton")
         settings_button.setIcon(icon("settings.svg"))
         settings_button.set_motion_icon_size(16)
+        settings_button.setFixedWidth(178)
         self.register_intro_button(settings_button)
         settings_button.clicked.connect(lambda: self.navigate(3))
         hero_text.addWidget(settings_button)
@@ -674,8 +661,11 @@ class JaneWindow(QMainWindow):
 
     def apply_style(self):
         self.setStyleSheet("""
-            QMainWindow, QWidget {
+            QMainWindow {
                 background: #0b0d14;
+            }
+            QWidget {
+                background: transparent;
                 color: #edf0fa;
                 font-family: 'Segoe UI';
                 font-size: 10pt;
@@ -743,13 +733,6 @@ class JaneWindow(QMainWindow):
             }
             #Muted, #SmallMuted { color: #8992a8; }
             #SmallMuted { font-size: 9pt; }
-            #Profile {
-                background: #25213b;
-                color: #c8bcff;
-                border: 1px solid #514477;
-                border-radius: 20px;
-                font-weight: 700;
-            }
             #Hero {
                 border: 0;
                 border-radius: 16px;
