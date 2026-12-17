@@ -2169,6 +2169,8 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_initial_frames = list(frames)
 
         if reason:
+            self._virtual_fatal_error_initial_frames = []
+            self._virtual_fatal_error_frames = []
             self.aura_result_label.setText(reason)
             self.set_monitor_status(reason)
             return
@@ -2178,6 +2180,7 @@ class JaneWindow(QMainWindow):
             return
 
         if len(frames) < 3:
+            self._virtual_fatal_error_initial_frames = []
             message = (
                 "Reveal detected, but not enough fresh frames were captured."
             )
@@ -2186,6 +2189,7 @@ class JaneWindow(QMainWindow):
             return
 
         if self._aura_recognition_worker is not None:
+            self._virtual_fatal_error_initial_frames = []
             message = (
                 "The previous aura check is still running. "
                 "This reveal was skipped."
@@ -2306,6 +2310,7 @@ class JaneWindow(QMainWindow):
     def on_aura_recognition_finished(self, result):
         self._aura_recognition_worker = None
         if result is None:
+            self._virtual_fatal_error_initial_frames = []
             self.aura_result_label.setText(
                 "Aura not identified · no Chromatic RGB animation or reliable local color match."
             )
@@ -2373,10 +2378,11 @@ class JaneWindow(QMainWindow):
                     "Aura not identified · no reliable local color match."
                 )
                 self.set_monitor_status("Reveal checked · aura not identified")
+            self._virtual_fatal_error_initial_frames = []
             return
 
         name = result["name"]
-        if str(name).casefold() not in ("matrix", "virtual: fatal error"):
+        if str(name).casefold() != "matrix":
             self._virtual_fatal_error_initial_frames = []
         if (
             str(name).casefold() == "matrix"
