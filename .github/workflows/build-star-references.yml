@@ -11,7 +11,7 @@ on:
       max_total_mb:
         description: "Temporary video download budget in MB (50–1200)"
         required: true
-        default: "350"
+        default: "750"
         type: string
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
           python -m pip install "numpy>=1.26,<3" "opencv-python-headless>=4.10,<5"
       - name: Check Python syntax
         run: python -m py_compile main.py aura_recognition.py tools/extract_star_references.py tools/extract_exalted_star_data.py
-      - name: Sample EXALTED opening videos at 2s and 4s
+      - name: Sample cutscenes at 2-4s, then 5-7s fallback
         run: |
           python -u tools/extract_exalted_star_data.py --max-total-mb "${{ inputs.max_total_mb || '350' }}"
       - name: Commit EXALTED star-location data
