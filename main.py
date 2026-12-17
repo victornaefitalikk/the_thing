@@ -781,6 +781,7 @@ class JaneWindow(QMainWindow):
         self.thread_pool = QThreadPool.globalInstance()
         self.aura_sync_process = None
         self.cutscene_import_process = None
+        self._cutscene_import_summary = ""
         self._registered_hotkeys = []
         self._hotkey_user32 = None
         self._hotkey_message_type = None
@@ -1462,11 +1463,18 @@ class JaneWindow(QMainWindow):
                     f"{len(library.cutscene_entries)} aura records · "
                     "candidate-only mode"
                 )
+            if self._cutscene_import_summary:
+                message = f"{message} · {self._cutscene_import_summary}"
+                self._cutscene_import_summary = ""
             self._set_aura_library_status(message)
         else:
-            self._set_aura_library_status(
+            message = (
                 "Aura library not synced · use Sync aura references from Wiki in Settings"
             )
+            if self._cutscene_import_summary:
+                message = f"{message} · {self._cutscene_import_summary}"
+                self._cutscene_import_summary = ""
+            self._set_aura_library_status(message)
 
     def on_aura_library_load_failed(self, message):
         self._aura_library_loading = False
@@ -1576,7 +1584,8 @@ class JaneWindow(QMainWindow):
             self.cutscene_import_process.readAllStandardOutput()
         ).decode("utf-8", errors="replace").strip()
         if output:
-            self._set_aura_library_status(output.splitlines()[-1][:220])
+            self._cutscene_import_summary = output.splitlines()[-1][:180]
+            self._set_aura_library_status(self._cutscene_import_summary)
 
     def on_cutscene_import_error_output(self):
         if self.cutscene_import_process is None:
@@ -1595,14 +1604,17 @@ class JaneWindow(QMainWindow):
         )
 
     def on_cutscene_import_finished(self, exit_code, exit_status):
+        # Drain any final output before dropping the process reference.
+        self.on_cutscene_import_output()
+        summary = self._cutscene_import_summary
         self.cutscene_import_process = None
         if exit_code != 0:
             self._set_aura_library_status(
-                "Cutscene import encountered an error. Check its last status message."
+                summary or "Cutscene import could not produce reference images."
             )
             return
         self._set_aura_library_status(
-            "Cutscene images saved locally · reloading aura references…"
+            "Cutscene import finished · reloading local aura references…"
         )
         self.load_aura_library_async()
 
