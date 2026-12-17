@@ -444,17 +444,27 @@ def detect_chromatic_star(
     for frame in frames:
         if not isinstance(frame, np.ndarray) or frame.size == 0:
             continue
-        match = _match_star(frame, template_crop, template_feature)
-        if match is None:
+        best_match = None
+        for variant in template_variants:
+            match = _match_star(
+                frame, variant["crop"], variant["feature"]
+            )
+            if match is not None and (
+                best_match is None or match[0] > best_match[0]
+            ):
+                best_match = (match[0], match[1], variant)
+        if best_match is None:
             continue
 
-        template_score, box = match
+        template_score, box, selected_variant = best_match
         best_score = max(best_score, template_score)
         if template_score < minimum_template_score:
             continue
         matched_frames += 1
 
-        color_sample = _sample_star_rgb(frame, box, template_mask)
+        color_sample = _sample_star_rgb(
+            frame, box, selected_variant["mask"]
+        )
         if color_sample is None:
             color_failures += 1
             continue
@@ -462,6 +472,7 @@ def detect_chromatic_star(
         observations.append({
             "score": template_score,
             "box": box,
+            "template_name": selected_variant["name"],
             "rgb": color_sample[0],
             "hue": color_sample[1],
             "saturation": color_sample[2],
