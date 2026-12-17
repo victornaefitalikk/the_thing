@@ -146,6 +146,7 @@ def _edge_feature(gray: np.ndarray) -> np.ndarray:
 def _match_star(
     frame: np.ndarray,
     template_crop: np.ndarray,
+    template_feature: np.ndarray | None = None,
 ) -> tuple[float, tuple[int, int, int, int]] | None:
     """Find the star by normalized edge shape in the central reveal area."""
     if not isinstance(frame, np.ndarray) or frame.size == 0:
@@ -170,12 +171,15 @@ def _match_star(
     search_feature = _edge_feature(search_gray)
 
     template_height, template_width = template_crop.shape[:2]
-    template_feature_base = _edge_feature(template_crop)
+    template_feature_base = (
+        template_feature if template_feature is not None
+        else _edge_feature(template_crop)
+    )
     best_score = -1.0
     best_box = None
 
     # Use a wide scale range because Roblox UI scaling and capture dimensions vary.
-    for target_height_ratio in (0.18, 0.24, 0.30, 0.36, 0.42, 0.48, 0.54, 0.60, 0.66):
+    for target_height_ratio in (0.18, 0.26, 0.34, 0.42, 0.50, 0.58, 0.66):
         target_height = max(24, int(round(frame_height * target_height_ratio)))
         scale = target_height / float(template_height)
         target_width = max(24, int(round(template_width * scale)))
@@ -377,6 +381,7 @@ def detect_chromatic_star(
     if template_crop is None:
         return failed("could not crop the star from the template")
     template_mask = _make_star_mask(template_crop)
+    template_feature = _edge_feature(template_crop)
 
     observations = []
     best_score = -1.0
@@ -386,7 +391,7 @@ def detect_chromatic_star(
     for frame in frames:
         if not isinstance(frame, np.ndarray) or frame.size == 0:
             continue
-        match = _match_star(frame, template_crop)
+        match = _match_star(frame, template_crop, template_feature)
         if match is None:
             continue
 
