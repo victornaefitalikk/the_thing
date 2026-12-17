@@ -86,7 +86,7 @@ class ChromaticDetectionTests(unittest.TestCase):
 
         crop = _extract_star_crop(template)
         self.assertIsNotNone(crop)
-        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        gray = crop if crop.ndim == 2 else cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
         ys, xs = np.where(gray >= 80)
         star_center_x = float(xs.mean())
         star_center_y = float(ys.mean())
@@ -104,7 +104,7 @@ class ChromaticDetectionTests(unittest.TestCase):
         result = detect_chromatic_star(
             frames,
             template_image=self.template,
-            minimum_template_score=0.20,
+            minimum_template_score=0.42,
         )
         self.assertIsNotNone(result)
         self.assertEqual(result["name"], "Chromatic")
