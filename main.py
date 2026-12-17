@@ -1371,23 +1371,22 @@ class JaneWindow(QMainWindow):
                             self.on_aura_recognition_failed
                         )
                         self.thread_pool.start(worker)
-            elif not self._aura_reveal_pending and color is None:
-                self.aura_result_label.setText(
-                    f"Live scan: capture #{self._live_capture_count} · "
-                    "no color frame returned."
-                )
-
-        elif color is None:
+        else:
             self._live_capture_failures += 1
             self.aura_result_label.setText(
                 f"Live scan: grayscale frame captured, but color is missing · "
                 f"{capture_source}"
             )
 
-        if not self._aura_reveal_pending and self._aura_recognition_worker is None:
+        if (
+            not self._aura_reveal_pending
+            and self._aura_recognition_worker is None
+            and time.monotonic() - self._last_live_star_alert_at >= 25.0
+        ):
             self.aura_result_label.setText(
-                f"Live star scan active · {self._live_capture_count} frames "
-                f"captured · waiting for a centered reveal star."
+                f"Live star scan active · {len(self._live_star_frames)} recent "
+                f"frames / {self._live_capture_count} total captures · "
+                "waiting for a centered reveal star."
             )
 
         matched, confidence = find_roll_button_match(
@@ -1422,7 +1421,9 @@ class JaneWindow(QMainWindow):
                 elif self._aura_reveal_pending:
                     self.set_monitor_status("Aura reveal · checking frames…")
                 else:
-                    self.set_monitor_status("Watching Roblox · Roll not visible")
+                    self.set_monitor_status(
+                        "Live star scan active · Roll-button template not matched"
+                    )
 
     def _set_aura_library_status(self, message):
         if hasattr(self, "aura_library_status_label"):
