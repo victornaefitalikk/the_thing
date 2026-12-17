@@ -25,7 +25,12 @@ def _default_template_path() -> Path | None:
 
 
 def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
-    """Crop the largest bright, center-near component from the screenshot template."""
+    """Take a stable central crop around the large star in the supplied screenshot.
+
+    The template is a full reveal screenshot, not a tightly cropped sprite.
+    A fixed normalized crop preserves the faint long rays that connected-
+    component thresholding can accidentally split or merge with the glow.
+    """
     if not isinstance(template, np.ndarray) or template.size == 0:
         return None
 
@@ -40,50 +45,14 @@ def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
     if min(height, width) < 32:
         return None
 
-    softened = cv2.GaussianBlur(gray, (5, 5), 0)
-    threshold = max(18, int(round(float(np.max(softened)) * 0.12)))
-    _threshold, binary = cv2.threshold(
-        softened, threshold, 255, cv2.THRESH_BINARY
-    )
-    count, _labels, stats, centroids = cv2.connectedComponentsWithStats(
-        binary, connectivity=8
-    )
-    if count <= 1:
-        return None
-
-    image_center = np.array([width / 2.0, height / 2.0], dtype=np.float32)
-    candidates = []
-    for index in range(1, count):
-        x, y, box_width, box_height, area = [
-            int(value) for value in stats[index]
-        ]
-        if area < max(20, int(width * height * 0.00008)):
-            continue
-        center = centroids[index].astype(np.float32)
-        distance = float(np.linalg.norm(
-            (center - image_center) / np.array([width, height], dtype=np.float32)
-        ))
-        # Prefer the largest substantial bright component near the template center.
-        candidates.append((area / (1.0 + 8.0 * distance), x, y, box_width, box_height))
-
-    if not candidates:
-        return None
-
-    _score, x, y, box_width, box_height = max(candidates, key=lambda item: item[0])
-
-    # Keep a little dark space around the star for stable edge matching while
-    # avoiding the smaller decorative points elsewhere in the screenshot.
-    pad_x = max(8, int(round(box_width * 0.16)))
-    pad_y = max(8, int(round(box_height * 0.16)))
-    left = max(0, x - pad_x)
-    top = max(0, y - pad_y)
-    right = min(width, x + box_width + pad_x)
-    bottom = min(height, y + box_height + pad_y)
+    left = int(round(width * 0.22))
+    right = int(round(width * 0.78))
+    top = int(round(height * 0.08))
+    bottom = int(round(height * 0.82))
     crop = gray[top:bottom, left:right]
     if crop.size == 0 or min(crop.shape[:2]) < 24:
         return None
     return crop.copy()
-
 
 def _edge_feature(gray: np.ndarray) -> np.ndarray:
     """Create a brightness-normalized edge-strength image."""
@@ -100,7 +69,7 @@ def _match_star(
     frame: np.ndarray,
     template_crop: np.ndarray,
 ) -> tuple[float, tuple[int, int, int, int]] | None:
-    """Find the star by shape in a center-weighted search area."""
+    """Find the star by normalized edge shape in the central reveal area."""
     if not isinstance(frame, np.ndarray) or frame.size == 0:
         return None
 
@@ -115,11 +84,10 @@ def _match_star(
     if frame_height < 80 or frame_width < 80:
         return None
 
-    # The reveal star is centered; excluding the outer HUD reduces false matches.
-    left = int(frame_width * 0.12)
-    right = int(frame_width * 0.88)
-    top = int(frame_height * 0.08)
-    bottom = int(frame_height * 0.92)
+    left = int(frame_width * 0.08)
+    right = int(frame_width * 0.92)
+    top = int(frame_height * 0.04)
+    bottom = int(frame_height * 0.96)
     search_gray = gray[top:bottom, left:right]
     search_feature = _edge_feature(search_gray)
 
@@ -128,8 +96,8 @@ def _match_star(
     best_score = -1.0
     best_box = None
 
-    # Scale the supplied screenshot crop to several plausible on-screen star sizes.
-    for target_height_ratio in (0.22, 0.27, 0.32, 0.37, 0.42, 0.47, 0.52, 0.57):
+    # Use a wide scale range because Roblox UI scaling and capture dimensions vary.
+    for target_height_ratio in (0.18, 0.24, 0.30, 0.36, 0.42, 0.48, 0.54, 0.60, 0.66):
         target_height = max(24, int(round(frame_height * target_height_ratio)))
         scale = target_height / float(template_height)
         target_width = max(24, int(round(template_width * scale)))
@@ -160,12 +128,11 @@ def _match_star(
         return None
     return best_score, best_box
 
-
 def _sample_star_rgb(
     frame: np.ndarray,
     box: tuple[int, int, int, int],
-) -> tuple[list[float], float, float] | None:
-    """Read the dominant saturated RGB signal only from the matched star patch."""
+) -> tuple[list[float], float, float, list[float]] | None:
+    """Read RGB and a hue histogram only from bright, saturated star pixels."""
     x, y, width, height = box
     patch = frame[y:y + height, x:x + width]
     if patch.size == 0 or patch.ndim != 3 or patch.shape[2] < 3:
@@ -174,23 +141,29 @@ def _sample_star_rgb(
     rgb = patch[:, :, :3]
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     value = hsv[:, :, 2]
-    # Keep the brighter pixels of the star, not the surrounding dark screenshot.
-    brightness_cutoff = max(12, int(round(float(np.percentile(value, 68)))))
-    mask = (value >= brightness_cutoff) & (hsv[:, :, 1] >= 42)
+    saturation = hsv[:, :, 1]
+
+    # Filter out the black padding/background while retaining colored glow.
+    brightness_cutoff = max(10, int(round(float(np.percentile(value, 58)))))
+    mask = (value >= brightness_cutoff) & (saturation >= 30)
     selected = rgb[mask]
     selected_hsv = hsv[mask]
-    if selected.shape[0] < max(10, int(rgb.shape[0] * rgb.shape[1] * 0.002)):
+    if selected.shape[0] < max(6, int(rgb.shape[0] * rgb.shape[1] * 0.001)):
         return None
 
-    median_rgb = np.median(selected.astype(np.float32), axis=0)
+    mean_rgb = np.mean(selected.astype(np.float32), axis=0)
     median_hue = float(np.median(selected_hsv[:, 0]))
     median_saturation = float(np.median(selected_hsv[:, 1]))
+    hue_histogram = np.histogram(
+        selected_hsv[:, 0], bins=18, range=(0, 180)
+    )[0].astype(np.float32)
+    hue_histogram /= max(1.0, float(hue_histogram.sum()))
     return (
-        [float(value) for value in median_rgb],
+        [float(value) for value in mean_rgb],
         median_hue,
         median_saturation,
+        [float(value) for value in hue_histogram],
     )
-
 
 def _hue_distance(first: float, second: float) -> float:
     difference = abs(first - second)
@@ -201,30 +174,51 @@ def detect_chromatic_star(
     frames: list[np.ndarray],
     template_path: str | Path | None = None,
     template_image: np.ndarray | None = None,
-    minimum_template_score: float = 0.30,
+    minimum_template_score: float = 0.20,
+    include_diagnostics: bool = False,
 ) -> dict | None:
-    """Identify Chromatic by matching its star and verifying animated RGB change.
+    """Find the template star, then verify RGB animation inside that star.
 
-    A match requires at least three frames with a stable star-template match and
-    a real color shift in the pixels belonging to that star. A static colorful
-    star is not enough.
+    Diagnostics can be returned for failed matches so the UI can distinguish
+    template misses from missing RGB movement.
     """
+    diagnostics = {
+        "detected": False,
+        "reason": "not enough reveal frames",
+        "template_score": 0.0,
+        "matched_frames": 0,
+        "color_frames": 0,
+        "rgb_change": 0.0,
+        "hue_change": 0.0,
+        "hue_histogram_change": 0.0,
+        "median_saturation": 0.0,
+        "samples": len(frames) if isinstance(frames, (list, tuple)) else 0,
+    }
+
+    def failed(reason: str):
+        diagnostics["reason"] = reason
+        return diagnostics if include_diagnostics else None
+
     if not isinstance(frames, (list, tuple)) or len(frames) < 3:
-        return None
+        return failed("fewer than 3 frames captured")
 
     if template_image is None:
         path = Path(template_path) if template_path else _default_template_path()
         if path is None or not path.is_file():
-            return None
+            return failed("star template file not found")
         template_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-    if template_image is None:
-        return None
+    if template_image is None or not isinstance(template_image, np.ndarray):
+        return failed("star template could not be loaded")
 
     template_crop = _extract_star_crop(template_image)
     if template_crop is None:
-        return None
+        return failed("could not crop the star from the template")
 
     observations = []
+    best_score = -1.0
+    matched_frames = 0
+    color_failures = 0
+
     for frame in frames:
         if not isinstance(frame, np.ndarray) or frame.size == 0:
             continue
@@ -233,11 +227,14 @@ def detect_chromatic_star(
             continue
 
         template_score, box = match
+        best_score = max(best_score, template_score)
         if template_score < minimum_template_score:
             continue
+        matched_frames += 1
 
         color_sample = _sample_star_rgb(frame, box)
         if color_sample is None:
+            color_failures += 1
             continue
 
         observations.append({
@@ -246,29 +243,43 @@ def detect_chromatic_star(
             "rgb": color_sample[0],
             "hue": color_sample[1],
             "saturation": color_sample[2],
+            "hue_histogram": color_sample[3],
         })
 
+    diagnostics["template_score"] = max(0.0, float(best_score))
+    diagnostics["matched_frames"] = matched_frames
+    diagnostics["color_frames"] = len(observations)
     if len(observations) < 3:
-        return None
+        if matched_frames < 3:
+            return failed(
+                f"star template matched only {matched_frames}/{len(frames)} frames"
+            )
+        return failed(
+            f"star found, but color pixels were unavailable in {len(observations)}/{matched_frames} frames"
+        )
 
     boxes = np.asarray([item["box"] for item in observations], dtype=np.float32)
     centers = boxes[:, :2] + boxes[:, 2:] / 2.0
     median_center = np.median(centers, axis=0)
-    reference_frame = next(
+    valid_frame = next(
         frame for frame in frames
         if isinstance(frame, np.ndarray) and frame.size and frame.ndim >= 2
     )
-    frame_height, frame_width = reference_frame.shape[:2]
-    location_limit = max(8.0, min(frame_width, frame_height) * 0.10)
+    frame_height, frame_width = valid_frame.shape[:2]
+    location_limit = max(12.0, min(frame_width, frame_height) * 0.12)
     stable = [
         item for item, center in zip(observations, centers)
         if float(np.linalg.norm(center - median_center)) <= location_limit
     ]
     if len(stable) < 3:
-        return None
+        return failed(f"star position was unstable across frames ({len(stable)} stable)")
 
     hues = [item["hue"] for item in stable]
     rgb_values = np.asarray([item["rgb"] for item in stable], dtype=np.float32)
+    hue_histograms = np.asarray(
+        [item["hue_histogram"] for item in stable], dtype=np.float32
+    )
+
     hue_change = max(
         (_hue_distance(first, second)
          for index, first in enumerate(hues)
@@ -281,16 +292,37 @@ def detect_chromatic_star(
          for second in rgb_values[index + 1:]),
         default=0.0,
     )
+    histogram_change = max(
+        (
+            float(np.sum(np.abs(first - second)) / 2.0)
+            for index, first in enumerate(hue_histograms)
+            for second in hue_histograms[index + 1:]
+        ),
+        default=0.0,
+    )
     median_saturation = float(np.median([item["saturation"] for item in stable]))
 
-    # Either a clear hue sweep or a sizeable RGB-channel shift qualifies.
-    # Saturation must be present so lighting/bloom flicker is not mistaken for it.
+    diagnostics.update({
+        "rgb_change": rgb_change,
+        "hue_change": hue_change,
+        "hue_histogram_change": histogram_change,
+        "median_saturation": median_saturation,
+        "stable_frames": len(stable),
+    })
+
+    # RGB mean, dominant hue, or hue-distribution movement can independently
+    # reveal an animation. This catches gradients where a single median hue
+    # would stay almost unchanged.
     animated = (
-        median_saturation >= 48.0
-        and (hue_change >= 18.0 or rgb_change >= 48.0)
+        median_saturation >= 32.0
+        and (
+            hue_change >= 12.0
+            or rgb_change >= 32.0
+            or histogram_change >= 0.12
+        )
     )
     if not animated:
-        return None
+        return failed("star matched, but RGB/hue movement was too small")
 
     average_template_score = float(np.mean([item["score"] for item in stable]))
     median_rgb = [
@@ -302,7 +334,8 @@ def detect_chromatic_star(
         int(round((median_center[0] / max(1, frame_width)) * 100)),
         int(round((median_center[1] / max(1, frame_height)) * 100)),
     ]
-    return {
+    result = {
+        "detected": True,
         "name": "Chromatic",
         "tier": None,
         "rarity": None,
@@ -315,8 +348,10 @@ def detect_chromatic_star(
         "star_template_score": average_template_score,
         "rgb_change": rgb_change,
         "hue_change": hue_change,
+        "hue_histogram_change": histogram_change,
         "median_saturation": median_saturation,
         "observed_rgb": median_rgb,
         "match_position": match_position,
         "match_box": [int(value) for value in first_box],
     }
+    return result
