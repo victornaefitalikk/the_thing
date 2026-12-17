@@ -1,5 +1,6 @@
 import unittest
 
+import cv2
 import numpy as np
 
 from tools.session_detection import (
@@ -44,7 +45,6 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreater(result["hud_changed_ratio"], 0.06)
 
     def test_repository_cutscene_screenshot_triggers_without_roll_button(self):
-        import cv2
         from pathlib import Path
 
         screenshot_path = (
