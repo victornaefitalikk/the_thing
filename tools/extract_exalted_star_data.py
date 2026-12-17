@@ -35,9 +35,10 @@ OUTPUT_JSON = STAR_DIR / "exalted_star_data.json"
 OUTPUT_REPORT = STAR_DIR / "EXALTED_STAR_REPORT.md"
 
 AURA_TIER_PAGE = "https://solsrngwiki.com/wiki/auras/"
-SAMPLE_SECONDS_PRIMARY = (2.0, 3.0, 4.0)
-SAMPLE_SECONDS_FALLBACK = (5.0, 6.0, 7.0)
-DEFAULT_TOTAL_MB = 750
+SAMPLE_SECONDS_PRIMARY = (2.0, 2.5, 3.0, 3.5, 4.0)
+SAMPLE_SECONDS_FALLBACK = (5.0, 5.5, 6.0, 6.5, 7.0)
+SAMPLE_SECONDS_LATE = (8.0, 9.0, 10.0, 11.0, 12.0)
+DEFAULT_TOTAL_MB = 900
 
 # User-supplied direct source URLs. Rarities are the base denominators shown
 # in the current Sol's RNG aura list; biome-adjusted odds are not substituted.
@@ -345,6 +346,146 @@ def detect_arcane_dark_purple(frame: np.ndarray) -> dict | None:
     }
 
 
+def sample_arcane_dark_purple_accent(video_path: Path) -> dict:
+    """Inspect the final reveal frames for Arcane: Dark's small purple accent.
+
+    This record is deliberately separate from the star record. Finding a
+    purple speck does not count as finding the complete black star.
+    """
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        capture.release()
+        return {"found": False, "reason": "Could not open video for the end-frame accent check."}
+
+    fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if fps <= 0 or frame_count < 1:
+        capture.release()
+        return {"found": False, "reason": "Video has no usable frames."}
+
+    duration = frame_count / fps
+    best = None
+    # Search several frames near the end because the purple piece is brief.
+    for seconds_before_end in (0.10, 0.25, 0.50, 0.80, 1.10):
+        timestamp = max(0.0, duration - seconds_before_end)
+        frame_index = min(frame_count - 1, int(round(timestamp * fps)))
+        capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+        ok, frame = capture.read()
+        if not ok or frame is None or frame.size == 0:
+            continue
+
+        height, width = frame.shape[:2]
+        scale = min(1.0, MAX_FRAME_SIDE / max(height, width))
+        if scale < 1.0:
+            frame = cv2.resize(
+                frame,
+                (max(1, round(width * scale)), max(1, round(height * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+        sampled_height, sampled_width = frame.shape[:2]
+        accent = detect_arcane_dark_purple(frame)
+        if accent is None:
+            continue
+
+        x, y, box_width, box_height = accent["bbox"]
+        candidate = {
+            "found": True,
+            "kind": "purple_accent_candidate",
+            "seconds_before_video_end": seconds_before_end,
+            "actual_timestamp_ms": int(round(frame_index / fps * 1000)),
+            "bbox_normalized": [
+                round(x / sampled_width, 6),
+                round(y / sampled_height, 6),
+                round(box_width / sampled_width, 6),
+                round(box_height / sampled_height, 6),
+            ],
+            "center_normalized": [
+                round((x + box_width / 2) / sampled_width, 6),
+                round((y + box_height / 2) / sampled_height, 6),
+            ],
+            "score": round(float(accent["score"]), 4),
+            "method": "purple-color segmentation in final video frames",
+            "note": "Accent candidate only; not used as the star location.",
+        }
+        if best is None or candidate["score"] > best["score"]:
+            best = candidate
+
+    capture.release()
+    return best or {
+        "found": False,
+        "checked_seconds_before_end": [0.10, 0.25, 0.50, 0.80, 1.10],
+        "reason": "No purple accent candidate passed the final-frame threshold.",
+    }
+
+
+def sample_rgb_color(
+    video_path: Path,
+    second: float,
+    normalized_bbox: list[float],
+) -> dict | None:
+    """Measure the RGB color inside a padded star crop at one timestamp."""
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        capture.release()
+        return None
+
+    fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if fps <= 0 or frame_count < 1 or second * fps >= frame_count:
+        capture.release()
+        return None
+
+    frame_index = min(frame_count - 1, max(0, int(round(second * fps))))
+    capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+    ok, frame = capture.read()
+    capture.release()
+    if not ok or frame is None or frame.size == 0:
+        return None
+
+    height, width = frame.shape[:2]
+    scale = min(1.0, MAX_FRAME_SIDE / max(height, width))
+    if scale < 1.0:
+        frame = cv2.resize(
+            frame,
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    height, width = frame.shape[:2]
+
+    x, y, box_width, box_height = normalized_bbox
+    pad_x = max(box_width * 0.45, 0.004)
+    pad_y = max(box_height * 0.45, 0.004)
+    left = max(0, int((x - pad_x) * width))
+    top = max(0, int((y - pad_y) * height))
+    right = min(width, int((x + box_width + pad_x) * width))
+    bottom = min(height, int((y + box_height + pad_y) * height))
+    crop = frame[top:bottom, left:right]
+    if crop.size == 0:
+        return None
+
+    hsv_crop = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    saturated = (hsv_crop[:, :, 1] >= 45) & (hsv_crop[:, :, 2] >= 45)
+    pixels = crop[saturated]
+    if pixels.shape[0] < 5:
+        pixels = crop.reshape(-1, 3)
+
+    median_bgr = np.median(pixels, axis=0).astype(np.uint8)
+    median_pixel = median_bgr.reshape(1, 1, 3)
+    median_hsv = cv2.cvtColor(median_pixel, cv2.COLOR_BGR2HSV)[0, 0]
+    return {
+        "second": float(second),
+        "rgb": [int(median_bgr[2]), int(median_bgr[1]), int(median_bgr[0])],
+        "hsv": [int(median_hsv[0]), int(median_hsv[1]), int(median_hsv[2])],
+        "sampled_pixel_count": int(pixels.shape[0]),
+        "crop_bbox_normalized": [
+            round(left / width, 6),
+            round(top / height, 6),
+            round((right - left) / width, 6),
+            round((bottom - top) / height, 6),
+        ],
+    }
+
+
 def sample_at_second(video_path: Path, second: float, aura_name: str) -> dict:
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
@@ -383,11 +524,7 @@ def sample_at_second(video_path: Path, second: float, aura_name: str) -> dict:
         )
 
     sampled_height, sampled_width = frame.shape[:2]
-    detection = None
-    if aura_name == "Arcane: Dark":
-        detection = detect_arcane_dark_purple(frame)
-    if detection is None:
-        detection = detect_star(frame)
+    detection = detect_star(frame)
     if detection is None and aura_name in ("Lullaby", "Arcane: Dark"):
         detection = detect_black_star_motion(
             video_path, frame_index, fps, frame.shape
@@ -500,6 +637,8 @@ def inspect_aura(
         return row, 0
 
     suffix = Path(file_name).suffix.lower() or ".mp4"
+    chromatic_observations = []
+    purple_accent_observation = None
     with tempfile.TemporaryDirectory(prefix="jane-exalted-") as temp_dir:
         video_path = Path(temp_dir) / f"source{suffix}"
         payload = http_bytes(
@@ -518,33 +657,49 @@ def inspect_aura(
         primary_detections = [
             attempt for attempt in row["attempts"] if attempt.get("detection")
         ]
-        has_purple_accent = any(
-            attempt["detection"].get("marker_kind") == "purple_accent"
-            for attempt in primary_detections
-        )
-
-        # Arcane: Dark's purple detail appears near the end of its reveal, so
-        # inspect the late section even when a generic dark shape appeared early.
-        needs_fallback = (
-            not primary_detections
-            or (aura_name == "Arcane: Dark" and not has_purple_accent)
-        )
+        # Arcane: Dark is checked through 7s even if its black silhouette
+        # appears earlier, since the purple accent is a separate end-frame feature.
+        needs_fallback = not primary_detections or aura_name == "Arcane: Dark"
         if needs_fallback:
             for second in SAMPLE_SECONDS_FALLBACK:
                 sample = sample_at_second(video_path, second, aura_name)
                 row["attempts"].append(sample)
 
+        current_detections = [
+            attempt for attempt in row["attempts"] if attempt.get("detection")
+        ]
+        if not current_detections:
+            # Last pass for unusually long or delayed opening reveals.
+            for second in SAMPLE_SECONDS_LATE:
+                sample = sample_at_second(video_path, second, aura_name)
+                row["attempts"].append(sample)
+                if sample.get("detection"):
+                    break
+
+        if aura_name == "Arcane: Dark":
+            purple_accent_observation = sample_arcane_dark_purple_accent(video_path)
+
+        if aura_name == "Chromatic":
+            for attempt in row["attempts"]:
+                detection = attempt.get("detection")
+                if not detection:
+                    continue
+                observation = sample_rgb_color(
+                    video_path,
+                    float(attempt["requested_second"]),
+                    detection["bbox_normalized"],
+                )
+                if observation:
+                    chromatic_observations.append(observation)
+
     detections = [
         attempt for attempt in row["attempts"] if attempt.get("detection")
     ]
-    if aura_name == "Arcane: Dark":
-        purple_hits = [
-            attempt for attempt in detections
-            if attempt["detection"].get("marker_kind") == "purple_accent"
-        ]
-        selected = purple_hits[-1] if purple_hits else (detections[0] if detections else None)
-    else:
-        selected = detections[0] if detections else None
+    selected = (
+        max(detections, key=lambda attempt: attempt["detection"].get("score", 0.0))
+        if aura_name == "Arcane: Dark" and detections
+        else detections[0] if detections else None
+    )
 
     if selected:
         row["status"] = "star_candidate_found"
@@ -557,17 +712,10 @@ def inspect_aura(
 
     if aura_name == "Chromatic":
         row["color_profile"] = "RGB"
-        row["color_observations"] = [
-            {
-                "second": attempt.get("requested_second"),
-                "hue_hsv": attempt["detection"].get("hue_hsv"),
-                "center_normalized": attempt["detection"].get("center_normalized"),
-            }
-            for attempt in row["attempts"]
-            if attempt.get("detection")
-        ]
+        row["color_observations"] = chromatic_observations
     if aura_name == "Arcane: Dark":
         row["color_profile"] = "black with a small purple accent"
+        row["purple_accent"] = purple_accent_observation
     if aura_name == "Lullaby":
         row["color_profile"] = "black"
 
@@ -582,7 +730,7 @@ def format_report(entries: list[dict], total_bytes: int) -> str:
         "",
         f"Rarity source: {AURA_TIER_PAGE}",
         "",
-        "Sampling rule: inspect 2s, 3s and 4s; if no suitable star is found, inspect 5s, 6s and 7s. Arcane: Dark also checks the late samples for its small purple accent.",
+        "Sampling rule: inspect 2.0s–4.0s in 0.5s steps; if no star is found, inspect 5.0s–7.0s in 0.5s steps; if still empty, inspect 8s–12s. Arcane: Dark's purple accent is recorded separately from its star.",
         "",
         "| Aura | Base rarity | Video | Sample | Points | Color | Center (x, y) | Status |",
         "|---|---:|---|---:|---:|---|---|---|",
@@ -609,7 +757,7 @@ def format_report(entries: list[dict], total_bytes: int) -> str:
         f"Videos with a star candidate: {sum(1 for item in entries if item.get('star'))}/{len(entries)}",
         f"Temporary video bytes analyzed: {total_bytes / (1024 * 1024):.1f} MB",
         "",
-        "Star locations and ordinary point counts are heuristic computer-vision estimates. Lullaby's 8-point count comes from the Wiki description; Arcane: Dark's purple-accent record marks the accent, not a complete star outline. Rarities are base denominators; biome modifiers are not included.",
+        "Star locations and ordinary point counts are heuristic computer-vision estimates. Lullaby's 8-point count comes from the Wiki description. Arcane: Dark's purple accent is stored separately and is never counted as a star. Chromatic RGB observations are sampled from the detected star crop. Rarities are base denominators; biome modifiers are not included.",
         "No video or extracted still image is stored in this report.",
         "",
     ])
@@ -688,9 +836,10 @@ def build(total_mb: int) -> dict:
         "sampling_policy": {
             "primary_seconds": list(SAMPLE_SECONDS_PRIMARY),
             "fallback_seconds": list(SAMPLE_SECONDS_FALLBACK),
+            "late_seconds_if_still_empty": list(SAMPLE_SECONDS_LATE),
             "fallback_only_when_no_primary_candidate": True,
-            "arcane_dark_late_purple_check": True,
-            "chromatic_color_observations": "RGB hue observations across sampled frames",
+            "arcane_dark_purple_accent": "separate check of the final 1.1 seconds; not treated as a star",
+            "chromatic_color_observations": "median RGB and HSV values from each detected star crop",
         },
         "rarity_source": AURA_TIER_PAGE,
         "rarity_semantics": "Base rarity denominators from the Wiki; biome-modified odds are stored separately in source articles and are not substituted here.",
