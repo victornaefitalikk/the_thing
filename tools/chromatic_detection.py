@@ -25,11 +25,12 @@ def _default_template_path() -> Path | None:
 
 
 def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
-    """Take a stable central crop around the large star in the supplied screenshot.
+    """Extract a tight, centered crop around the bright reveal star.
 
-    The template is a full reveal screenshot, not a tightly cropped sprite.
-    A fixed normalized crop preserves the faint long rays that connected-
-    component thresholding can accidentally split or merge with the glow.
+    The reference is a full screenshot, so a fixed rectangle leaves the star
+    off-center and makes template matching spend most of its score on empty
+    background. Locate the bright connected component in the central reveal
+    area, then add enough padding to preserve its rays and glow.
     """
     if not isinstance(template, np.ndarray) or template.size == 0:
         return None
@@ -45,10 +46,51 @@ def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
     if min(height, width) < 32:
         return None
 
-    left = int(round(width * 0.22))
-    right = int(round(width * 0.78))
-    top = int(round(height * 0.08))
-    bottom = int(round(height * 0.82))
+    softened = cv2.GaussianBlur(gray, (5, 5), 0)
+    roi_left = int(width * 0.25)
+    roi_right = int(width * 0.75)
+    roi_top = int(height * 0.15)
+    roi_bottom = int(height * 0.82)
+    roi = softened[roi_top:roi_bottom, roi_left:roi_right]
+    if roi.size == 0:
+        return None
+
+    peak = float(np.percentile(roi, 99.9))
+    threshold = max(32, int(round(peak * 0.20)))
+    binary = (roi >= threshold).astype(np.uint8)
+    count, labels, stats, centroids = cv2.connectedComponentsWithStats(
+        binary, connectivity=8
+    )
+    if count <= 1:
+        return None
+
+    roi_h, roi_w = roi.shape[:2]
+    center = np.array([roi_w / 2.0, roi_h / 2.0], dtype=np.float32)
+    candidates = []
+    for index in range(1, count):
+        area = int(stats[index, cv2.CC_STAT_AREA])
+        if area < max(16, int(roi_w * roi_h * 0.00015)):
+            continue
+        point = centroids[index].astype(np.float32)
+        distance = float(np.linalg.norm(
+            (point - center) / np.array([roi_w, roi_h], dtype=np.float32)
+        ))
+        candidates.append((area / (1.0 + 12.0 * distance), index))
+
+    if not candidates:
+        return None
+
+    _score, selected = max(candidates, key=lambda item: item[0])
+    x = int(stats[selected, cv2.CC_STAT_LEFT]) + roi_left
+    y = int(stats[selected, cv2.CC_STAT_TOP]) + roi_top
+    box_w = int(stats[selected, cv2.CC_STAT_WIDTH])
+    box_h = int(stats[selected, cv2.CC_STAT_HEIGHT])
+    pad = max(12, int(round(max(box_w, box_h) * 0.22)))
+
+    left = max(0, x - pad)
+    top = max(0, y - pad)
+    right = min(width, x + box_w + pad)
+    bottom = min(height, y + box_h + pad)
     crop = gray[top:bottom, left:right]
     if crop.size == 0 or min(crop.shape[:2]) < 24:
         return None
