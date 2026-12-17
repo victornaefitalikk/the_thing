@@ -240,30 +240,32 @@ def _center_color_similarity(
     first: list[int] | tuple[int, ...] | None,
     second: list[int] | tuple[int, ...] | None,
 ) -> float | None:
-    """Compare two OpenCV HSV center-color samples on a 0-1 scale."""
+    """Compare two OpenCV HSV center-color samples on a tolerant 0-1 scale."""
     if first is None or second is None or len(first) < 3 or len(second) < 3:
         return None
     h1, s1, v1 = [float(value) for value in first[:3]]
     h2, s2, v2 = [float(value) for value in second[:3]]
     hue_delta = abs(h1 - h2)
     hue_delta = min(hue_delta, 180.0 - hue_delta)
-    hue_score = max(0.0, 1.0 - hue_delta / 24.0)
-    saturation_score = max(0.0, 1.0 - abs(s1 - s2) / 180.0)
-    value_score = max(0.0, 1.0 - abs(v1 - v2) / 180.0)
+    # Roblox glow, bloom and compression can shift the sampled hue slightly.
+    hue_score = max(0.0, 1.0 - hue_delta / 32.0)
+    saturation_score = max(0.0, 1.0 - abs(s1 - s2) / 200.0)
+    value_score = max(0.0, 1.0 - abs(v1 - v2) / 200.0)
     if min(s1, s2) < 30:
         return 0.55 * value_score + 0.45 * saturation_score
-    return 0.50 * hue_score + 0.25 * saturation_score + 0.25 * value_score
-
+    return 0.60 * hue_score + 0.20 * saturation_score + 0.20 * value_score
 
 
 def _center_color_samples(
     image: np.ndarray,
     fractions: tuple[float, ...] = (0.03, 0.05, 0.08, 0.12),
+    center: tuple[float, float] = (0.5, 0.5),
 ) -> list[list[int]]:
-    """Read several tiny center patches without requiring star segmentation.
+    """Read color patches around a normalized point without star segmentation.
 
-    This works even when the star contour detector cannot isolate the shape.
-    Each result is an OpenCV HSV sample [hue, saturation, value].
+    Live frames can have small offsets from window borders/UI scaling, so the
+    recognition pass samples several nearby points rather than one pixel at
+    the exact geometric center. Each result is OpenCV HSV [hue, saturation, value].
     """
     if (
         not isinstance(image, np.ndarray)
@@ -277,11 +279,12 @@ def _center_color_samples(
     height, width = hsv.shape[:2]
     minimum_side = min(height, width)
     samples: list[list[int]] = []
+    center_x = min(width - 1, max(0, int(round(width * center[0]))))
+    center_y = min(height - 1, max(0, int(round(height * center[1]))))
 
     for fraction in fractions:
         side = max(3, int(round(minimum_side * fraction)))
         half = side // 2
-        center_x, center_y = width // 2, height // 2
         patch = hsv[
             max(0, center_y - half):min(height, center_y + half + 1),
             max(0, center_x - half):min(width, center_x + half + 1),
@@ -309,7 +312,6 @@ def _center_color_samples(
             samples.append([int(round(float(value))) for value in median])
 
     return samples
-
 
 def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
     """Detect a repeated 8-point star or a stable star-center color.
@@ -709,82 +711,145 @@ class AuraReferenceLibrary:
         return float(np.clip(visual_score, 0.0, 1.0))
 
     def recognize(self, frames: list[np.ndarray]) -> dict | None:
-        """Return the closest local aura by center color only.
+        """Find the closest local aura by matching color at a stable central position.
 
-        This deliberately avoids ORB descriptors, full-frame histograms and
-        contour detection. It can return a nearest candidate even when the
-        generic star-shape detector misses the reveal.
+        The reveal star is searched in a small grid around the screen center.
+        The same location must produce a consistent candidate across frames.
+        This remains a single pass over the local library per reveal.
         """
         if not self.ready or len(frames) < 2:
             return None
 
-        frame_scores: list[dict[int, float]] = []
+        positions = tuple(
+            (x, y)
+            for y in (0.38, 0.44, 0.50, 0.56, 0.62)
+            for x in (0.38, 0.44, 0.50, 0.56, 0.62)
+        )
+        sample_fractions = (0.025, 0.04, 0.065, 0.09)
+        frame_results: list[dict] = []
+        positional_totals: dict[tuple[int, tuple[float, float]], list[float]] = {}
+        positional_colors: dict[tuple[int, tuple[float, float]], list[list[int]]] = {}
+
         for frame in frames:
-            observed_colors = _center_color_samples(frame)
-            if not observed_colors:
+            if not isinstance(frame, np.ndarray) or frame.size == 0:
                 continue
 
-            scores_for_frame: dict[int, float] = {}
-            for aura_index, aura in enumerate(self.auras):
-                best_score = 0.0
-                for reference in aura["references"]:
-                    reference_colors = reference.get("center_color_samples", [])
-                    for observed in observed_colors:
-                        for reference_color in reference_colors:
-                            similarity = _center_color_similarity(
-                                observed, reference_color
-                            )
-                            if similarity is not None:
-                                best_score = max(best_score, similarity)
-                scores_for_frame[aura_index] = best_score
-            if scores_for_frame:
-                frame_scores.append(scores_for_frame)
+            frame_best_by_aura: dict[int, tuple[float, tuple[float, float], list[int]]] = {}
+            for position in positions:
+                observed_colors = _center_color_samples(
+                    frame,
+                    fractions=sample_fractions,
+                    center=position,
+                )
+                if not observed_colors:
+                    continue
 
-        if not frame_scores:
+                for aura_index, aura in enumerate(self.auras):
+                    best_score = 0.0
+                    best_observed = None
+                    for reference in aura["references"]:
+                        reference_colors = reference.get("center_color_samples", [])
+                        for observed in observed_colors:
+                            for reference_color in reference_colors:
+                                similarity = _center_color_similarity(
+                                    observed, reference_color
+                                )
+                                if similarity is not None and similarity > best_score:
+                                    best_score = similarity
+                                    best_observed = observed
+
+                    key = (aura_index, position)
+                    positional_totals.setdefault(key, []).append(best_score)
+                    if best_observed is not None:
+                        positional_colors.setdefault(key, []).append(best_observed)
+
+                    previous = frame_best_by_aura.get(aura_index)
+                    if previous is None or best_score > previous[0]:
+                        frame_best_by_aura[aura_index] = (
+                            best_score, position, best_observed or [0, 0, 0]
+                        )
+
+            if frame_best_by_aura:
+                winner = max(
+                    frame_best_by_aura,
+                    key=lambda index: frame_best_by_aura[index][0],
+                )
+                frame_results.append({
+                    "winner": winner,
+                    "score": frame_best_by_aura[winner][0],
+                    "position": frame_best_by_aura[winner][1],
+                })
+
+        if not frame_results:
             return None
 
-        totals: dict[int, list[float]] = {}
-        votes: dict[int, int] = {}
-        for scores in frame_scores:
-            for aura_index, score in scores.items():
-                totals.setdefault(aura_index, []).append(float(score))
-            winner = max(scores, key=scores.get)
-            votes[winner] = votes.get(winner, 0) + 1
-
-        ranked = sorted(
-            totals,
-            key=lambda index: (
-                float(np.mean(sorted(totals[index], reverse=True)[:3])),
-                votes.get(index, 0),
-            ),
-            reverse=True,
-        )
-        if not ranked:
+        ranked_positions = []
+        for (aura_index, position), values in positional_totals.items():
+            strongest = sorted(values, reverse=True)[:3]
+            score = float(np.mean(strongest)) if strongest else 0.0
+            ranked_positions.append((score, aura_index, position))
+        ranked_positions.sort(reverse=True, key=lambda item: item[0])
+        if not ranked_positions:
             return None
 
-        best_index = ranked[0]
-        winning_scores = sorted(totals[best_index], reverse=True)[:3]
-        best_score = float(np.mean(winning_scores))
-        second_score = (
-            float(np.mean(sorted(totals[ranked[1]], reverse=True)[:3]))
-            if len(ranked) > 1 else 0.0
+        best_score, best_index, best_position = ranked_positions[0]
+        aura_votes: dict[int, int] = {}
+        for frame_result in frame_results:
+            winner = frame_result["winner"]
+            aura_votes[winner] = aura_votes.get(winner, 0) + 1
+
+        runner_up_scores = {}
+        for score, aura_index, _position in ranked_positions:
+            if aura_index != best_index:
+                runner_up_scores[aura_index] = max(
+                    score, runner_up_scores.get(aura_index, 0.0)
+                )
+        second_score = max(runner_up_scores.values(), default=0.0)
+        vote_count = aura_votes.get(best_index, 0)
+        stability = vote_count / len(frame_results)
+        key = (best_index, best_position)
+        colors = positional_colors.get(key, [])
+        observed_hsv = (
+            [int(round(float(value))) for value in np.median(
+                np.asarray(colors, dtype=np.float32), axis=0
+            )]
+            if colors else None
         )
+        top_matches = []
+        seen = set()
+        for score, aura_index, _position in ranked_positions:
+            if aura_index in seen:
+                continue
+            seen.add(aura_index)
+            candidate = self.auras[aura_index]
+            top_matches.append({
+                "name": candidate["name"],
+                "score": float(score),
+                "votes": int(aura_votes.get(aura_index, 0)),
+            })
+            if len(top_matches) >= 3:
+                break
+
         aura = self.auras[best_index]
-        vote_count = votes.get(best_index, 0)
         return {
             "name": aura["name"],
             "tier": aura.get("tier"),
-            "recognition_basis": "center_color",
+            "recognition_basis": "center_color_grid",
             "confidence": best_score,
             "visual_score": best_score,
-            "stability": vote_count / len(frame_scores),
+            "stability": stability,
             "margin": best_score - second_score,
             "rarity": aura.get("rarity"),
             "votes": vote_count,
-            "samples": len(frame_scores),
+            "samples": len(frame_results),
             "star_points": None,
+            "observed_hsv": observed_hsv,
+            "match_position": [
+                int(round(best_position[0] * 100)),
+                int(round(best_position[1] * 100)),
+            ],
+            "top_matches": top_matches,
         }
-
     def _recognize_image_references(self, frames: list[np.ndarray]) -> dict | None:
         if not (self.auras and self.reference_count) or len(frames) < 4:
             return None
