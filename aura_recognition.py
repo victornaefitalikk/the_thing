@@ -1,9 +1,8 @@
-"""Conservative multi-frame aura recognition using local Wiki references.
+"""Conservative multi-frame aura recognition using user-managed local references.
 
-The recognizer is intentionally experimental. Collection/In-game reference art
-is not identical to every animated reveal frame, so it combines color and ORB
-similarity with cutscene star geometry and temporal agreement. It returns no
-match when evidence is weak rather than guessing.
+Jane compares the observed star's point geometry and center color, together
+with local image features and agreement across frames. It never downloads or
+queries aura data from the web.
 """
 from __future__ import annotations
 
@@ -134,57 +133,44 @@ def _radial_star_points(contour: np.ndarray, center: tuple[float, float]) -> int
     return count if 4 <= count <= 12 else None
 
 
-def _detect_star_geometry(frame: np.ndarray) -> tuple[int | None, float | None]:
-    """Find a centered, star-like silhouette in an RGB reveal frame.
-
-    The detector checks bright, saturated, and dark silhouettes separately.
-    It deliberately returns a shape estimate rather than an aura identity.
-    """
+def _detect_star_geometry(
+    frame: np.ndarray,
+) -> tuple[int | None, float | None, list[int] | None]:
+    """Estimate star points, outer hue and the color at the star's center."""
     if (
         not isinstance(frame, np.ndarray)
         or frame.size == 0
         or frame.ndim != 3
         or frame.shape[2] < 3
     ):
-        return None, None
+        return None, None, None
 
     height, width = frame.shape[:2]
     x0, x1 = int(width * 0.16), int(width * 0.84)
     y0, y1 = int(height * 0.10), int(height * 0.90)
     roi = frame[y0:y1, x0:x1]
     if roi.size == 0:
-        return None, None
+        return None, None, None
 
     hsv = cv2.cvtColor(roi[:, :, :3], cv2.COLOR_RGB2HSV)
     gray = cv2.cvtColor(roi[:, :, :3], cv2.COLOR_RGB2GRAY)
     masks = [
-        cv2.inRange(
-            hsv, np.array([0, 0, 178]), np.array([179, 255, 255])
-        ),
-        cv2.inRange(
-            hsv, np.array([0, 48, 90]), np.array([179, 255, 255])
-        ),
+        cv2.inRange(hsv, np.array([0, 0, 178]), np.array([179, 255, 255])),
+        cv2.inRange(hsv, np.array([0, 48, 90]), np.array([179, 255, 255])),
         cv2.inRange(gray, 0, 58),
     ]
-
     kernel = np.ones((3, 3), np.uint8)
     roi_area = float(roi.shape[0] * roi.shape[1])
     roi_center = (roi.shape[1] / 2.0, roi.shape[0] / 2.0)
     candidates = []
 
     for mask_index, raw_mask in enumerate(masks):
-        mask = cv2.morphologyEx(
-            raw_mask, cv2.MORPH_CLOSE, kernel, iterations=1
-        )
-        contours, _hierarchy = cv2.findContours(
-            mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-        )
-
+        mask = cv2.morphologyEx(raw_mask, cv2.MORPH_CLOSE, kernel, iterations=1)
+        contours, _hierarchy = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for contour in contours:
             area = float(cv2.contourArea(contour))
             if area < roi_area * 0.00055 or area > roi_area * 0.20:
                 continue
-
             moments = cv2.moments(contour)
             if moments["m00"] <= 0:
                 continue
@@ -200,15 +186,11 @@ def _detect_star_geometry(frame: np.ndarray) -> tuple[int | None, float | None]:
             perimeter = cv2.arcLength(contour, True)
             if perimeter <= 0:
                 continue
-            approximation = cv2.approxPolyDP(
-                contour, max(1.0, perimeter * 0.018), True
-            )
+            approximation = cv2.approxPolyDP(contour, max(1.0, perimeter * 0.018), True)
             vertices = len(approximation)
             if vertices < 7 or vertices > 36:
                 continue
-
-            hull = cv2.convexHull(contour)
-            hull_area = float(cv2.contourArea(hull))
+            hull_area = float(cv2.contourArea(cv2.convexHull(contour)))
             if hull_area <= 0:
                 continue
             solidity = area / hull_area
@@ -222,42 +204,63 @@ def _detect_star_geometry(frame: np.ndarray) -> tuple[int | None, float | None]:
                 continue
 
             center_score = max(0.0, 1.0 - distance / 0.24)
-            concavity_score = max(
-                0.0, min(1.0, (0.985 - solidity) / 0.42)
-            )
+            concavity_score = max(0.0, min(1.0, (0.985 - solidity) / 0.42))
             size_score = min(1.0, area / (roi_area * 0.035))
-            vertex_score = (
-                1.0 if vertices in (8, 10, 12, 16, 20, 24) else 0.68
-            )
-            score = (
-                0.42 * center_score
-                + 0.27 * concavity_score
-                + 0.19 * size_score
-                + 0.12 * vertex_score
-            )
+            vertex_score = 1.0 if vertices in (8, 10, 12, 16, 20, 24) else 0.68
+            score = 0.42 * center_score + 0.27 * concavity_score + 0.19 * size_score + 0.12 * vertex_score
 
-            # Measure hue inside this contour only, not from unrelated particles.
             contour_mask = np.zeros(roi.shape[:2], dtype=np.uint8)
             cv2.drawContours(contour_mask, [contour], -1, 255, thickness=-1)
-            saturated = cv2.inRange(
-                hsv, np.array([0, 35, 60]), np.array([179, 255, 255])
-            )
+            saturated = cv2.inRange(hsv, np.array([0, 35, 60]), np.array([179, 255, 255]))
             selected = cv2.bitwise_and(contour_mask, saturated)
             hues = hsv[:, :, 0][selected > 0]
             hue = float(np.median(hues)) if hues.size else None
 
-            candidates.append((score, int(point_count), hue))
+            box_x, box_y, box_w, box_h = cv2.boundingRect(contour)
+            radius = max(2, int(max(box_w, box_h) * 0.16))
+            center_x, center_y = int(round(cx)), int(round(cy))
+            center_patch = hsv[
+                max(0, center_y - radius):min(roi.shape[0], center_y + radius + 1),
+                max(0, center_x - radius):min(roi.shape[1], center_x + radius + 1),
+            ]
+            center_hsv = (
+                [int(value) for value in np.median(center_patch.reshape(-1, 3), axis=0)]
+                if center_patch.size else None
+            )
+            candidates.append((score, int(point_count), hue, center_hsv))
 
     if not candidates:
-        return None, None
-
+        return None, None, None
     candidates.sort(key=lambda item: item[0], reverse=True)
-    _score, points, hue = candidates[0]
-    return points, hue
+    _score, points, hue, center_hsv = candidates[0]
+    return points, hue, center_hsv
+
+
+def _center_color_similarity(
+    first: list[int] | tuple[int, ...] | None,
+    second: list[int] | tuple[int, ...] | None,
+) -> float | None:
+    """Compare two OpenCV HSV center-color samples on a 0-1 scale."""
+    if first is None or second is None or len(first) < 3 or len(second) < 3:
+        return None
+    h1, s1, v1 = [float(value) for value in first[:3]]
+    h2, s2, v2 = [float(value) for value in second[:3]]
+    hue_delta = abs(h1 - h2)
+    hue_delta = min(hue_delta, 180.0 - hue_delta)
+    hue_score = max(0.0, 1.0 - hue_delta / 24.0)
+    saturation_score = max(0.0, 1.0 - abs(s1 - s2) / 180.0)
+    value_score = max(0.0, 1.0 - abs(v1 - v2) / 180.0)
+    if min(s1, s2) < 30:
+        return 0.55 * value_score + 0.45 * saturation_score
+    return 0.50 * hue_score + 0.25 * saturation_score + 0.25 * value_score
 
 
 def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
-    """Detect a repeated reveal-star silhouette without naming the aura."""
+    """Detect a repeated 8-point star or a stable star-center color.
+
+    Either signal can trigger a generic alert. Exact aura names still require a
+    match against the user's own local image references.
+    """
     valid_frames = [
         frame for frame in frames
         if isinstance(frame, np.ndarray) and frame.size
@@ -267,64 +270,79 @@ def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
 
     observations = []
     for frame in valid_frames:
-        points, hue = _detect_star_geometry(frame)
-        if points is not None and 4 <= points <= 12:
-            observations.append({"points": points, "hue": hue})
-
+        points, hue, center_hsv = _detect_star_geometry(frame)
+        if points is not None:
+            observations.append({
+                "points": points,
+                "hue": hue,
+                "center_hsv": center_hsv,
+            })
     if len(observations) < 2:
         return None
 
-    # The animated silhouette can rotate or glow between samples. Its
-    # contour approximation may fluctuate by one point even for the same star,
-    # so group neighboring estimates instead of requiring an exact count.
-    counts = {
-        point_count: sum(
-            1 for item in observations
-            if abs(item["points"] - point_count) <= 1
-        )
-        for point_count in range(4, 13)
+    minimum_votes = max(2, int(math.ceil(min(len(valid_frames), 10) * 0.20)))
+    eight_point_indices = {
+        index for index, item in enumerate(observations)
+        if abs(int(item["points"]) - 8) <= 1
     }
-    winning_points = max(counts, key=counts.get)
-    winning_observations = [
-        item for item in observations
-        if abs(item["points"] - winning_points) <= 1
-    ]
-    votes = len(winning_observations)
 
-    # A reveal star may only be visible for a small part of the full capture.
-    minimum_votes = max(
-        2, int(math.ceil(min(len(valid_frames), 10) * 0.20))
-    )
+    best_color_indices: set[int] = set()
+    for item in observations:
+        color = item.get("center_hsv")
+        if color is None:
+            continue
+        matching = {
+            index for index, other in enumerate(observations)
+            if (
+                _center_color_similarity(color, other.get("center_hsv")) is not None
+                and _center_color_similarity(color, other.get("center_hsv")) >= 0.84
+            )
+        }
+        if len(matching) > len(best_color_indices):
+            best_color_indices = matching
+
+    positive_indices = eight_point_indices | best_color_indices
+    votes = len(positive_indices)
     stability = votes / len(observations)
     if votes < minimum_votes or stability < 0.55:
         return None
 
-    winning_points = int(round(float(np.median([
-        item["points"] for item in winning_observations
-    ]))))
-    hues = [
-        item["hue"] for item in winning_observations
-        if item["hue"] is not None
-    ]
+    winning = [observations[index] for index in sorted(positive_indices)]
+    winning_points = (
+        8 if len(eight_point_indices) >= len(best_color_indices) and eight_point_indices
+        else int(round(float(np.median([item["points"] for item in winning]))))
+    )
+    hues = [item["hue"] for item in winning if item["hue"] is not None]
     median_hue = None
     if hues:
         angles = np.asarray(hues, dtype=np.float32) * (2.0 * math.pi / 180.0)
-        sin_mean = float(np.mean(np.sin(angles)))
-        cos_mean = float(np.mean(np.cos(angles)))
         median_hue = float(
-            (math.atan2(sin_mean, cos_mean) % (2.0 * math.pi))
-            * (180.0 / (2.0 * math.pi))
+            (math.atan2(float(np.mean(np.sin(angles))), float(np.mean(np.cos(angles))))
+             % (2.0 * math.pi)) * (180.0 / (2.0 * math.pi))
         )
 
+    center_colors = [
+        item["center_hsv"] for item in winning
+        if item.get("center_hsv") is not None
+    ]
+    center_color = (
+        [int(round(float(value))) for value in np.median(
+            np.asarray(center_colors, dtype=np.float32), axis=0
+        )]
+        if center_colors else None
+    )
     return {
         "detected": True,
         "star_points": int(winning_points),
+        "eight_point_votes": int(len(eight_point_indices)),
+        "center_color_votes": int(len(best_color_indices)),
         "votes": int(votes),
         "positive_frames": len(observations),
         "samples": len(valid_frames),
         "stability": float(stability),
         "hue": median_hue,
-        "kind": "generic_rare_reveal",
+        "center_hsv": center_color,
+        "kind": "local_star_shape_or_center_color",
     }
 
 
@@ -349,121 +367,12 @@ def _background_signature(frame: np.ndarray) -> tuple[float, float]:
     )
 
 
-def _recognize_cutscene_metadata(frames: list[np.ndarray], entries: list[dict]) -> dict | None:
-    """Rank cutscene candidates using the star geometry/color metadata.
-
-    This metadata contains no source pixels, so it can only produce a candidate,
-    never a confirmed aura identity. Black stars and RGB-changing stars need
-    dedicated temporal/color references and are intentionally not guessed here.
-    """
-    usable = []
-    for entry in entries:
-        star = entry.get("star") or {}
-        hue = star.get("hue_hsv")
-        color_profile = str(entry.get("color_profile") or "").casefold()
-        # The black-star cutscenes have no reliable bright-star hue, and
-        # Chromatic deliberately changes hue. Do not force either into a
-        # static-hue identity match.
-        if (
-            entry.get("status") != "star_candidate_found"
-            or hue is None
-            or "black" in color_profile
-            or color_profile == "rgb"
-        ):
-            continue
-        try:
-            usable.append({
-                "name": entry.get("aura") or "Unknown",
-                "rarity": (entry.get("rarity") or {}).get("denominator"),
-                "points": star.get("points_estimate"),
-                "hue": float(hue),
-                "color_profile": entry.get("color_profile"),
-            })
-        except (TypeError, ValueError):
-            continue
-
-    if not usable:
-        return None
-
-    observations = []
-    for frame in frames:
-        if not isinstance(frame, np.ndarray) or frame.size == 0:
-            continue
-        points, hue = _detect_star_geometry(frame)
-        if hue is None:
-            continue
-        scored = []
-        for candidate in usable:
-            delta = abs(float(hue) - candidate["hue"])
-            delta = min(delta, 180.0 - delta)
-            hue_score = max(0.0, 1.0 - delta / 45.0)
-            point_score = (
-                1.0 if points == candidate["points"] else 0.0
-            ) if points is not None and candidate["points"] is not None else 0.5
-            # Hue is the stronger signal; point estimates in the dataset are
-            # approximate and therefore deliberately receive little weight.
-            score = 0.88 * hue_score + 0.12 * point_score
-            scored.append((score, candidate))
-        scored.sort(key=lambda item: item[0], reverse=True)
-        if scored:
-            observations.append(scored)
-
-    if len(observations) < 4:
-        return None
-
-    votes: dict[str, int] = {}
-    winning_scores: dict[str, list[float]] = {}
-    margins: dict[str, list[float]] = {}
-    metadata_by_name = {item["name"]: item for item in usable}
-    for ranked in observations:
-        score, candidate = ranked[0]
-        name = candidate["name"]
-        votes[name] = votes.get(name, 0) + 1
-        winning_scores.setdefault(name, []).append(score)
-        margins.setdefault(name, []).append(
-            score - (ranked[1][0] if len(ranked) > 1 else 0.0)
-        )
-
-    ranked_names = sorted(
-        votes,
-        key=lambda name: (
-            votes[name] / len(observations),
-            float(np.mean(winning_scores[name])),
-        ),
-        reverse=True,
-    )
-    if not ranked_names:
-        return None
-
-    name = ranked_names[0]
-    stability = votes[name] / len(observations)
-    mean_score = float(np.mean(winning_scores[name]))
-    margin = float(np.mean(margins[name]))
-    if votes[name] < 3 or stability < 0.50 or mean_score < 0.62:
-        return None
-
-    candidate = metadata_by_name[name]
-    return {
-        "name": name,
-        "tier": "EXALTED",
-        "confidence": 0.70 * mean_score + 0.30 * stability,
-        "visual_score": mean_score,
-        "stability": stability,
-        "margin": margin,
-        "rarity": candidate.get("rarity"),
-        "votes": votes[name],
-        "samples": len(observations),
-        "star_points": candidate.get("points"),
-        "recognition_basis": "cutscene_metadata",
-    }
 
 
 class AuraReferenceLibrary:
     def __init__(self, library_dir: str | Path):
         self.library_dir = Path(library_dir)
         self.catalog_path = self.library_dir / "catalog.json"
-        self.cutscene_path = self.library_dir / "stars" / "exalted_star_data.json"
-        self.cutscene_entries: list[dict] = []
         self.auras: list[dict] = []
         self.reference_count = 0
         self.error: str | None = None
@@ -472,24 +381,11 @@ class AuraReferenceLibrary:
 
     @property
     def ready(self) -> bool:
-        return bool((self.auras and self.reference_count) or self.cutscene_entries)
+        return bool(self.auras and self.reference_count)
 
     def _load(self) -> None:
-        if self.cutscene_path.exists():
-            try:
-                payload = json.loads(self.cutscene_path.read_text(encoding="utf-8"))
-                self.cutscene_entries = [
-                    item for item in payload.get("entries", [])
-                    if isinstance(item, dict)
-                ]
-            except (OSError, json.JSONDecodeError, TypeError):
-                self.cutscene_entries = []
-
         if not self.catalog_path.exists():
-            self.error = (
-                "Cutscene metadata loaded; exact image references are not synced"
-                if self.cutscene_entries else "Aura library not synced"
-            )
+            self.error = "Local aura catalog not found"
             return
         try:
             catalog = json.loads(self.catalog_path.read_text(encoding="utf-8"))
@@ -573,12 +469,18 @@ class AuraReferenceLibrary:
 
                 hist = _hsv_histogram(image)
                 descriptors = _orb_descriptors(image)
+                detected_points, detected_hue, detected_center_hsv = (
+                    _detect_star_geometry(image)
+                )
                 reference_star_points = image_entry.get("star_points")
                 if not isinstance(reference_star_points, int):
-                    reference_star_points, _detected_hue = _detect_star_geometry(image)
+                    reference_star_points = detected_points
                 reference_star_hue = image_entry.get("star_hue")
                 if reference_star_hue is None:
-                    _ignored_points, reference_star_hue = _detect_star_geometry(image)
+                    reference_star_hue = detected_hue
+                reference_center_hsv = (
+                    image_entry.get("center_hsv") or detected_center_hsv
+                )
                 background_luma, background_saturation = _background_signature(image)
                 hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
                 saturated_hues = hsv[:, :, 0][hsv[:, :, 1] > 55]
@@ -592,6 +494,7 @@ class AuraReferenceLibrary:
                     "descriptors": descriptors,
                     "star_points": reference_star_points,
                     "star_hue": reference_star_hue,
+                    "center_hsv": reference_center_hsv,
                     "background_luma": background_luma,
                     "background_saturation": background_saturation,
                     "dominant_hue": dominant_hue,
@@ -620,12 +523,13 @@ class AuraReferenceLibrary:
                 "hist": _hsv_histogram(crop),
                 "descriptors": _orb_descriptors(crop),
             })
-        star_points, star_hue = _detect_star_geometry(frame)
+        star_points, star_hue, center_hsv = _detect_star_geometry(frame)
         background_luma, background_saturation = _background_signature(frame)
         return {
             "crops": crop_features,
             "star_points": star_points,
             "star_hue": star_hue,
+            "center_hsv": center_hsv,
             "background_luma": background_luma,
             "background_saturation": background_saturation,
         }
@@ -672,32 +576,31 @@ class AuraReferenceLibrary:
             self._orb,
         )
 
-        # Compare star silhouettes only when the reference actually contains
-        # a recognizable star. Collection art without a star stays neutral.
-        star_score = 0.5
+        # Point geometry and center color are independent cues. Use both when
+        # available; either can still contribute when the other is unclear.
+        star_features = []
         observed_points = signature["star_points"]
         reference_points = reference["star_points"]
         if observed_points is not None and reference_points is not None:
-            star_score = 1.0 if observed_points == reference_points else 0.0
+            star_features.append(
+                1.0 if abs(int(observed_points) - int(reference_points)) <= 1
+                else 0.0
+            )
+        center_color_score = _center_color_similarity(
+            signature.get("center_hsv"),
+            reference.get("center_hsv"),
+        )
+        if center_color_score is not None:
+            star_features.append(center_color_score)
+        star_score = float(np.mean(star_features)) if star_features else 0.5
 
         reference_kind = str(reference.get("kind", "")).lower()
         if "star crop" in reference_kind:
-            return (
-                0.48 * coarse_score
-                + 0.22 * orb_score
-                + 0.30 * star_score
-            )
+            return 0.40 * coarse_score + 0.20 * orb_score + 0.40 * star_score
         if "star full context" in reference_kind:
-            return (
-                0.60 * coarse_score
-                + 0.22 * orb_score
-                + 0.18 * star_score
-            )
-        return (
-            0.70 * coarse_score
-            + 0.22 * orb_score
-            + 0.08 * star_score
-        )
+            return 0.60 * coarse_score + 0.20 * orb_score + 0.20 * star_score
+        return 0.70 * coarse_score + 0.22 * orb_score + 0.08 * star_score
+
 
     def _score_aura(self, signature: dict, aura: dict) -> float:
         visual_score = max(
@@ -715,7 +618,7 @@ class AuraReferenceLibrary:
         image_result = self._recognize_image_references(frames)
         if image_result is not None:
             return image_result
-        return _recognize_cutscene_metadata(frames, self.cutscene_entries)
+        return None
 
     def _recognize_image_references(self, frames: list[np.ndarray]) -> dict | None:
         if not (self.auras and self.reference_count) or len(frames) < 4:
@@ -761,6 +664,7 @@ class AuraReferenceLibrary:
                 "margin": best_score - next_score,
                 "star_points": signature["star_points"],
                 "star_hue": signature["star_hue"],
+                "center_hsv": signature["center_hsv"],
                 "background_luma": signature["background_luma"],
                 "background_saturation": signature["background_saturation"],
             })
@@ -833,6 +737,17 @@ class AuraReferenceLibrary:
             "votes": votes[best_index],
             "samples": len(per_frame),
             "star_points": star_points,
+            "center_hsv": (
+                [int(round(float(value))) for value in np.median(
+                    np.asarray([
+                        item["center_hsv"] for item in winning_frames
+                        if item.get("center_hsv") is not None
+                    ], dtype=np.float32),
+                    axis=0,
+                )]
+                if any(item.get("center_hsv") is not None for item in winning_frames)
+                else None
+            ),
             "background_luma": float(np.mean([
                 item["background_luma"] for item in winning_frames
             ])),
