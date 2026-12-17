@@ -77,83 +77,187 @@ def _orb_similarity(
     return float(min(1.0, len(good) / 22.0))
 
 
+def _radial_star_points(contour: np.ndarray, center: tuple[float, float]) -> int | None:
+    """Estimate the number of radial tips in a segmented silhouette."""
+    points = contour.reshape(-1, 2).astype(np.float32)
+    dx = points[:, 0] - center[0]
+    dy = points[:, 1] - center[1]
+    angles = (np.arctan2(dy, dx) + math.pi) / (2.0 * math.pi)
+    radii = np.sqrt(dx * dx + dy * dy)
+
+    bins = 180
+    profile = np.zeros(bins, dtype=np.float32)
+    indices = np.clip((angles * bins).astype(int), 0, bins - 1)
+    for index, radius in zip(indices, radii):
+        profile[index] = max(profile[index], float(radius))
+
+    if np.max(profile) <= 0:
+        return None
+
+    # Fill tiny angular gaps before smoothing the radial outline.
+    for index in range(bins):
+        if profile[index] == 0:
+            neighbors = [
+                profile[(index + offset) % bins]
+                for offset in (-2, -1, 1, 2)
+                if profile[(index + offset) % bins] > 0
+            ]
+            if neighbors:
+                profile[index] = max(neighbors) * 0.92
+
+    smooth = sum(
+        np.roll(profile, offset) for offset in (-2, -1, 0, 1, 2)
+    ) / 5.0
+    baseline = float(np.median(smooth))
+    peak_floor = float(np.max(smooth)) * 0.56
+    candidates = [
+        index for index in range(bins)
+        if smooth[index] >= smooth[(index - 1) % bins]
+        and smooth[index] > smooth[(index + 1) % bins]
+        and smooth[index] >= max(peak_floor, baseline * 1.22)
+    ]
+
+    candidates.sort(key=lambda index: smooth[index], reverse=True)
+    kept = []
+    min_separation = 9
+    for candidate in candidates:
+        if all(
+            min(
+                (candidate - existing) % bins,
+                (existing - candidate) % bins,
+            ) >= min_separation
+            for existing in kept
+        ):
+            kept.append(candidate)
+
+    count = len(kept)
+    return count if 4 <= count <= 12 else None
+
+
 def _detect_star_geometry(frame: np.ndarray) -> tuple[int | None, float | None]:
-    """Estimate 4/8-point reveal stars near screen centre.
+    """Find a centered, star-like silhouette in an RGB reveal frame.
 
-    The silhouette check is deliberately strict. Other bright particles often
-    form many small contours, so ambiguous shapes return None.
+    The detector checks bright, saturated, and dark silhouettes separately.
+    It deliberately returns a shape estimate rather than an aura identity.
     """
+    if (
+        not isinstance(frame, np.ndarray)
+        or frame.size == 0
+        or frame.ndim != 3
+        or frame.shape[2] < 3
+    ):
+        return None, None
+
     height, width = frame.shape[:2]
-    crop_w = max(1, int(width * 0.48))
-    crop_h = max(1, int(height * 0.62))
-    left = (width - crop_w) // 2
-    top = (height - crop_h) // 2
-    crop = frame[top:top + crop_h, left:left + crop_w]
+    x0, x1 = int(width * 0.16), int(width * 0.84)
+    y0, y1 = int(height * 0.10), int(height * 0.90)
+    roi = frame[y0:y1, x0:x1]
+    if roi.size == 0:
+        return None, None
 
-    hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
-    # Reveal stars are bright; keep the threshold broad enough for colored stars.
-    bright = cv2.inRange(hsv, np.array([0, 0, 205]), np.array([179, 255, 255]))
+    hsv = cv2.cvtColor(roi[:, :, :3], cv2.COLOR_RGB2HSV)
+    gray = cv2.cvtColor(roi[:, :, :3], cv2.COLOR_RGB2GRAY)
+    masks = [
+        cv2.inRange(
+            hsv, np.array([0, 0, 178]), np.array([179, 255, 255])
+        ),
+        cv2.inRange(
+            hsv, np.array([0, 48, 90]), np.array([179, 255, 255])
+        ),
+        cv2.inRange(gray, 0, 58),
+    ]
+
     kernel = np.ones((3, 3), np.uint8)
-    bright = cv2.morphologyEx(bright, cv2.MORPH_CLOSE, kernel, iterations=1)
-
-    contours, _hierarchy = cv2.findContours(
-        bright, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-    )
-    crop_area = float(crop_w * crop_h)
-    center = (crop_w / 2.0, crop_h / 2.0)
+    roi_area = float(roi.shape[0] * roi.shape[1])
+    roi_center = (roi.shape[1] / 2.0, roi.shape[0] / 2.0)
     candidates = []
 
-    for contour in contours:
-        area = cv2.contourArea(contour)
-        if area < crop_area * 0.0015 or area > crop_area * 0.22:
-            continue
-
-        moments = cv2.moments(contour)
-        if moments["m00"] <= 0:
-            continue
-        cx = moments["m10"] / moments["m00"]
-        cy = moments["m01"] / moments["m00"]
-        distance = math.hypot(
-            (cx - center[0]) / max(1.0, crop_w),
-            (cy - center[1]) / max(1.0, crop_h),
+    for mask_index, raw_mask in enumerate(masks):
+        mask = cv2.morphologyEx(
+            raw_mask, cv2.MORPH_CLOSE, kernel, iterations=1
         )
-        if distance > 0.26:
-            continue
-
-        perimeter = cv2.arcLength(contour, True)
-        approximation = cv2.approxPolyDP(
-            contour, max(1.0, perimeter * 0.018), True
+        contours, _hierarchy = cv2.findContours(
+            mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
         )
-        vertices = len(approximation)
-        points = None
-        if 7 <= vertices <= 11:
-            points = 4
-        elif 13 <= vertices <= 19:
-            points = 8
 
-        if points is not None:
-            candidates.append((area * (1.0 - distance), contour, points))
+        for contour in contours:
+            area = float(cv2.contourArea(contour))
+            if area < roi_area * 0.00055 or area > roi_area * 0.20:
+                continue
+
+            moments = cv2.moments(contour)
+            if moments["m00"] <= 0:
+                continue
+            cx = moments["m10"] / moments["m00"]
+            cy = moments["m01"] / moments["m00"]
+            distance = math.hypot(
+                (cx - roi_center[0]) / roi.shape[1],
+                (cy - roi_center[1]) / roi.shape[0],
+            )
+            if distance > 0.24:
+                continue
+
+            perimeter = cv2.arcLength(contour, True)
+            if perimeter <= 0:
+                continue
+            approximation = cv2.approxPolyDP(
+                contour, max(1.0, perimeter * 0.018), True
+            )
+            vertices = len(approximation)
+            if vertices < 7 or vertices > 36:
+                continue
+
+            hull = cv2.convexHull(contour)
+            hull_area = float(cv2.contourArea(hull))
+            if hull_area <= 0:
+                continue
+            solidity = area / hull_area
+            if solidity > 0.985:
+                continue
+
+            point_count = _radial_star_points(contour, (cx, cy))
+            if point_count is None:
+                point_count = round(vertices / 2)
+            if point_count < 4 or point_count > 12:
+                continue
+
+            center_score = max(0.0, 1.0 - distance / 0.24)
+            concavity_score = max(
+                0.0, min(1.0, (0.985 - solidity) / 0.42)
+            )
+            size_score = min(1.0, area / (roi_area * 0.035))
+            vertex_score = (
+                1.0 if vertices in (8, 10, 12, 16, 20, 24) else 0.68
+            )
+            score = (
+                0.42 * center_score
+                + 0.27 * concavity_score
+                + 0.19 * size_score
+                + 0.12 * vertex_score
+            )
+
+            # Measure hue inside this contour only, not from unrelated particles.
+            contour_mask = np.zeros(roi.shape[:2], dtype=np.uint8)
+            cv2.drawContours(contour_mask, [contour], -1, 255, thickness=-1)
+            saturated = cv2.inRange(
+                hsv, np.array([0, 35, 60]), np.array([179, 255, 255])
+            )
+            selected = cv2.bitwise_and(contour_mask, saturated)
+            hues = hsv[:, :, 0][selected > 0]
+            hue = float(np.median(hues)) if hues.size else None
+
+            candidates.append((score, int(point_count), hue))
 
     if not candidates:
         return None, None
 
-    _weight, contour, points = max(candidates, key=lambda item: item[0])
-    mask = np.zeros(crop.shape[:2], dtype=np.uint8)
-    cv2.drawContours(mask, [contour], -1, 255, thickness=-1)
-    saturated = cv2.inRange(hsv, np.array([0, 35, 100]), np.array([179, 255, 255]))
-    selected = cv2.bitwise_and(mask, saturated)
-    hues = hsv[:, :, 0][selected > 0]
-    hue = float(np.median(hues)) if hues.size else None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    _score, points, hue = candidates[0]
     return points, hue
 
 
-
 def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
-    """Detect a repeated reveal-star shape without needing an aura-name library.
-
-    This is a generic alert only. A star is not enough to identify a particular
-    aura, and this function deliberately does not claim an exact rarity.
-    """
+    """Detect a repeated reveal-star silhouette without naming the aura."""
     valid_frames = [
         frame for frame in frames
         if isinstance(frame, np.ndarray) and frame.size
@@ -164,20 +268,29 @@ def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
     observations = []
     for frame in valid_frames:
         points, hue = _detect_star_geometry(frame)
-        if points in (4, 8):
+        if points is not None and 4 <= points <= 12:
             observations.append({"points": points, "hue": hue})
 
     if len(observations) < 2:
         return None
 
     counts = {
-        point_count: sum(1 for item in observations if item["points"] == point_count)
-        for point_count in (4, 8)
+        point_count: sum(
+            1 for item in observations if item["points"] == point_count
+        )
+        for point_count in range(4, 13)
     }
     winning_points = max(counts, key=counts.get)
     votes = counts[winning_points]
-    minimum_votes = max(2, int(math.ceil(len(valid_frames) * 0.16)))
-    if votes < minimum_votes:
+
+    # A reveal star may only be visible for a small part of the full capture.
+    # Require repeated observations, but do not require hits in 16% of every
+    # frame collected across the entire 7.2-second window.
+    minimum_votes = max(
+        2, int(math.ceil(min(len(valid_frames), 15) * 0.20))
+    )
+    stability = votes / len(observations)
+    if votes < minimum_votes or stability < 0.55:
         return None
 
     hues = [
@@ -198,7 +311,9 @@ def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
         "detected": True,
         "star_points": int(winning_points),
         "votes": int(votes),
+        "positive_frames": len(observations),
         "samples": len(valid_frames),
+        "stability": float(stability),
         "hue": median_hue,
         "kind": "generic_rare_reveal",
     }
