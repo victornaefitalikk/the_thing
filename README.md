@@ -37,9 +37,11 @@ py main.py
 
 Open Jane → Settings → **Sync aura references from Wiki** to retrieve the artwork that the Wiki makes available. Some Fandom media requests may be rejected with HTTP 403; Jane reports those files as unavailable instead of trying to bypass the restriction.
 
-For cutscene videos saved on your computer, use **Import cutscene videos** in the same Settings panel. Select one or more MP4, WebM, MKV, AVI or MOV files. Jane reads them in place and saves up to three high-scoring reference samples per clip:
+For cutscene videos saved on your computer, use **Import cutscene videos** in the same Settings panel. Select one or more MP4, WebM, MKV, AVI or MOV files. Jane reads them in place and saves up to three high-scoring star samples per clip when it can isolate the silhouette:
 - Full-frame screenshots containing the star and its animated background.
 - Padded star crops for closer visual comparison.
+
+When the contour detector cannot isolate a star, Jane still saves representative full-frame screenshots from the reveal window as context references. These can help visual matching and can be inspected later; they are not proof that a star was detected.
 
 The original video files are not copied into Jane or uploaded. The extracted images and their local source filename/timestamp are stored in:
 
@@ -52,9 +54,7 @@ Jane recognizes known EXALTED video filenames from its local cutscene index. For
 
 ### EXALTED opening-star data
 
-Jane's EXALTED pass reads the cutscene video titles listed by the Sol's RNG Wiki, downloads each source video temporarily, and samples at **2.0 seconds**. It only checks **4.0 seconds** when the 2-second frame has no star candidate.
-
-The curated dataset currently lists 22 EXALTED cutscenes. The extraction pass records candidate star geometry and source metadata; it does not commit the source videos or still frames.
+Jane's prebuilt EXALTED dataset contains 22 cutscenes. Its extraction pass samples several points in the reveal: the early window around **2–4 seconds**, a fallback window around **5–7 seconds**, and selected later points when needed. It records candidate star geometry and source metadata, but does not commit source videos or still frames.
 
 ```text
 assets/aura_library/stars/exalted_star_data.json
