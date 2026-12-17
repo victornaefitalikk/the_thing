@@ -89,9 +89,9 @@ def add_reference(
     catalog = read_json(
         catalog_path,
         {
-            "schema_version": 6,
-            "source_wiki": None,
-            "synced_at": datetime.now(timezone.utc).isoformat(),
+            "schema_version": 7,
+            "local_only": True,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
             "aura_count": 0,
             "image_count": 0,
             "auras": [],
@@ -100,6 +100,36 @@ def add_reference(
     auras = catalog.setdefault("auras", [])
     if not isinstance(auras, list):
         raise RuntimeError("catalog.json has an invalid 'auras' list.")
+
+    # Remove any remnants from older externally synchronized catalogs while
+    # preserving images supplied by the user or imported from local videos.
+    for existing in auras:
+        if not isinstance(existing, dict):
+            continue
+        existing_images = existing.get("images", [])
+        if isinstance(existing_images, list):
+            existing["images"] = [
+                item for item in existing_images
+                if isinstance(item, dict)
+                and "wiki" not in str(item.get("kind", "")).casefold()
+                and not any(
+                    item.get(key)
+                    for key in (
+                        "source_page", "wiki_file_page", "image_url",
+                        "media_url", "source_video_url",
+                    )
+                )
+            ]
+        existing.pop("cutscenes", None)
+    auras[:] = [
+        item for item in auras
+        if isinstance(item, dict) and item.get("images")
+    ]
+    catalog.pop("source_wiki", None)
+    catalog.pop("star_source_page", None)
+    catalog.pop("star_reference_count", None)
+    catalog["schema_version"] = 7
+    catalog["local_only"] = True
 
     aura = next(
         (
@@ -149,7 +179,7 @@ def add_reference(
         {
             "schema_version": 1,
             "description": (
-                "Curated aura names and their local visual references. "
+                "User-managed aura names and their local visual references. "
                 "Rarity is the denominator."
             ),
             "auras": [],
@@ -158,6 +188,20 @@ def add_reference(
     name_items = names_payload.setdefault("auras", [])
     if not isinstance(name_items, list):
         raise RuntimeError("aura_names.json has an invalid 'auras' list.")
+    local_names = {
+        str(item.get("name") or "").casefold()
+        for item in auras
+        if isinstance(item, dict) and item.get("images")
+    }
+    name_items[:] = [
+        item for item in name_items
+        if isinstance(item, dict)
+        and (
+            item.get("source") == "user supplied"
+            or str(item.get("name") or "").casefold() in local_names
+            or item.get("reference_images")
+        )
+    ]
     metadata = next(
         (
             item for item in name_items
@@ -180,6 +224,7 @@ def add_reference(
     metadata["name"] = name
     metadata["slug"] = slug
     metadata["rarity"] = rarity
+    metadata["source"] = "user supplied"
 
     catalog["aura_count"] = len(auras)
     catalog["image_count"] = sum(
@@ -187,7 +232,8 @@ def add_reference(
         for item in auras
         if isinstance(item, dict) and isinstance(item.get("images", []), list)
     )
-    catalog["synced_at"] = datetime.now(timezone.utc).isoformat()
+    catalog["updated_at"] = datetime.now(timezone.utc).isoformat()
+    catalog["local_only"] = True
 
     atomic_write_json(catalog_path, catalog)
     atomic_write_json(names_path, names_payload)
