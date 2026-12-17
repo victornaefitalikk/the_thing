@@ -1351,10 +1351,36 @@ class JaneWindow(QMainWindow):
                 )
             self._live_star_frames.append(color)
 
-            # This scan is independent of the Roll-button transition below.
-            # It can see a short-lived reveal star even when the Roll template
-            # does not match the user's UI scale or layout.
-            if not self._aura_reveal_pending and self._aura_recognition_worker is None:
+            # Fast local color lookup runs independently of the Roll-button
+            # template and does not wait for the slower contour detector.
+            if (
+                not self._aura_reveal_pending
+                and self._aura_recognition_worker is None
+                and self.aura_library is not None
+                and self.aura_library.ready
+                and len(self._live_star_frames) >= 3
+                and self._live_capture_count % 2 == 0
+            ):
+                live_match = self.aura_library.recognize(
+                    list(self._live_star_frames)
+                )
+                now = time.monotonic()
+                if (
+                    live_match is not None
+                    and float(live_match.get("visual_score") or 0.0) >= 0.90
+                    and int(live_match.get("votes") or 0) >= 2
+                    and float(live_match.get("stability") or 0.0) >= 0.50
+                    and now - self._last_live_star_alert_at >= 25.0
+                ):
+                    self._last_live_star_alert_at = now
+                    self._rare_roll_detection = None
+                    self.on_aura_recognition_finished(live_match)
+            elif (
+                not self._aura_reveal_pending
+                and self._aura_recognition_worker is None
+                and (self.aura_library is None or not self.aura_library.ready)
+                and len(self._live_star_frames) >= 3
+            ):
                 live_detection = detect_rare_roll(list(self._live_star_frames))
                 now = time.monotonic()
                 if (
@@ -1364,21 +1390,6 @@ class JaneWindow(QMainWindow):
                     self._last_live_star_alert_at = now
                     self._rare_roll_detection = live_detection
                     self.show_rare_roll_detected(live_detection)
-
-                    if self.aura_library is not None and self.aura_library.ready:
-                        samples = list(self._live_star_frames)
-                        worker = FunctionWorker(
-                            lambda library=self.aura_library, frames=samples:
-                                library.recognize(frames)
-                        )
-                        self._aura_recognition_worker = worker
-                        worker.signals.finished.connect(
-                            self.on_aura_recognition_finished
-                        )
-                        worker.signals.failed.connect(
-                            self.on_aura_recognition_failed
-                        )
-                        self.thread_pool.start(worker)
         else:
             self._live_capture_failures += 1
             self.aura_result_label.setText(
@@ -1681,10 +1692,29 @@ class JaneWindow(QMainWindow):
                 )
             self._aura_reveal_frames.append(color)
 
+        # As soon as a few frames agree on a strong local center-color match,
+        # stop capturing and show the closest aura instead of waiting out the
+        # entire reveal timer.
+        if (
+            len(self._aura_reveal_frames) >= 3
+            and self.aura_library is not None
+            and self.aura_library.ready
+        ):
+            quick_match = self.aura_library.recognize(
+                self._aura_reveal_frames[-5:]
+            )
+            if (
+                quick_match is not None
+                and float(quick_match.get("visual_score") or 0.0) >= 0.88
+                and int(quick_match.get("votes") or 0) >= 2
+            ):
+                self.finish_aura_reveal(recognition_result=quick_match)
+                return
+
         elapsed = time.monotonic() - self._aura_reveal_started_at
-        # Local reveal references sample several seconds after the roll begins.
-        # Keep collecting through 7.2s so late-reveal stars can be compared.
-        if elapsed >= 7.2 or len(self._aura_reveal_frames) >= 44:
+        # Keep a short fallback window for reveals where the center color
+        # appears a little later than the Roll-button transition.
+        if elapsed >= 4.0 or len(self._aura_reveal_frames) >= 25:
             self.finish_aura_reveal()
 
     def show_rare_roll_detected(self, detection):
@@ -1715,7 +1745,7 @@ class JaneWindow(QMainWindow):
                 6500,
             )
 
-    def finish_aura_reveal(self, reason=None):
+    def finish_aura_reveal(self, reason=None, recognition_result=None):
         if not self._aura_reveal_pending:
             return
         self.aura_capture_timer.stop()
@@ -1729,8 +1759,20 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status(reason)
             return
 
-        # Generic reveal detection is independent of the named aura library.
-        # It can still alert when a specific aura reference is unavailable.
+        if recognition_result is not None:
+            self._rare_roll_detection = None
+            self.on_aura_recognition_finished(recognition_result)
+            return
+
+        # First ask the lightweight local color matcher for the nearest aura.
+        # Only use the generic shape detector when no usable local library exists.
+        if self.aura_library is not None and self.aura_library.ready:
+            local_match = self.aura_library.recognize(frames)
+            if local_match is not None:
+                self._rare_roll_detection = None
+                self.on_aura_recognition_finished(local_match)
+                return
+
         rare_detection = detect_rare_roll(frames)
         self._rare_roll_detection = rare_detection
 
@@ -1782,6 +1824,35 @@ class JaneWindow(QMainWindow):
         name = result["name"]
         tier = result.get("tier") or "Tier unavailable"
         similarity = round(float(result["visual_score"]) * 100)
+
+        if result.get("recognition_basis") == "center_color":
+            votes = int(result.get("votes") or 0)
+            samples = int(result.get("samples") or 0)
+            confidence_note = (
+                "Good center-color match"
+                if similarity >= 85
+                else "Closest color in the local database; check the image if uncertain"
+            )
+            rarity = result.get("rarity")
+            rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
+            message = (
+                f"Closest local match: {name} · {tier}{rarity_text}\n"
+                f"{confidence_note} · {similarity}% · "
+                f"{votes}/{samples} frames"
+            )
+            self.aura_result_label.setText(message)
+            self.set_monitor_status(f"Closest local color match · {name}")
+            notify = self.user_settings.value(
+                "macro/notify_aura", True, type=bool
+            )
+            if notify and self.tray_icon is not None:
+                self.tray_icon.showMessage(
+                    "Closest local aura match",
+                    f"{name} · center-color similarity {similarity}%",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    6500,
+                )
+            return
         stability = round(float(result["stability"]) * 100)
         margin = float(result.get("margin") or 0.0)
         points = result.get("star_points")
