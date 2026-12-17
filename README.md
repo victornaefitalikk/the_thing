@@ -48,52 +48,20 @@ assets/aura_library/ATTRIBUTION.md
 
 The synchronizer has per-video and total download limits. A video without usable source metadata, a supported license, or a decodable format is skipped and reported in the catalog warnings. The original Wiki file page and available author/license details are retained with each asset.
 
-### Extract star frames from cutscene videos
+### EXALTED opening-star data
 
-The Wiki's Opening Cutscenes index has a separate video for many aura reveals. Static Collection art cannot show these stars, so Jane has a second extractor that scans the videos themselves.
+Jane's EXALTED pass reads the cutscene video titles listed by the Sol's RNG Wiki, downloads each source video temporarily, and samples at **2.0 seconds**. It only checks **4.0 seconds** when the 2-second frame has no star candidate.
 
-Open the [Build aura star references workflow](https://github.com/victornaefitalikk/the_thing/actions/workflows/build-star-references.yml) in GitHub, select **Run workflow**, and keep the defaults to scan up to 80 videos with a 650 MB download budget. When it finishes successfully, the workflow commits the extracted references into the repository.
-
-The workflow writes:
+The pass currently covers the nine EXALTED cutscenes listed in the Wiki source table. It prints each result to the GitHub Actions log and saves:
 
 ```text
-assets/aura_library/stars/star_index.json
+assets/aura_library/stars/exalted_star_data.json
+assets/aura_library/stars/EXALTED_STAR_REPORT.md
 ```
 
-For each cutscene, it samples frames, searches near the centre, and records up to three candidate detections with the frame timestamp, pixel and normalized bounding boxes, estimated point count, hue, shape score, and source file page. The original clips and extracted still images are not committed: Fandom treats non-text media separately, so an image/video license must be verified on the individual file page before redistributing frames. The coordinates are heuristic detections, not guaranteed ground truth.
+The JSON records the selected sample second, frame index, star-point estimate, hue, pixel and normalized bounding boxes, center coordinates, and source file page. Source videos and still frames are not committed. A detection is a computer-vision candidate, not confirmed ground truth; inspect the report and compare it with real Roblox captures before using it as an exact aura identifier.
 
-You can also run it locally from the repository folder:
-
-```powershell
-py tools/extract_star_references.py
-```
-
-
-For a small test:
-
-```powershell
-py tools/sync_aura_library.py --max-auras 25
-```
-
-The recognizer only loads local reference files. Sync once while online; normal monitoring does not need to contact the Wiki.
-
-## Rare-roll alerts and curated aura names
-
-Jane has two separate outcomes:
-
-- **Generic rare-roll alert:** if the same 4-point or 8-point reveal star is found in multiple captured frames, Jane says **Rare roll detected** without guessing an aura name.
-- **Exact aura identification:** Jane only displays **Aura identified: [name]** when a named reference produces a much stronger score, a clear margin over the next candidate, and consistent votes across frames. A weaker match stays labelled as possible/unconfirmed.
-
-The current Wiki describes 4-point stars for UNIQUE/LEGENDARY-style openings and 8-point stars for MYTHIC/EXALTED-style openings. GLORIOUS and custom openings can use additional or different effects, so star detection is a useful signal, not proof of a particular rarity or aura. The generic alert is a first-pass visual heuristic and needs real Roblox captures for calibration.
-
-To add named references, edit:
-
-```text
-assets/aura_library/aura_names.json
-assets/aura_library/custom/references/
-```
-
-Each aura entry supports `name`, `slug`, `tier`, `rarity` (the denominator, such as `100000` for 1 in 100,000), `aliases`, and `reference_images`. Add full reveal frames under `custom/references/` and list their paths relative to `assets/aura_library/`. Names alone do not make a visual match: Jane needs reference images too.
+The EXALTED names and their corresponding video filenames are also listed in `assets/aura_library/aura_names.json`. Add reveal screenshots under `assets/aura_library/custom/references/` when building exact aura references.
 
 ## Aura reveal recognition
 
