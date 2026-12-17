@@ -91,7 +91,11 @@ class CustomAuraReferenceTests(unittest.TestCase):
             ):
                 source = root / f"{name.replace(' ', '_')}.png"
                 image = np.zeros((120, 120, 3), dtype=np.uint8)
-                cv2.rectangle(image, (38, 38), (82, 82), color, -1)
+                # cv2.imwrite expects BGR; frame samples are RGB.
+                cv2.rectangle(
+                    image, (38, 38), (82, 82),
+                    (color[2], color[1], color[0]), -1
+                )
                 self.assertTrue(cv2.imwrite(str(source), image))
                 add_reference(source, name, 1000000, library_dir)
 
