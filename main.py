@@ -784,7 +784,6 @@ class JaneWindow(QMainWindow):
         self._aura_library_worker = None
         self._aura_recognition_worker = None
         self.thread_pool = QThreadPool.globalInstance()
-        self.aura_sync_process = None
         self.cutscene_import_process = None
         self._cutscene_import_summary = ""
         self._custom_aura_summary = ""
@@ -1408,7 +1407,7 @@ class JaneWindow(QMainWindow):
             self._roll_match_misses = 0
             if not self._roll_button_visible and self._roll_match_hits >= 2:
                 # Keep the capture running for the full reveal window. Some
-                # Exalted stars do not appear until several seconds after the
+                # Some reveal stars appear several seconds after the roll begins.
                 # Roll button returns, so ending here would miss the star.
 
                 self._roll_button_visible = True
@@ -1438,8 +1437,8 @@ class JaneWindow(QMainWindow):
     def _set_aura_library_status(self, message):
         if hasattr(self, "aura_library_status_label"):
             self.aura_library_status_label.setText(message)
-        if hasattr(self, "aura_sync_status_label"):
-            self.aura_sync_status_label.setText(message)
+        if hasattr(self, "aura_library_status_label"):
+            self.aura_library_status_label.setText(message)
 
     def load_aura_library_async(self):
         if self._aura_library_loading:
@@ -1458,103 +1457,26 @@ class JaneWindow(QMainWindow):
         self._aura_library_loading = False
         self.aura_library = library
         if library.ready:
-            if library.reference_count:
-                message = (
-                    f"Aura library ready · {len(library.auras)} auras · "
-                    f"{library.reference_count} images"
-                )
-            else:
-                message = (
-                    f"Cutscene candidate data ready · "
-                    f"{len(library.cutscene_entries)} aura records · "
-                    "candidate-only mode"
-                )
-            if self._cutscene_import_summary:
-                message = f"{message} · {self._cutscene_import_summary}"
-                self._cutscene_import_summary = ""
-            if self._custom_aura_summary:
-                message = f"{message} · {self._custom_aura_summary}"
-                self._custom_aura_summary = ""
-            self._set_aura_library_status(message)
+            message = (
+                f"Local aura library ready · {len(library.auras)} auras · "
+                f"{library.reference_count} images"
+            )
         else:
             message = (
-                "Aura library not synced · use Sync aura references from Wiki in Settings"
+                "Local aura library is empty · add a star image or import "
+                "a local video in Settings"
             )
-            if self._cutscene_import_summary:
-                message = f"{message} · {self._cutscene_import_summary}"
-                self._cutscene_import_summary = ""
-            if self._custom_aura_summary:
-                message = f"{message} · {self._custom_aura_summary}"
-                self._custom_aura_summary = ""
-            self._set_aura_library_status(message)
+        if self._cutscene_import_summary:
+            message = f"{message} · {self._cutscene_import_summary}"
+            self._cutscene_import_summary = ""
+        if self._custom_aura_summary:
+            message = f"{message} · {self._custom_aura_summary}"
+            self._custom_aura_summary = ""
+        self._set_aura_library_status(message)
 
     def on_aura_library_load_failed(self, message):
         self._aura_library_loading = False
         self._set_aura_library_status(f"Could not load aura library: {message}")
-
-    def start_aura_library_sync(self):
-        if self.cutscene_import_process is not None and (
-            self.cutscene_import_process.state()
-            != QProcess.ProcessState.NotRunning
-        ):
-            self._set_aura_library_status(
-                "Finish the local cutscene import before starting Wiki sync."
-            )
-            return
-        if self.aura_sync_process is not None and (
-            self.aura_sync_process.state() != QProcess.ProcessState.NotRunning
-        ):
-            self._set_aura_library_status("Aura library sync is already running…")
-            return
-
-        script_path = BASE_DIR / "tools" / "sync_aura_library.py"
-        if not script_path.exists():
-            self._set_aura_library_status("Aura sync script was not found.")
-            return
-
-        process = QProcess(self)
-        self.aura_sync_process = process
-        process.setWorkingDirectory(str(BASE_DIR))
-        process.readyReadStandardOutput.connect(self.on_aura_sync_output)
-        process.readyReadStandardError.connect(self.on_aura_sync_error_output)
-        process.finished.connect(self.on_aura_sync_finished)
-        process.errorOccurred.connect(self.on_aura_sync_process_error)
-        self._set_aura_library_status("Syncing aura references from Sol's RNG Wiki…")
-        process.start(sys.executable, ["-u", str(script_path)])
-
-    def on_aura_sync_output(self):
-        if self.aura_sync_process is None:
-            return
-        output = bytes(self.aura_sync_process.readAllStandardOutput()).decode(
-            "utf-8", errors="replace"
-        ).strip()
-        if output:
-            last_line = output.splitlines()[-1]
-            self._set_aura_library_status(last_line[:220])
-
-    def on_aura_sync_error_output(self):
-        if self.aura_sync_process is None:
-            return
-        output = bytes(self.aura_sync_process.readAllStandardError()).decode(
-            "utf-8", errors="replace"
-        ).strip()
-        if output:
-            self._set_aura_library_status(output.splitlines()[-1][:220])
-
-    def on_aura_sync_process_error(self, error):
-        process = self.aura_sync_process
-        detail = process.errorString() if process is not None else str(error)
-        self._set_aura_library_status(f"Wiki sync could not start: {detail}")
-
-    def on_aura_sync_finished(self, exit_code, exit_status):
-        self.aura_sync_process = None
-        if exit_code != 0:
-            self._set_aura_library_status(
-                "Aura sync did not finish successfully. Check the terminal output."
-            )
-            return
-        self._set_aura_library_status("Wiki references downloaded · loading images…")
-        self.load_aura_library_async()
 
     def add_custom_aura_reference(self):
         """Save one personal star image with its aura name and base rarity."""
@@ -1564,9 +1486,6 @@ class JaneWindow(QMainWindow):
             )
             return
         if (
-            self.aura_sync_process is not None
-            and self.aura_sync_process.state() != QProcess.ProcessState.NotRunning
-        ) or (
             self.cutscene_import_process is not None
             and self.cutscene_import_process.state()
             != QProcess.ProcessState.NotRunning
@@ -1641,13 +1560,6 @@ class JaneWindow(QMainWindow):
 
     def start_cutscene_import(self):
         """Let the user import local cutscene videos as visual references."""
-        if self.aura_sync_process is not None and (
-            self.aura_sync_process.state() != QProcess.ProcessState.NotRunning
-        ):
-            self._set_aura_library_status(
-                "Finish Wiki sync before importing local cutscene videos."
-            )
-            return
         if self.cutscene_import_process is not None and (
             self.cutscene_import_process.state()
             != QProcess.ProcessState.NotRunning
@@ -1657,7 +1569,7 @@ class JaneWindow(QMainWindow):
 
         video_paths, _selected_filter = QFileDialog.getOpenFileNames(
             self,
-            "Select Sol's RNG cutscene videos",
+            "Select local cutscene videos",
             str(
                 Path.home() / "Downloads"
                 if (Path.home() / "Downloads").is_dir()
@@ -1770,7 +1682,7 @@ class JaneWindow(QMainWindow):
             self._aura_reveal_frames.append(color)
 
         elapsed = time.monotonic() - self._aura_reveal_started_at
-        # Cutscene references sample several seconds after the roll begins.
+        # Local reveal references sample several seconds after the roll begins.
         # Keep collecting through 7.2s so late-reveal stars can be compared.
         if elapsed >= 7.2 or len(self._aura_reveal_frames) >= 44:
             self.finish_aura_reveal()
@@ -1830,7 +1742,7 @@ class JaneWindow(QMainWindow):
             else:
                 message = (
                     "Reveal captured · no reliable star pattern found. "
-                    "Sync the aura library to enable exact identification."
+                    "Add a local star reference to enable aura identification."
                 )
                 self.aura_result_label.setText(message)
                 self.set_monitor_status("Reveal captured · aura library unavailable")
@@ -1883,11 +1795,7 @@ class JaneWindow(QMainWindow):
             if rare_detection:
                 self.show_rare_roll_detected(rare_detection)
                 return
-            basis_note = (
-                "Cutscene metadata only · candidate, not an identification."
-                if result.get("recognition_basis") == "cutscene_metadata"
-                else "Image match is not strong enough to confirm."
-            )
+            basis_note = "Local image match is not strong enough to confirm."
             message = (
                 f"Possible match: {name} · {tier}\n"
                 f"{basis_note} · similarity {similarity}% · "
@@ -2279,8 +2187,8 @@ class JaneWindow(QMainWindow):
         title.setObjectName("CardTitle")
         note = QLabel(
             "Review these preferences before starting. In this build, Jane "
-            "watches for the Roll button, then checks the reveal against "
-            "Wiki reference images. Jane does not press buttons or automate gameplay."
+            "watches the Roblox window and compares reveal stars with your "
+            "local image references. Jane does not press buttons or automate gameplay."
         )
         note.setObjectName("Muted")
         note.setWordWrap(True)
@@ -2298,17 +2206,11 @@ class JaneWindow(QMainWindow):
             self.user_settings.value("macro/notify_aura", True, type=bool)
         )
 
-        self.aura_sync_status_label = QLabel(
+        self.aura_library_status_label = QLabel(
             "Aura library: checking local files…"
         )
-        self.aura_sync_status_label.setObjectName("SmallMuted")
-        self.aura_sync_status_label.setWordWrap(True)
-
-        sync_aura_button = MotionButton("Sync aura references from Wiki")
-        sync_aura_button.setObjectName("SecondaryButton")
-        sync_aura_button.set_motion_icon_size(16)
-        sync_aura_button.setFixedWidth(250)
-        sync_aura_button.clicked.connect(self.start_aura_library_sync)
+        self.aura_library_status_label.setObjectName("SmallMuted")
+        self.aura_library_status_label.setWordWrap(True)
 
         add_aura_button = MotionButton("Add aura reference")
         add_aura_button.setObjectName("PrimaryButton")
@@ -2323,16 +2225,16 @@ class JaneWindow(QMainWindow):
         add_aura_note.setObjectName("SmallMuted")
         add_aura_note.setWordWrap(True)
 
-        import_cutscene_button = MotionButton("Import cutscene videos")
+        import_cutscene_button = MotionButton("Import local videos")
         import_cutscene_button.setObjectName("SecondaryButton")
         import_cutscene_button.set_motion_icon_size(16)
         import_cutscene_button.setFixedWidth(250)
         import_cutscene_button.clicked.connect(self.start_cutscene_import)
 
         import_cutscene_note = QLabel(
-            "Choose saved MP4/WebM/MKV clips. Jane extracts star crops and "
-            "full-frame background screenshots into its local aura library. "
-            "The original videos stay where they are."
+            "Choose MP4/WebM/MKV clips from your computer. Jane extracts "
+            "star crops and reveal screenshots into its local library; "
+            "the original videos stay where they are."
         )
         import_cutscene_note.setObjectName("SmallMuted")
         import_cutscene_note.setWordWrap(True)
@@ -2356,12 +2258,11 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(self.notify_roll_checkbox)
         card_layout.addWidget(self.notify_aura_checkbox)
         card_layout.addSpacing(4)
-        card_layout.addWidget(sync_aura_button, 0, Qt.AlignLeft)
         card_layout.addWidget(add_aura_button, 0, Qt.AlignLeft)
         card_layout.addWidget(add_aura_note)
         card_layout.addWidget(import_cutscene_button, 0, Qt.AlignLeft)
         card_layout.addWidget(import_cutscene_note)
-        card_layout.addWidget(self.aura_sync_status_label)
+        card_layout.addWidget(self.aura_library_status_label)
         card_layout.addWidget(save_button, 0, Qt.AlignLeft)
         card_layout.addWidget(self.settings_saved_note)
         card_layout.addStretch()
@@ -2371,11 +2272,6 @@ class JaneWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.stop_monitoring()
-        if self.aura_sync_process is not None:
-            if self.aura_sync_process.state() != QProcess.ProcessState.NotRunning:
-                self.aura_sync_process.terminate()
-                if not self.aura_sync_process.waitForFinished(1500):
-                    self.aura_sync_process.kill()
         if self.cutscene_import_process is not None:
             if (
                 self.cutscene_import_process.state()
