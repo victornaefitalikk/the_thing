@@ -2,6 +2,7 @@ import base64
 import ctypes
 import sys
 import time
+from collections import deque
 
 import cv2
 import numpy as np
@@ -762,6 +763,12 @@ class JaneWindow(QMainWindow):
         self._roll_match_hits = 0
         self._roll_match_misses = 0
         self._roll_button_was_seen = False
+        # Independent rolling scan: rare reveal detection must not depend on
+        # the Roll-button template matching a particular Roblox UI scale.
+        self._live_star_frames = deque(maxlen=10)
+        self._last_live_star_alert_at = 0.0
+        self._live_capture_count = 0
+        self._live_capture_failures = 0
         self._aura_reveal_frames = []
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
@@ -1238,6 +1245,10 @@ class JaneWindow(QMainWindow):
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
+        self._live_star_frames.clear()
+        self._last_live_star_alert_at = 0.0
+        self._live_capture_count = 0
+        self._live_capture_failures = 0
         self._aura_reveal_pending = False
         self._aura_reveal_frames = []
         self._rare_roll_detection = None
@@ -1257,6 +1268,7 @@ class JaneWindow(QMainWindow):
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
+        self._live_star_frames.clear()
         self.update_start_button()
         self.set_monitor_status("Detection stopped")
 
@@ -1290,6 +1302,10 @@ class JaneWindow(QMainWindow):
         self.roblox_window_handle = window_handle
 
         if window_handle is None:
+            self.aura_result_label.setText(
+                "Live scan: Roblox game window not found. "
+                "Keep the Roblox game window open and visible."
+            )
             self._roll_match_hits = 0
             self._roll_match_misses += 1
             if self._roll_match_misses >= 2:
@@ -1301,12 +1317,78 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Waiting for the Roblox window…")
             return
 
-        screenshot, _color, capture_source, _minimized = capture_window_frame(
+        screenshot, color, capture_source, _minimized = capture_window_frame(
             window_handle
         )
         if screenshot is None:
+            self._live_capture_failures += 1
+            self.aura_result_label.setText(
+                f"Live scan: window capture failed · {capture_source}"
+            )
             self.set_monitor_status(capture_source)
             return
+
+        self._live_capture_count += 1
+        if color is not None:
+            frame_height, frame_width = color.shape[:2]
+            live_scale = min(1.0, 900.0 / max(frame_width, frame_height))
+            if live_scale < 1.0:
+                color = cv2.resize(
+                    color,
+                    (
+                        max(1, round(frame_width * live_scale)),
+                        max(1, round(frame_height * live_scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
+            self._live_star_frames.append(color)
+
+            # This scan is independent of the Roll-button transition below.
+            # It can see a short-lived reveal star even when the Roll template
+            # does not match the user's UI scale or layout.
+            if not self._aura_reveal_pending and self._aura_recognition_worker is None:
+                live_detection = detect_rare_roll(list(self._live_star_frames))
+                now = time.monotonic()
+                if (
+                    live_detection is not None
+                    and now - self._last_live_star_alert_at >= 25.0
+                ):
+                    self._last_live_star_alert_at = now
+                    self._rare_roll_detection = live_detection
+                    self.show_rare_roll_detected(live_detection)
+
+                    if self.aura_library is not None and self.aura_library.ready:
+                        samples = list(self._live_star_frames)
+                        worker = FunctionWorker(
+                            lambda library=self.aura_library, frames=samples:
+                                library.recognize(frames)
+                        )
+                        self._aura_recognition_worker = worker
+                        worker.signals.finished.connect(
+                            self.on_aura_recognition_finished
+                        )
+                        worker.signals.failed.connect(
+                            self.on_aura_recognition_failed
+                        )
+                        self.thread_pool.start(worker)
+            elif not self._aura_reveal_pending and color is None:
+                self.aura_result_label.setText(
+                    f"Live scan: capture #{self._live_capture_count} · "
+                    "no color frame returned."
+                )
+
+        elif color is None:
+            self._live_capture_failures += 1
+            self.aura_result_label.setText(
+                f"Live scan: grayscale frame captured, but color is missing · "
+                f"{capture_source}"
+            )
+
+        if not self._aura_reveal_pending and self._aura_recognition_worker is None:
+            self.aura_result_label.setText(
+                f"Live star scan active · {self._live_capture_count} frames "
+                f"captured · waiting for a centered reveal star."
+            )
 
         matched, confidence = find_roll_button_match(
             screenshot, self.roll_template
