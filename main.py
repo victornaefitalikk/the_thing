@@ -1368,10 +1368,17 @@ class JaneWindow(QMainWindow):
         self._aura_library_loading = False
         self.aura_library = library
         if library.ready:
-            message = (
-                f"Aura library ready · {len(library.auras)} auras · "
-                f"{library.reference_count} images"
-            )
+            if library.reference_count:
+                message = (
+                    f"Aura library ready · {len(library.auras)} auras · "
+                    f"{library.reference_count} images"
+                )
+            else:
+                message = (
+                    f"Cutscene candidate data ready · "
+                    f"{len(library.cutscene_entries)} aura records · "
+                    "candidate-only mode"
+                )
             self._set_aura_library_status(message)
         else:
             self._set_aura_library_status(
@@ -1475,7 +1482,9 @@ class JaneWindow(QMainWindow):
             self._aura_reveal_frames.append(color)
 
         elapsed = time.monotonic() - self._aura_reveal_started_at
-        if elapsed >= 2.05 or len(self._aura_reveal_frames) >= 12:
+        # Cutscene references sample several seconds after the roll begins.
+        # Keep collecting through 7.2s so late-reveal stars can be compared.
+        if elapsed >= 7.2 or len(self._aura_reveal_frames) >= 44:
             self.finish_aura_reveal()
 
     def show_rare_roll_detected(self, detection):
@@ -1575,7 +1584,8 @@ class JaneWindow(QMainWindow):
         # candidate. These thresholds are conservative starting points and
         # still need real in-game validation before being treated as certainty.
         strongly_identified = (
-            similarity >= 72
+            result.get("recognition_basis") == "image_references"
+            and similarity >= 72
             and stability >= 80
             and margin >= 0.08
             and int(result.get("votes") or 0) >= 5
@@ -1585,9 +1595,14 @@ class JaneWindow(QMainWindow):
             if rare_detection:
                 self.show_rare_roll_detected(rare_detection)
                 return
+            basis_note = (
+                "Cutscene metadata only · candidate, not an identification."
+                if result.get("recognition_basis") == "cutscene_metadata"
+                else "Image match is not strong enough to confirm."
+            )
             message = (
                 f"Possible match: {name} · {tier}\n"
-                f"Not confirmed · similarity {similarity}% · "
+                f"{basis_note} · similarity {similarity}% · "
                 f"frame agreement {stability}%{star_text}"
             )
             self.aura_result_label.setText(message)
