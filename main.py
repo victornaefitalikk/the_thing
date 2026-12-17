@@ -1298,7 +1298,7 @@ class JaneWindow(QMainWindow):
         if not self.monitoring_active:
             return
 
-        window_handle, _window_title = find_roblox_window()
+        window_handle, window_title = find_roblox_window()
         self.roblox_window_handle = window_handle
 
         if window_handle is None:
@@ -1386,6 +1386,7 @@ class JaneWindow(QMainWindow):
             self.aura_result_label.setText(
                 f"Live star scan active · {len(self._live_star_frames)} recent "
                 f"frames / {self._live_capture_count} total captures · "
+                f"{capture_source} · {window_title or 'Roblox window'} · "
                 "waiting for a centered reveal star."
             )
 
