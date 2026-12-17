@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "description": "Curated aura names and their local visual references. Rarity is the denominator (for example, 100000 means 1 in 100000).",
+  "auras": [],
+  "example": {
+    "name": "Example Aura",
+    "slug": "example-aura",
+    "tier": "Legendary",
+    "rarity": 100000,
+    "aliases": [
+      "Optional alternate spelling"
+    ],
+    "video_file": "Example Aura Opening.mp4",
+    "reference_images": [
+      "custom/references/example_aura_01.png",
+      "custom/references/example_aura_02.png"
+    ]
+  }
+}
