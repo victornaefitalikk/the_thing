@@ -56,7 +56,7 @@ from tools.add_custom_aura_reference import (
     add_reference as save_custom_aura_reference,
     parse_rarity_denominator,
 )
-from tools.session_detection import analyze_star_color_gradient, detect_star_cutscene
+from tools.session_detection import (analyze_star_color_gradient, detect_matrix_overdrive, detect_star_cutscene, detect_virtual_fatal_error)
 from tools.chromatic_detection import detect_chromatic_star, inspect_star_frame
 
 
@@ -783,6 +783,11 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
         self._aura_reveal_pending = False
+        self._virtual_fatal_error_pending = False
+        self._virtual_fatal_error_initial_frames = []
+        self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_deadline = 0.0
+        self._virtual_fatal_error_attempts = 0
         self._matrix_overdrive_pending = False
         self._matrix_overdrive_result = None
         self._matrix_overdrive_frames = []
@@ -1350,6 +1355,10 @@ class JaneWindow(QMainWindow):
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
+        self._virtual_fatal_error_pending = False
+        self._virtual_fatal_error_initial_frames = []
+        self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_attempts = 0
         self._matrix_overdrive_pending = False
         self._matrix_overdrive_result = None
         self._matrix_overdrive_frames = []
@@ -1366,6 +1375,10 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer.stop()
         self.aura_capture_timer.stop()
         self._aura_reveal_pending = False
+        self._virtual_fatal_error_pending = False
+        self._virtual_fatal_error_initial_frames = []
+        self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_attempts = 0
         self._matrix_overdrive_pending = False
         self._matrix_overdrive_result = None
         self._matrix_overdrive_frames = []
@@ -1837,6 +1850,9 @@ class JaneWindow(QMainWindow):
 
     def capture_aura_reveal_frame(self):
         """Collect reveal frames or the delayed Matrix: Overdrive verification."""
+        if self._virtual_fatal_error_pending:
+            self.capture_virtual_fatal_error_frame()
+            return
         if self._matrix_overdrive_pending:
             self.capture_matrix_overdrive_frame()
             return
@@ -1875,6 +1891,122 @@ class JaneWindow(QMainWindow):
         if elapsed >= 4.0 or self._aura_reveal_attempts >= 25:
             self.finish_aura_reveal()
 
+
+
+    def begin_virtual_fatal_error_verification(self):
+        """Continue sampling only after the unique white/red-blue star phase appears."""
+        if self._virtual_fatal_error_pending:
+            return
+        self._virtual_fatal_error_pending = True
+        self._virtual_fatal_error_frames = list(
+            self._virtual_fatal_error_initial_frames
+        )
+        self._virtual_fatal_error_attempts = 0
+        self._virtual_fatal_error_deadline = time.monotonic() + 6.0
+        self.aura_result_label.setText(
+            "Possible Virtual: Fatal Error · checking the green/blue background phase and final green star…"
+        )
+        self.set_monitor_status(
+            "Virtual: Fatal Error candidate · tracking star and background sequence"
+        )
+        self.aura_capture_timer.start()
+
+    def capture_virtual_fatal_error_frame(self):
+        if not self._virtual_fatal_error_pending:
+            self.aura_capture_timer.stop()
+            return
+
+        window_handle, _title = find_roblox_window()
+        if window_handle:
+            _gray, color, _source, _minimized = capture_window_frame(
+                window_handle,
+                include_color=True,
+            )
+        else:
+            color = None
+
+        self._virtual_fatal_error_attempts += 1
+        if color is not None:
+            height, width = color.shape[:2]
+            scale = min(1.0, 560.0 / max(width, height))
+            if scale < 1.0:
+                color = cv2.resize(
+                    color,
+                    (
+                        max(1, round(width * scale)),
+                        max(1, round(height * scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
+            self._virtual_fatal_error_frames.append(color)
+
+        # Re-evaluate at a modest cadence; keep the 210ms capture interval but
+        # avoid running multi-scale matching on every single new frame.
+        frame_count = len(self._virtual_fatal_error_frames)
+        if color is not None and frame_count % 6 == 0:
+            diagnostic = detect_virtual_fatal_error(
+                self._virtual_fatal_error_frames,
+                include_diagnostics=True,
+            )
+            if diagnostic.get("detected"):
+                self.finish_virtual_fatal_error_verification(diagnostic)
+                return
+
+        now = time.monotonic()
+        if (
+            now >= self._virtual_fatal_error_deadline
+            or self._virtual_fatal_error_attempts >= 32
+        ):
+            self.finish_virtual_fatal_error_verification()
+
+    def finish_virtual_fatal_error_verification(self, diagnostic=None):
+        if not self._virtual_fatal_error_pending:
+            return
+
+        self.aura_capture_timer.stop()
+        self._virtual_fatal_error_pending = False
+        frames = list(self._virtual_fatal_error_frames)
+        self._virtual_fatal_error_frames = []
+        if diagnostic is None:
+            diagnostic = detect_virtual_fatal_error(
+                frames,
+                include_diagnostics=True,
+            )
+
+        if diagnostic.get("detected"):
+            result = {
+                "name": "Virtual: Fatal Error",
+                "tier": None,
+                "rarity": None,
+                "recognition_basis": "virtual_fatal_error_sequence",
+                "confidence": diagnostic.get("confidence", 0.98),
+                "visual_score": diagnostic.get("confidence", 0.98),
+                "stability": 1.0,
+                "votes": diagnostic.get("votes", 0),
+                "samples": diagnostic.get("samples", len(frames)),
+                "virtual_sequence": diagnostic,
+            }
+            if self.aura_library is not None:
+                metadata = next(
+                    (
+                        aura for aura in self.aura_library.auras
+                        if str(aura.get("name", "")).casefold()
+                        in ("virtual: fatal error", "virtual fatal error")
+                    ),
+                    None,
+                )
+                if metadata is not None:
+                    result["tier"] = metadata.get("tier")
+                    result["rarity"] = metadata.get("rarity")
+            self._virtual_fatal_error_initial_frames = []
+            self.on_aura_recognition_finished(result)
+            return
+
+        self._virtual_fatal_error_initial_frames = []
+        self.on_aura_recognition_finished({
+            "name": None,
+            "_virtual_fatal_error_diagnostics": diagnostic,
+        })
 
     def begin_matrix_overdrive_verification(self, matrix_result):
         """Hold a Matrix verdict until its delayed red Overdrive phase is checked."""
@@ -1945,6 +2077,53 @@ class JaneWindow(QMainWindow):
         self._matrix_overdrive_result = None
         self._matrix_overdrive_frames = []
 
+        combined_frames = (
+            list(self._virtual_fatal_error_initial_frames) + list(frames)
+        )
+        virtual_fatal = detect_virtual_fatal_error(
+            combined_frames,
+            include_diagnostics=True,
+        )
+        if virtual_fatal.get("detected"):
+            virtual_result = {
+                "name": "Virtual: Fatal Error",
+                "tier": None,
+                "rarity": None,
+                "recognition_basis": "virtual_fatal_error_sequence",
+                "confidence": virtual_fatal.get("confidence", 0.98),
+                "visual_score": virtual_fatal.get("confidence", 0.98),
+                "stability": 1.0,
+                "votes": virtual_fatal.get("votes", 0),
+                "samples": virtual_fatal.get("samples", len(combined_frames)),
+                "virtual_sequence": virtual_fatal,
+            }
+            if self.aura_library is not None:
+                metadata = next(
+                    (
+                        aura for aura in self.aura_library.auras
+                        if str(aura.get("name", "")).casefold()
+                        in ("virtual: fatal error", "virtual fatal error")
+                    ),
+                    None,
+                )
+                if metadata is not None:
+                    virtual_result["tier"] = metadata.get("tier")
+                    virtual_result["rarity"] = metadata.get("rarity")
+            self._virtual_fatal_error_initial_frames = []
+            self.on_aura_recognition_finished(virtual_result)
+            return
+
+        # If the unique Virtual sequence started but did not reach its final
+        # phase before Matrix's timeout, do not award a provisional Matrix.
+        if virtual_fatal.get("candidate"):
+            self._virtual_fatal_error_initial_frames = []
+            self.on_aura_recognition_finished({
+                "name": None,
+                "_virtual_fatal_error_diagnostics": virtual_fatal,
+            })
+            return
+
+        self._virtual_fatal_error_initial_frames = []
         baseline = result.get("observed_hsv") or result.get("center_hsv")
         position = result.get("match_position") or (50, 50)
         diagnostics = detect_matrix_overdrive(
@@ -1987,6 +2166,7 @@ class JaneWindow(QMainWindow):
             if isinstance(frame, np.ndarray) and frame.size
         ]
         self._aura_reveal_frames = []
+        self._virtual_fatal_error_initial_frames = list(frames)
 
         if reason:
             self.aura_result_label.setText(reason)
@@ -2020,6 +2200,40 @@ class JaneWindow(QMainWindow):
         library = self.aura_library
 
         def recognize_reveal():
+            virtual_fatal = detect_virtual_fatal_error(
+                frames,
+                include_diagnostics=True,
+            )
+            if virtual_fatal.get("detected"):
+                virtual_fatal.update({
+                    "name": "Virtual: Fatal Error",
+                    "tier": None,
+                    "rarity": None,
+                    "recognition_basis": "virtual_fatal_error_sequence",
+                    "visual_score": virtual_fatal.get("confidence", 0.98),
+                    "stability": 1.0,
+                    "samples": virtual_fatal.get("samples", len(frames)),
+                })
+                if library is not None:
+                    metadata = next(
+                        (
+                            aura for aura in library.auras
+                            if str(aura.get("name", "")).casefold()
+                            in ("virtual: fatal error", "virtual fatal error")
+                        ),
+                        None,
+                    )
+                    if metadata is not None:
+                        virtual_fatal["tier"] = metadata.get("tier")
+                        virtual_fatal["rarity"] = metadata.get("rarity")
+                return virtual_fatal
+            if virtual_fatal.get("candidate"):
+                return {
+                    "name": None,
+                    "_virtual_fatal_error_candidate": True,
+                    "_virtual_fatal_error_diagnostics": virtual_fatal,
+                }
+
             chromatic = detect_chromatic_star(
                 frames,
                 minimum_template_score=0.42,
@@ -2099,6 +2313,22 @@ class JaneWindow(QMainWindow):
             return
 
         chromatic_debug = result.get("_chromatic_diagnostics")
+        if result.get("_virtual_fatal_error_candidate"):
+            self.begin_virtual_fatal_error_verification()
+            return
+        virtual_debug = result.get("_virtual_fatal_error_diagnostics")
+        if not result.get("name") and virtual_debug:
+            self.aura_result_label.setText(
+                "Virtual: Fatal Error not confirmed · "
+                + str(virtual_debug.get("reason", "sequence incomplete"))
+                + "\n"
+                + f"Star red/blue switches: {virtual_debug.get('star_red_blue_switches', 0)} · "
+                + f"Background green/blue switches: {virtual_debug.get('background_green_blue_switches', 0)} · "
+                + f"Final green star: {bool(virtual_debug.get('final_green_star'))}"
+            )
+            self.set_monitor_status("Reveal checked · Virtual: Fatal Error sequence incomplete")
+            self._virtual_fatal_error_initial_frames = []
+            return
         if not result.get("name"):
             if chromatic_debug:
                 reason = chromatic_debug.get("reason", "Chromatic check failed")
@@ -2146,6 +2376,8 @@ class JaneWindow(QMainWindow):
             return
 
         name = result["name"]
+        if str(name).casefold() not in ("matrix", "virtual: fatal error"):
+            self._virtual_fatal_error_initial_frames = []
         if (
             str(name).casefold() == "matrix"
             and not result.get("_matrix_overdrive_checked")
@@ -2192,7 +2424,15 @@ class JaneWindow(QMainWindow):
         count = self.record_aura_found(result)
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
-        if result.get("recognition_basis") == "matrix_overdrive_temporal":
+        if result.get("recognition_basis") == "virtual_fatal_error_sequence":
+            sequence = result.get("virtual_sequence") or {}
+            detail = (
+                "Ordered sequence confirmed · "
+                f"star red/blue switches {sequence.get('star_red_blue_switches', 0)} · "
+                f"background green/blue switches {sequence.get('background_green_blue_switches', 0)} · "
+                "final green star"
+            )
+        elif result.get("recognition_basis") == "matrix_overdrive_temporal":
             matrix_debug = result.get("_matrix_overdrive_diagnostics") or {}
             detail = (
                 "Delayed red phase confirmed · "
