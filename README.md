@@ -37,6 +37,8 @@ py main.py
 
 Open Jane → Settings → **Sync aura references from Wiki** to retrieve the artwork that the Wiki makes available. Some Fandom media requests may be rejected with HTTP 403; Jane reports those files as unavailable instead of trying to bypass the restriction.
 
+For a direct personal reference, use **Add aura reference**. Choose a PNG, JPG, JPEG, WEBP or BMP image of the aura's star, enter its name, then enter the base rarity denominator (for example, `45000000` for **1 in 45,000,000**). Jane saves the image in `assets/aura_library/custom/references/`, adds it to the recognition catalog, and stores the rarity. Adding the same aura again replaces its previous manually supplied star image instead of creating a duplicate.
+
 For cutscene videos saved on your computer, use **Import cutscene videos** in the same Settings panel. Select one or more MP4, WebM, MKV, AVI or MOV files. Jane reads them in place and saves up to three high-scoring star samples per clip when it can isolate the silhouette:
 - Full-frame screenshots containing the star and its animated background.
 - Padded star crops for closer visual comparison.
