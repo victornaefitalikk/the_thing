@@ -1894,7 +1894,7 @@ class JaneWindow(QMainWindow):
 
 
     def begin_virtual_fatal_error_verification(self):
-        """Continue sampling only after the unique white/red-blue star phase appears."""
+        """Continue sampling after the offset white/blue-green star phase appears."""
         if self._virtual_fatal_error_pending:
             return
         self._virtual_fatal_error_pending = True
@@ -1904,10 +1904,10 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_attempts = 0
         self._virtual_fatal_error_deadline = time.monotonic() + 6.0
         self.aura_result_label.setText(
-            "Possible Virtual: Fatal Error · checking the green/blue background phase and final green star…"
+            "Possible Virtual: Fatal Error · waiting for the star to settle green, then the background sequence…"
         )
         self.set_monitor_status(
-            "Virtual: Fatal Error candidate · tracking star and background sequence"
+            "Virtual: Fatal Error candidate · tracking the offset star before the background transition"
         )
         self.aura_capture_timer.start()
 
