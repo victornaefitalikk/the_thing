@@ -175,6 +175,29 @@ def ensure_catalog(library_dir: Path) -> dict:
     catalog["schema_version"] = 7
     catalog["local_only"] = True
     catalog.setdefault("auras", [])
+    local_auras = []
+    for aura in catalog["auras"]:
+        if not isinstance(aura, dict):
+            continue
+        images = aura.get("images", [])
+        if not isinstance(images, list):
+            images = []
+        aura["images"] = [
+            image for image in images
+            if isinstance(image, dict)
+            and "wiki" not in str(image.get("kind", "")).casefold()
+            and not any(
+                image.get(key)
+                for key in (
+                    "source_page", "wiki_file_page", "image_url",
+                    "media_url", "source_video_url",
+                )
+            )
+        ]
+        aura.pop("cutscenes", None)
+        if aura["images"]:
+            local_auras.append(aura)
+    catalog["auras"] = local_auras
     return catalog
 
 
