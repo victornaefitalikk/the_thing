@@ -1776,6 +1776,7 @@ class JaneWindow(QMainWindow):
                 )
                 matched = int(chromatic_debug.get("matched_frames") or 0)
                 color_frames = int(chromatic_debug.get("color_frames") or 0)
+                debug_samples = int(chromatic_debug.get("samples") or 0)
                 rgb_change = round(float(chromatic_debug.get("rgb_change") or 0.0))
                 hue_change = round(float(chromatic_debug.get("hue_change") or 0.0))
                 hist_change = round(
@@ -1784,9 +1785,9 @@ class JaneWindow(QMainWindow):
                 self.aura_result_label.setText(
                     "Chromatic not confirmed · "
                     f"{reason}\n"
-                    f"Template {template_score}% · matched {matched}/{samples} · "
-                    f"RGB shift {rgb_change} · hue shift {hue_change}° · "
-                    f"color distribution {hist_change}%"
+                    f"Template {template_score}% · matched {matched}/{debug_samples} · "
+                    f"colored {color_frames} · RGB shift {rgb_change} · "
+                    f"hue shift {hue_change}° · color distribution {hist_change}%"
                 )
                 self.set_monitor_status("Chromatic check · " + reason)
             else:
