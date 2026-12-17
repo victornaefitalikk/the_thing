@@ -80,6 +80,48 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(library.auras[0]["name"], "Recognizer Test Aura")
         self.assertEqual(library.auras[0]["rarity"], 1234567)
 
+    def test_recognizer_ignores_externally_sourced_images(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            library_dir = Path(temporary)
+            image = np.zeros((120, 120, 3), dtype=np.uint8)
+            cv2.circle(image, (60, 60), 35, (230, 100, 190), -1)
+            local_path = library_dir / "local.png"
+            wiki_path = library_dir / "remote.png"
+            self.assertTrue(cv2.imwrite(str(local_path), image))
+            self.assertTrue(cv2.imwrite(str(wiki_path), image))
+            catalog = {
+                "auras": [
+                    {
+                        "name": "Old Remote Aura",
+                        "slug": "old-remote-aura",
+                        "images": [{
+                            "file": "remote.png",
+                            "kind": "Wiki artwork",
+                            "source_page": "https://example.invalid/wiki",
+                        }],
+                    },
+                    {
+                        "name": "My Local Aura",
+                        "slug": "my-local-aura",
+                        "images": [{
+                            "file": "local.png",
+                            "kind": "custom aura star crop",
+                            "source": "user supplied",
+                        }],
+                    },
+                ]
+            }
+            (library_dir / "catalog.json").write_text(
+                json.dumps(catalog), encoding="utf-8"
+            )
+            library = AuraReferenceLibrary(library_dir)
+
+        self.assertTrue(library.ready)
+        self.assertEqual(
+            [item["name"] for item in library.auras],
+            ["My Local Aura"],
+        )
+
     def test_readding_aura_updates_one_reference(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
