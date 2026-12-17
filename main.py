@@ -499,7 +499,7 @@ def find_roll_button_match(screen_image, template):
     template_h, template_w = template.shape[:2]
     best_score = 0.0
 
-    for scale in (0.75, 0.85, 0.95, 1.00, 1.05, 1.10, 1.20, 1.35, 1.50, 1.65, 1.80, 1.90, 2.00, 2.10, 2.25, 2.40):
+    for scale in (0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40):
         width = max(1, round(template_w * scale))
         height = max(1, round(template_h * scale))
         if width > frame_w or height > frame_h:
@@ -785,7 +785,12 @@ class JaneWindow(QMainWindow):
         self.aura_library = None
         self._aura_library_worker = None
         self._aura_recognition_worker = None
-        self.thread_pool = QThreadPool.globalInstance()
+        self._roll_scan_worker = None
+        self._scan_generation = 0
+        # Limit background work so recognition cannot occupy every CPU core.
+        self.thread_pool = QThreadPool(self)
+        self.thread_pool.setMaxThreadCount(2)
+        self.thread_pool.setExpiryTimeout(1000)
         self.cutscene_import_process = None
         self._cutscene_import_summary = ""
         self._custom_aura_summary = ""
@@ -930,11 +935,11 @@ class JaneWindow(QMainWindow):
         self.roblox_timer.start()
 
         self.roll_detection_timer = QTimer(self)
-        self.roll_detection_timer.setInterval(260)
+        self.roll_detection_timer.setInterval(380)
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
 
         self.aura_capture_timer = QTimer(self)
-        self.aura_capture_timer.setInterval(165)
+        self.aura_capture_timer.setInterval(210)
         self.aura_capture_timer.timeout.connect(self.capture_aura_reveal_frame)
 
         self._setup_tray_notifications()
@@ -1333,6 +1338,7 @@ class JaneWindow(QMainWindow):
                 "Roblox window capture is currently supported on Windows.",
             )
             return
+        self._scan_generation += 1
         self.monitoring_active = True
         self._roll_button_visible = False
         self._roll_button_was_seen = False
@@ -1349,6 +1355,7 @@ class JaneWindow(QMainWindow):
         self.scan_for_roll_button()
 
     def stop_monitoring(self):
+        self._scan_generation += 1
         self.roll_detection_timer.stop()
         self.aura_capture_timer.stop()
         self._aura_reveal_pending = False
@@ -1386,11 +1393,16 @@ class JaneWindow(QMainWindow):
             )
 
     def scan_for_roll_button(self):
-        if not self.monitoring_active:
+        """Capture a lightweight frame, then match the Roll UI off the UI thread."""
+        if not self.monitoring_active or self._roll_scan_worker is not None:
             return
 
-        window_handle, window_title = find_roblox_window()
-        self.roblox_window_handle = window_handle
+        window_handle = self.roblox_window_handle
+        window_title = "Roblox"
+        if not window_handle or not window_is_valid(window_handle):
+            window_handle, window_title = find_roblox_window()
+            self.roblox_window_handle = window_handle
+
         if window_handle is None:
             self.aura_result_label.setText(
                 "Live scan: Roblox game window not found. Keep the game open."
@@ -1413,9 +1425,65 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status(capture_source)
             return
 
-        matched, confidence = find_roll_button_match(
-            screenshot, self.roll_template
+        # Search a capped-size image. Resize the template by the same ratio so
+        # its relative scale remains identical while template matching uses
+        # substantially fewer pixels on high-resolution displays.
+        height, width = screenshot.shape[:2]
+        scale = min(1.0, 960.0 / max(width, height))
+        template = self.roll_template
+        if scale < 1.0:
+            screenshot = cv2.resize(
+                screenshot,
+                (max(1, round(width * scale)), max(1, round(height * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+            template = cv2.resize(
+                self.roll_template,
+                (max(1, round(self.roll_template.shape[1] * scale)),
+                 max(1, round(self.roll_template.shape[0] * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        previous_frame = (
+            self._last_roll_ui_frame.copy()
+            if isinstance(self._last_roll_ui_frame, np.ndarray)
+            else None
         )
+        generation = self._scan_generation
+
+        def inspect_roll_ui():
+            matched, confidence = find_roll_button_match(screenshot, template)
+            transition = None
+            if not matched and previous_frame is not None:
+                transition = detect_reveal_transition(previous_frame, screenshot)
+            return {
+                "generation": generation,
+                "window_title": window_title,
+                "screenshot": screenshot,
+                "matched": matched,
+                "confidence": confidence,
+                "transition": transition,
+            }
+
+        worker = FunctionWorker(inspect_roll_ui)
+        self._roll_scan_worker = worker
+        worker.signals.finished.connect(self.on_roll_scan_finished)
+        worker.signals.failed.connect(self.on_roll_scan_failed)
+        self.thread_pool.start(worker)
+
+    def on_roll_scan_finished(self, result):
+        self._roll_scan_worker = None
+        if (
+            not self.monitoring_active
+            or result.get("generation") != self._scan_generation
+        ):
+            return
+
+        screenshot = result["screenshot"]
+        matched = bool(result["matched"])
+        confidence = float(result["confidence"])
+        window_title = result.get("window_title") or "Roblox"
+
         if matched:
             self._roll_match_hits += 1
             self._roll_match_misses = 0
@@ -1458,9 +1526,11 @@ class JaneWindow(QMainWindow):
             return
 
         if self._roll_button_was_seen and self._last_roll_ui_frame is not None:
-            transition = detect_reveal_transition(
-                self._last_roll_ui_frame, screenshot
-            )
+            transition = result.get("transition")
+            if transition is None:
+                transition = detect_reveal_transition(
+                    self._last_roll_ui_frame, screenshot
+                )
             self._last_transition_metrics = transition
             if transition["detected"]:
                 self._roll_button_was_seen = False
@@ -1477,19 +1547,24 @@ class JaneWindow(QMainWindow):
             )
             self.set_monitor_status(message)
             self.aura_result_label.setText(
-                "Roll button disappeared, but reveal transition is not confirmed.\n"
+                "Roll button disappeared, but reveal transition is not confirmed.\\n"
                 + message
             )
         else:
             message = (
-                f"Waiting for normal Roll UI · {window_title or 'Roblox'} · "
+                f"Waiting for normal Roll UI · {window_title} · "
                 f"best Roll template score {round(confidence * 100)}%"
             )
             self.set_monitor_status(message)
             self.aura_result_label.setText(
-                "Jane is monitoring Roblox but has not learned the normal Roll UI yet.\n"
+                "Jane is monitoring Roblox but has not learned the normal Roll UI yet.\\n"
                 + message
             )
+
+    def on_roll_scan_failed(self, message):
+        self._roll_scan_worker = None
+        if self.monitoring_active:
+            self.set_monitor_status(f"Roll scan failed · {message}")
 
     def _set_aura_library_status(self, message):
         for label_name in (
@@ -1735,7 +1810,7 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_attempts += 1
         if color is not None:
             height, width = color.shape[:2]
-            scale = min(1.0, 640.0 / max(width, height))
+            scale = min(1.0, 560.0 / max(width, height))
             if scale < 1.0:
                 color = cv2.resize(
                     color,
@@ -1745,9 +1820,9 @@ class JaneWindow(QMainWindow):
                 )
             self._aura_reveal_frames.append(color)
 
-        # Capture long enough to observe a gradual RGB sweep. Twenty-four
-        # frames at 165 ms cover about 4 seconds without repeated recognition.
-        if len(self._aura_reveal_frames) >= 24:
+        # Capture long enough to observe a gradual RGB sweep. Twenty
+        # frames at 210 ms cover about 4 seconds without repeated recognition.
+        if len(self._aura_reveal_frames) >= 20:
             self.finish_aura_reveal()
             return
 
