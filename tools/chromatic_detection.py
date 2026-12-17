@@ -54,6 +54,38 @@ def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
         return None
     return crop.copy()
 
+def _make_star_mask(template_crop: np.ndarray) -> np.ndarray:
+    """Create a binary mask for the bright central star, excluding the backdrop."""
+    softened = cv2.GaussianBlur(template_crop, (5, 5), 0)
+    threshold = max(24, int(round(float(np.max(softened)) * 0.10)))
+    binary = (softened >= threshold).astype(np.uint8)
+    count, labels, stats, centroids = cv2.connectedComponentsWithStats(
+        binary, connectivity=8
+    )
+    if count <= 1:
+        return binary
+
+    height, width = binary.shape[:2]
+    center = np.array([width / 2.0, height / 2.0], dtype=np.float32)
+    candidates = []
+    for index in range(1, count):
+        area = int(stats[index, cv2.CC_STAT_AREA])
+        if area < max(12, int(width * height * 0.0002)):
+            continue
+        point = centroids[index].astype(np.float32)
+        distance = float(np.linalg.norm(
+            (point - center) / np.array([width, height], dtype=np.float32)
+        ))
+        candidates.append((area / (1.0 + 16.0 * distance), area, index))
+
+    if not candidates:
+        return binary
+
+    _score, _area, selected_label = max(candidates, key=lambda item: item[0])
+    mask = (labels == selected_label).astype(np.uint8)
+    return cv2.dilate(mask, np.ones((5, 5), dtype=np.uint8), iterations=1)
+
+
 def _edge_feature(gray: np.ndarray) -> np.ndarray:
     """Create a brightness-normalized edge-strength image."""
     softened = cv2.GaussianBlur(gray, (5, 5), 1.0)
@@ -131,27 +163,33 @@ def _match_star(
 def _sample_star_rgb(
     frame: np.ndarray,
     box: tuple[int, int, int, int],
+    template_mask: np.ndarray,
 ) -> tuple[list[float], float, float, list[float]] | None:
-    """Read RGB and a hue histogram only from bright, saturated star pixels."""
+    """Read RGB only from pixels corresponding to the star's template silhouette."""
     x, y, width, height = box
     patch = frame[y:y + height, x:x + width]
     if patch.size == 0 or patch.ndim != 3 or patch.shape[2] < 3:
         return None
 
     rgb = patch[:, :, :3]
-    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
-    value = hsv[:, :, 2]
-    saturation = hsv[:, :, 1]
-
-    # Filter out the black padding/background while retaining colored glow.
-    brightness_cutoff = max(10, int(round(float(np.percentile(value, 58)))))
-    mask = (value >= brightness_cutoff) & (saturation >= 30)
-    selected = rgb[mask]
-    selected_hsv = hsv[mask]
-    if selected.shape[0] < max(6, int(rgb.shape[0] * rgb.shape[1] * 0.001)):
+    mask = cv2.resize(
+        template_mask.astype(np.uint8),
+        (width, height),
+        interpolation=cv2.INTER_NEAREST,
+    ) > 0
+    if not np.any(mask):
         return None
 
-    mean_rgb = np.mean(selected.astype(np.float32), axis=0)
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    selected_hsv = hsv[mask]
+    selected_rgb = rgb[mask]
+    saturated = selected_hsv[:, 1] >= 48
+    selected_hsv = selected_hsv[saturated]
+    selected_rgb = selected_rgb[saturated]
+    if selected_rgb.shape[0] < 12:
+        return None
+
+    mean_rgb = np.mean(selected_rgb.astype(np.float32), axis=0)
     median_hue = float(np.median(selected_hsv[:, 0]))
     median_saturation = float(np.median(selected_hsv[:, 1]))
     hue_histogram = np.histogram(
@@ -165,9 +203,23 @@ def _sample_star_rgb(
         [float(value) for value in hue_histogram],
     )
 
+
 def _hue_distance(first: float, second: float) -> float:
     difference = abs(first - second)
     return min(difference, 180.0 - difference)
+
+
+def _circular_hue_span(hues: list[float]) -> float:
+    """Return the smallest arc on OpenCV's 0-180 hue circle covering all samples."""
+    if len(hues) < 2:
+        return 0.0
+    values = sorted(float(value) % 180.0 for value in hues)
+    gaps = [
+        values[index + 1] - values[index]
+        for index in range(len(values) - 1)
+    ]
+    gaps.append(values[0] + 180.0 - values[-1])
+    return max(0.0, 180.0 - max(gaps))
 
 
 def detect_chromatic_star(
@@ -213,6 +265,7 @@ def detect_chromatic_star(
     template_crop = _extract_star_crop(template_image)
     if template_crop is None:
         return failed("could not crop the star from the template")
+    template_mask = _make_star_mask(template_crop)
 
     observations = []
     best_score = -1.0
@@ -232,7 +285,7 @@ def detect_chromatic_star(
             continue
         matched_frames += 1
 
-        color_sample = _sample_star_rgb(frame, box)
+        color_sample = _sample_star_rgb(frame, box, template_mask)
         if color_sample is None:
             color_failures += 1
             continue
@@ -286,6 +339,7 @@ def detect_chromatic_star(
          for second in hues[index + 1:]),
         default=0.0,
     )
+    hue_span = _circular_hue_span(hues)
     rgb_change = max(
         (float(np.linalg.norm(first - second))
          for index, first in enumerate(rgb_values)
@@ -302,27 +356,38 @@ def detect_chromatic_star(
     )
     median_saturation = float(np.median([item["saturation"] for item in stable]))
 
+    hue_sectors = {
+        int((float(hue) % 180.0) // 20.0)
+        for hue in hues
+    }
+    sequential_hue_steps = sum(
+        1 for first, second in zip(hues, hues[1:])
+        if _hue_distance(first, second) >= 7.0
+    )
+
     diagnostics.update({
         "rgb_change": rgb_change,
         "hue_change": hue_change,
+        "hue_span": hue_span,
+        "hue_sectors": len(hue_sectors),
+        "sequential_hue_steps": sequential_hue_steps,
         "hue_histogram_change": histogram_change,
         "median_saturation": median_saturation,
         "stable_frames": len(stable),
     })
 
-    # RGB mean, dominant hue, or hue-distribution movement can independently
-    # reveal an animation. This catches gradients where a single median hue
-    # would stay almost unchanged.
+    # Require a genuine multi-color sweep inside the star mask. RGB/brightness
+    # changes alone are deliberately insufficient.
     animated = (
-        median_saturation >= 32.0
-        and (
-            hue_change >= 12.0
-            or rgb_change >= 32.0
-            or histogram_change >= 0.12
-        )
+        median_saturation >= 70.0
+        and hue_span >= 45.0
+        and len(hue_sectors) >= 3
+        and sequential_hue_steps >= 2
     )
     if not animated:
-        return failed("star matched, but RGB/hue movement was too small")
+        return failed(
+            "star matched, but no sustained multi-color hue sweep was detected"
+        )
 
     average_template_score = float(np.mean([item["score"] for item in stable]))
     median_rgb = [
@@ -348,6 +413,9 @@ def detect_chromatic_star(
         "star_template_score": average_template_score,
         "rgb_change": rgb_change,
         "hue_change": hue_change,
+        "hue_span": hue_span,
+        "hue_sectors": len(hue_sectors),
+        "sequential_hue_steps": sequential_hue_steps,
         "hue_histogram_change": histogram_change,
         "median_saturation": median_saturation,
         "observed_rgb": median_rgb,
