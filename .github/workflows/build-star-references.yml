@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: aura-star-reference-build
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   extract-star-frames:
