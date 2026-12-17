@@ -331,7 +331,7 @@ class AuraReferenceLibrary:
         self.catalog_path = self.library_dir / "catalog.json"
         self.cutscene_path = self.library_dir / "stars" / "exalted_star_data.json"
         self.cutscene_entries: list[dict] = []
-        self.auras: list[dict] =
+        self.auras: list[dict] = []
         self.reference_count = 0
         self.error: str | None = None
         self._orb = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
