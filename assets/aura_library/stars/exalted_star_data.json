@@ -1,0 +1,685 @@
+{
+  "schema_version": 1,
+  "tier": "EXALTED",
+  "source_tier_page": "https://sol-rng.fandom.com/wiki/Auras#EXALTED",
+  "source_cutscene_page": "https://sol-rng.fandom.com/wiki/Opening_Cutscenes",
+  "built_at": "2026-12-17T00:29:21.952064+00:00",
+  "sampling_policy": {
+    "first_choice_seconds": 2.0,
+    "fallback_seconds": 4.0,
+    "fallback_only_when_first_has_no_candidate": true
+  },
+  "videos_listed": 9,
+  "videos_with_star_candidate": 8,
+  "temporary_video_bytes_analyzed": 44546939,
+  "entries": [
+    {
+      "aura": "Starscourge",
+      "tier": "EXALTED",
+      "video_file": "StarscourgeOpeningEon1.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:StarscourgeOpeningEon1.mp4",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2005,
+          "frame_index": 65,
+          "frame_size": [
+            900,
+            562
+          ],
+          "original_frame_size": [
+            1152,
+            720
+          ],
+          "duration_seconds": 12.647,
+          "detection": {
+            "points_estimate": 7,
+            "hue_hsv": 0.0,
+            "bbox_px": [
+              412,
+              245,
+              74,
+              74
+            ],
+            "bbox_normalized": [
+              0.457778,
+              0.435943,
+              0.082222,
+              0.131673
+            ],
+            "center_normalized": [
+              0.498889,
+              0.501779
+            ],
+            "score": 0.8264,
+            "solidity": 0.4264,
+            "mask_mode": "bright"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 7,
+        "hue_hsv": 0.0,
+        "bbox_px": [
+          412,
+          245,
+          74,
+          74
+        ],
+        "bbox_normalized": [
+          0.457778,
+          0.435943,
+          0.082222,
+          0.131673
+        ],
+        "center_normalized": [
+          0.498889,
+          0.501779
+        ],
+        "score": 0.8264,
+        "solidity": 0.4264,
+        "mask_mode": "bright"
+      },
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/1/10/StarscourgeOpeningEon1.mp4/revision/latest?cb=20250801223127",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 2334044
+    },
+    {
+      "aura": "Sailor",
+      "tier": "EXALTED",
+      "video_file": "SailorEon1Cs.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:SailorEon1Cs.mp4",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.0,
+          "detection": {
+            "points_estimate": 4,
+            "hue_hsv": 111.0,
+            "bbox_px": [
+              397,
+              210,
+              59,
+              58
+            ],
+            "bbox_normalized": [
+              0.464871,
+              0.4375,
+              0.069087,
+              0.120833
+            ],
+            "center_normalized": [
+              0.499415,
+              0.497917
+            ],
+            "score": 0.8215,
+            "solidity": 0.4121,
+            "mask_mode": "bright"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "hue_hsv": 111.0,
+        "bbox_px": [
+          397,
+          210,
+          59,
+          58
+        ],
+        "bbox_normalized": [
+          0.464871,
+          0.4375,
+          0.069087,
+          0.120833
+        ],
+        "center_normalized": [
+          0.499415,
+          0.497917
+        ],
+        "score": 0.8215,
+        "solidity": 0.4121,
+        "mask_mode": "bright"
+      },
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/3/32/SailorEon1Cs.mp4/revision/latest?cb=20241112091016",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 4682739
+    },
+    {
+      "aura": "Hurricane",
+      "tier": "EXALTED",
+      "video_file": "HurricaneEon1Cs.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:HurricaneEon1Cs.mp4",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.267,
+          "detection": {
+            "points_estimate": 5,
+            "hue_hsv": null,
+            "bbox_px": [
+              404,
+              220,
+              35,
+              37
+            ],
+            "bbox_normalized": [
+              0.473068,
+              0.458333,
+              0.040984,
+              0.077083
+            ],
+            "center_normalized": [
+              0.49356,
+              0.496875
+            ],
+            "score": 0.7621,
+            "solidity": 0.2494,
+            "mask_mode": "bright"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 5,
+        "hue_hsv": null,
+        "bbox_px": [
+          404,
+          220,
+          35,
+          37
+        ],
+        "bbox_normalized": [
+          0.473068,
+          0.458333,
+          0.040984,
+          0.077083
+        ],
+        "center_normalized": [
+          0.49356,
+          0.496875
+        ],
+        "score": 0.7621,
+        "solidity": 0.2494,
+        "mask_mode": "bright"
+      },
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/3/3a/HurricaneEon1Cs.mp4/revision/latest?cb=20241112095107",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 4852427
+    },
+    {
+      "aura": "Sirius",
+      "tier": "EXALTED",
+      "video_file": "SiriusOpening.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:SiriusOpening.mp4",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 12.067,
+          "detection": {
+            "points_estimate": 4,
+            "hue_hsv": 14.0,
+            "bbox_px": [
+              384,
+              189,
+              129,
+              129
+            ],
+            "bbox_normalized": [
+              0.426667,
+              0.373518,
+              0.143333,
+              0.254941
+            ],
+            "center_normalized": [
+              0.498333,
+              0.500988
+            ],
+            "score": 0.8709,
+            "solidity": 0.5159,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "hue_hsv": 14.0,
+        "bbox_px": [
+          384,
+          189,
+          129,
+          129
+        ],
+        "bbox_normalized": [
+          0.426667,
+          0.373518,
+          0.143333,
+          0.254941
+        ],
+        "center_normalized": [
+          0.498333,
+          0.500988
+        ],
+        "score": 0.8709,
+        "solidity": 0.5159,
+        "mask_mode": "saturated"
+      },
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9c/SiriusOpening.mp4/revision/latest?cb=20241110190140",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 4808621
+    },
+    {
+      "aura": "Arcane: Legacy",
+      "tier": "EXALTED",
+      "video_file": "LarcaneEon1Cs.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:LarcaneEon1Cs.mp4",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.333,
+          "detection": {
+            "points_estimate": 4,
+            "hue_hsv": 115.0,
+            "bbox_px": [
+              384,
+              200,
+              84,
+              82
+            ],
+            "bbox_normalized": [
+              0.449649,
+              0.416667,
+              0.098361,
+              0.170833
+            ],
+            "center_normalized": [
+              0.498829,
+              0.502083
+            ],
+            "score": 0.849,
+            "solidity": 0.5077,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "hue_hsv": 115.0,
+        "bbox_px": [
+          384,
+          200,
+          84,
+          82
+        ],
+        "bbox_normalized": [
+          0.449649,
+          0.416667,
+          0.098361,
+          0.170833
+        ],
+        "center_normalized": [
+          0.498829,
+          0.502083
+        ],
+        "score": 0.849,
+        "solidity": 0.5077,
+        "mask_mode": "saturated"
+      },
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a2/LarcaneEon1Cs.mp4/revision/latest?cb=20241112090457",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 5059985
+    },
+    {
+      "aura": "Lullaby",
+      "tier": "EXALTED",
+      "video_file": "Lullaby_Cutscene.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Lullaby_Cutscene.mp4",
+      "status": "no_star_candidate_at_2s_or_4s",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 198,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 10.172,
+          "detection": null,
+          "reason": "No star-shaped candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 396,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 10.172,
+          "detection": null,
+          "reason": "No star-shaped candidate passed the visual threshold."
+        }
+      ],
+      "selected_sample": null,
+      "star": null,
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/6/68/Lullaby_Cutscene.mp4/revision/latest?cb=20250727174357",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 9336284,
+      "reason": "No star candidate passed at either requested sample time."
+    },
+    {
+      "aura": "Chromatic",
+      "tier": "EXALTED",
+      "video_file": "Chromatic_eon_1.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Chromatic_eon_1.mp4",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 9.567,
+          "detection": {
+            "points_estimate": 4,
+            "hue_hsv": 152.0,
+            "bbox_px": [
+              410,
+              213,
+              81,
+              80
+            ],
+            "bbox_normalized": [
+              0.455556,
+              0.420949,
+              0.09,
+              0.158103
+            ],
+            "center_normalized": [
+              0.500556,
+              0.5
+            ],
+            "score": 0.8109,
+            "solidity": 0.5276,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "hue_hsv": 152.0,
+        "bbox_px": [
+          410,
+          213,
+          81,
+          80
+        ],
+        "bbox_normalized": [
+          0.455556,
+          0.420949,
+          0.09,
+          0.158103
+        ],
+        "center_normalized": [
+          0.500556,
+          0.5
+        ],
+        "score": 0.8109,
+        "solidity": 0.5276,
+        "mask_mode": "saturated"
+      },
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/Chromatic_eon_1.mp4/revision/latest?cb=20241111215024",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 7938485
+    },
+    {
+      "aura": "Aviator",
+      "tier": "EXALTED",
+      "video_file": "AviatorCs.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:AviatorCs.mp4",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.567,
+          "detection": {
+            "points_estimate": 5,
+            "hue_hsv": 16.0,
+            "bbox_px": [
+              392,
+              207,
+              71,
+              51
+            ],
+            "bbox_normalized": [
+              0.459016,
+              0.43125,
+              0.083138,
+              0.10625
+            ],
+            "center_normalized": [
+              0.500585,
+              0.484375
+            ],
+            "score": 0.7826,
+            "solidity": 0.5608,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 5,
+        "hue_hsv": 16.0,
+        "bbox_px": [
+          392,
+          207,
+          71,
+          51
+        ],
+        "bbox_normalized": [
+          0.459016,
+          0.43125,
+          0.083138,
+          0.10625
+        ],
+        "center_normalized": [
+          0.500585,
+          0.484375
+        ],
+        "score": 0.7826,
+        "solidity": 0.5608,
+        "mask_mode": "saturated"
+      },
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/5/55/AviatorCs.mp4/revision/latest?cb=20241112095726",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 4837664
+    },
+    {
+      "aura": "Blizzard",
+      "tier": "EXALTED",
+      "video_file": "BlizzardOpening.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:BlizzardOpening.mp4",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 120,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 8.95,
+          "detection": {
+            "points_estimate": 5,
+            "hue_hsv": 102.0,
+            "bbox_px": [
+              417,
+              218,
+              70,
+              74
+            ],
+            "bbox_normalized": [
+              0.463333,
+              0.43083,
+              0.077778,
+              0.146245
+            ],
+            "center_normalized": [
+              0.502222,
+              0.503953
+            ],
+            "score": 0.8286,
+            "solidity": 0.4569,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 5,
+        "hue_hsv": 102.0,
+        "bbox_px": [
+          417,
+          218,
+          70,
+          74
+        ],
+        "bbox_normalized": [
+          0.463333,
+          0.43083,
+          0.077778,
+          0.146245
+        ],
+        "center_normalized": [
+          0.502222,
+          0.503953
+        ],
+        "score": 0.8286,
+        "solidity": 0.4569,
+        "mask_mode": "saturated"
+      },
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4f/BlizzardOpening.mp4/revision/latest?cb=20250502183613",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 696690
+    }
+  ]
+}
