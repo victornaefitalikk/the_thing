@@ -4,6 +4,7 @@ import sys
 import time
 
 import cv2
+cv2.setNumThreads(1)
 import numpy as np
 from pathlib import Path
 
@@ -1877,7 +1878,7 @@ class JaneWindow(QMainWindow):
         def recognize_reveal():
             chromatic = detect_chromatic_star(
                 frames,
-                minimum_template_score=0.20,
+                minimum_template_score=0.42,
                 include_diagnostics=True,
             )
             if chromatic.get("detected"):
