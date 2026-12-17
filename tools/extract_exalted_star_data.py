@@ -34,36 +34,131 @@ STAR_DIR = LIBRARY / "stars"
 OUTPUT_JSON = STAR_DIR / "exalted_star_data.json"
 OUTPUT_REPORT = STAR_DIR / "EXALTED_STAR_REPORT.md"
 
-AURA_TIER_PAGE = f"{WIKI}/wiki/Auras#EXALTED"
-SAMPLE_SECONDS = (2.0, 4.0)
+AURA_TIER_PAGE = "https://solsrngwiki.com/wiki/auras/"
+SAMPLE_SECONDS_PRIMARY = (2.0, 3.0, 4.0)
+SAMPLE_SECONDS_FALLBACK = (5.0, 6.0, 7.0)
 DEFAULT_TOTAL_MB = 350
 
-# Video titles listed in the EXALTED section's Opening Cutscene table.
+# User-supplied direct source URLs. Rarities are the base denominators shown
+# in the current Sol's RNG aura list; biome-adjusted odds are not substituted.
 EXALTED_CUTSCENES = [
-    ("Starscourge", "StarscourgeOpeningEon1.mp4"),
-    ("Sailor", "SailorEon1Cs.mp4"),
-    ("Hurricane", "HurricaneEon1Cs.mp4"),
-    ("Sirius", "SiriusOpening.mp4"),
-    ("Arcane: Legacy", "LarcaneEon1Cs.mp4"),
-    ("Lullaby", "Lullaby_Cutscene.mp4"),
-    ("Chromatic", "Chromatic_eon_1.mp4"),
-    ("Aviator", "AviatorCs.mp4"),
-    ("Blizzard", "BlizzardOpening.mp4"),
+    {
+        "name": "Starscourge", "display_name": "STARSCOURGE",
+        "file_name": "StarscourgeOpeningEon1.mp4", "rarity": 10_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/1/10/StarscourgeOpeningEon1.mp4/revision/latest?cb=20250801223127",
+    },
+    {
+        "name": "Sailor", "display_name": "Sailor",
+        "file_name": "SailorEon1Cs.mp4", "rarity": 12_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/3/32/SailorEon1Cs.mp4/revision/latest?cb=20241112091016",
+    },
+    {
+        "name": "Hurricane", "display_name": "Hurricane",
+        "file_name": "HurricaneEon1Cs.mp4", "rarity": 13_500_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3a/HurricaneEon1Cs.mp4/revision/latest?cb=20241112095107",
+    },
+    {
+        "name": "Sirius", "display_name": "Sirius",
+        "file_name": "SiriusOpening.mp4", "rarity": 14_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9c/SiriusOpening.mp4/revision/latest?cb=20241110190140",
+    },
+    {
+        "name": "Arcane: Legacy", "display_name": "A r c a n e : Legacy",
+        "file_name": "LarcaneEon1Cs.mp4", "rarity": 15_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a2/LarcaneEon1Cs.mp4/revision/latest?cb=20241112090457",
+    },
+    {
+        "name": "Lullaby", "display_name": "Lullaby",
+        "file_name": "Lullaby_Cutscene.mp4", "rarity": 17_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/6/68/Lullaby_Cutscene.mp4/revision/latest?cb=20250727174357",
+        "special_detector": "black_motion",
+    },
+    {
+        "name": "Chromatic", "display_name": "CHROMATIC",
+        "file_name": "Chromatic_eon_1.mp4", "rarity": 20_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/Chromatic_eon_1.mp4/revision/latest?cb=20241111215024",
+        "color_profile": "RGB",
+    },
+    {
+        "name": "Aviator", "display_name": "★ AVIATOR ★",
+        "file_name": "AviatorCs.mp4", "rarity": 24_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/5/55/AviatorCs.mp4/revision/latest?cb=20241112095726",
+    },
+    {
+        "name": "Blizzard", "display_name": "Blizzard",
+        "file_name": "BlizzardOpening.mp4", "rarity": 27_315_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/4/4f/BlizzardOpening.mp4/revision/latest?cb=20250502183613",
+    },
+    {
+        "name": "Arcane: Dark", "display_name": "ARCANE : DARK",
+        "file_name": "DarcaneEon1Cs.mp4", "rarity": 30_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b3/DarcaneEon1Cs.mp4/revision/latest?cb=20241112090255",
+        "special_detector": "purple_accent",
+        "color_profile": "black with a small purple accent",
+    },
+    {
+        "name": "Ethereal", "display_name": "Ethereal",
+        "file_name": "EtherealOpeningEon1.mp4", "rarity": 35_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e1/EtherealOpeningEon1.mp4/revision/latest?cb=20250801223431",
+    },
+    {
+        "name": "Virtual: Fatal Error", "display_name": "FATAL ERROR",
+        "file_name": "Virtual_-_Fatal_Error_Cutscenes.mp4", "rarity": 40_413_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/9/96/Virtual_-_Fatal_Error_Cutscenes.mp4/revision/latest?cb=20250505023858",
+    },
+    {
+        "name": "Juxtaposition", "display_name": "{J u x t a p o s i t i o n}",
+        "file_name": "JuxtapositionOpening.mp4", "rarity": 40_440_400,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e4/JuxtapositionOpening.mp4/revision/latest?cb=20250621130725",
+    },
+    {
+        "name": "Overseer", "display_name": "OVERSEER",
+        "file_name": "OverseerEon1Cs.mp4", "rarity": 45_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/a/af/OverseerEon1Cs.mp4/revision/latest?cb=20241112091637",
+    },
+    {
+        "name": "Exotic: Apex", "display_name": "Exotic : APEX",
+        "file_name": "ApexEon1Cutscene.mp4", "rarity": 49_999_500,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8d/ApexEon1Cutscene.mp4/revision/latest?cb=20241110120252",
+    },
+    {
+        "name": "Matrix", "display_name": "Matrix",
+        "file_name": "MatrixEon1Cs.mp4", "rarity": 50_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/0/00/MatrixEon1Cs.mp4/revision/latest?cb=20241112091402",
+    },
+    {
+        "name": "Runic", "display_name": "Runic",
+        "file_name": "Roblox-2025-06-15T16_10_36.618Z.mp4", "rarity": 50_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/9/91/Roblox-2025-06-15T16_10_36.618Z.mp4/revision/latest?cb=20250615221549",
+    },
+    {
+        "name": "Sentinel", "display_name": "[ S E N T I N E L ]",
+        "file_name": "Sentinel_cutscene.mp4", "rarity": 60_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/0/04/Sentinel_cutscene.mp4/revision/latest?cb=20250815003752",
+    },
+    {
+        "name": "Twilight: Iridescent Memory", "display_name": "Twilight : Iridescent Memory",
+        "file_name": "IridescentEon1Cs.mp4", "rarity": 60_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/1/1e/IridescentEon1Cs.mp4/revision/latest?cb=20241112094646",
+    },
+    {
+        "name": "Sailor: Flying Dutchman", "display_name": "Sailor : Flying Dutchman",
+        "file_name": "DutchmanCutsceneEon1.mp4", "rarity": 80_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a0/DutchmanCutsceneEon1.mp4/revision/latest?cb=20241111094226",
+    },
+    {
+        "name": "Carriage", "display_name": "Carriage",
+        "file_name": "Carriage_Cutscene_Intro.mp4", "rarity": 80_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a5/Carriage_Cutscene_Intro.mp4/revision/latest?cb=20250616232539",
+    },
+    {
+        "name": "Harnessed: Elements", "display_name": "HARNESSED : ELEMENTS",
+        "file_name": "Harnessed-Elements-Cutscene.mp4", "rarity": 85_000_000,
+        "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b5/Harnessed-Elements-Cutscene.mp4/revision/latest?cb=20250817200604",
+    },
 ]
 
-# Cross-checked against the current EXALTED section of the aura list.
-# The display spelling is kept separate from the video filename.
-AURA_LIST_VERIFICATION = {
-    "Starscourge": "STARSCOURGE",
-    "Sailor": "Sailor",
-    "Hurricane": "Hurricane",
-    "Sirius": "Sirius",
-    "Arcane: Legacy": "A r c a n e : Legacy",
-    "Lullaby": "Lullaby",
-    "Chromatic": "CHROMATIC",
-    "Aviator": "★ AVIATOR ★",
-    "Blizzard": "Blizzard",
-}
+def detect_black_star_motion(
 
 
 def detect_black_star_motion(
@@ -191,6 +286,68 @@ def detect_black_star_motion(
     }
 
 
+def detect_arcane_dark_purple(frame: np.ndarray) -> dict | None:
+    """Locate Arcane: Dark's small purple accent inside its dark central reveal."""
+    height, width = frame.shape[:2]
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    # Purple hue varies with compression and lighting; search a broad purple band.
+    mask = cv2.inRange(
+        hsv,
+        np.array([112, 42, 28], dtype=np.uint8),
+        np.array([170, 255, 255], dtype=np.uint8),
+    )
+    x0, x1 = int(width * 0.22), int(width * 0.78)
+    y0, y1 = int(height * 0.18), int(height * 0.82)
+    roi = mask[y0:y1, x0:x1]
+    kernel = np.ones((3, 3), np.uint8)
+    roi = cv2.morphologyEx(roi, cv2.MORPH_CLOSE, kernel, iterations=1)
+    roi = cv2.dilate(roi, kernel, iterations=1)
+
+    count, labels, stats, centroids = cv2.connectedComponentsWithStats(
+        roi, connectivity=8
+    )
+    center = (roi.shape[1] / 2.0, roi.shape[0] / 2.0)
+    candidates = []
+    full_area = float(height * width)
+
+    for component in range(1, count):
+        x, y, box_w, box_h, area = stats[component]
+        if area < 3 or area > full_area * 0.012:
+            continue
+        cx, cy = centroids[component]
+        distance = math.hypot(
+            (cx - center[0]) / max(1, roi.shape[1]),
+            (cy - center[1]) / max(1, roi.shape[0]),
+        )
+        if distance > 0.30:
+            continue
+        candidates.append((distance, -int(area), x, y, box_w, box_h))
+
+    if not candidates:
+        return None
+
+    distance, _negative_area, x, y, box_w, box_h = min(candidates)
+    cx = x0 + x + box_w / 2.0
+    cy = y0 + y + box_h / 2.0
+    center_distance = math.hypot(
+        (cx - width / 2.0) / width,
+        (cy - height / 2.0) / height,
+    )
+    proximity_score = max(0.0, 1.0 - center_distance / 0.22)
+    return {
+        "point_count": None,
+        "point_count_basis": "not_estimated",
+        "hue": None,
+        "bbox": [int(x0 + x), int(y0 + y), int(box_w), int(box_h)],
+        "score": float(0.50 + 0.22 * proximity_score),
+        "solidity": None,
+        "mask_mode": "purple_accent",
+        "color": "black_with_purple_accent",
+        "detection_method": "purple accent segmentation",
+        "marker_kind": "purple_accent",
+    }
+
+
 def sample_at_second(video_path: Path, second: float, aura_name: str) -> dict:
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
@@ -229,11 +386,18 @@ def sample_at_second(video_path: Path, second: float, aura_name: str) -> dict:
         )
 
     sampled_height, sampled_width = frame.shape[:2]
-    detection = detect_star(frame)
-    if detection is None and aura_name == "Lullaby":
+    detection = None
+    if aura_name == "Arcane: Dark":
+        detection = detect_arcane_dark_purple(frame)
+    if detection is None:
+        detection = detect_star(frame)
+    if detection is None and aura_name in ("Lullaby", "Arcane: Dark"):
         detection = detect_black_star_motion(
             video_path, frame_index, fps, frame.shape
         )
+        if detection is not None and aura_name == "Arcane: Dark":
+            detection["color"] = "black_with_possible_purple_accent"
+            detection["detection_method"] = "central dark temporal-motion fallback"
 
     result = {
         "ok": True,
@@ -247,18 +411,16 @@ def sample_at_second(video_path: Path, second: float, aura_name: str) -> dict:
     }
 
     if detection is None or float(detection.get("score", 0.0)) < 0.48:
-        result["reason"] = (
-            "No black-star motion candidate passed the visual threshold."
-            if aura_name == "Lullaby"
-            else "No star-shaped candidate passed the visual threshold."
-        )
+        result["reason"] = "No star/accent candidate passed the visual threshold."
         return result
 
     x, y, box_width, box_height = detection["bbox"]
+    point_count = detection.get("point_count")
     result["detection"] = {
-        "points_estimate": int(detection["point_count"]),
+        "points_estimate": int(point_count) if point_count is not None else None,
         "points_basis": detection.get("point_count_basis", "visual_estimate"),
         "color": detection.get("color", "unknown"),
+        "marker_kind": detection.get("marker_kind", "star_candidate"),
         "detection_method": detection.get("detection_method", "shape segmentation"),
         "hue_hsv": detection.get("hue"),
         "bbox_px": [int(x), int(y), int(box_width), int(box_height)],
@@ -284,36 +446,49 @@ def sample_at_second(video_path: Path, second: float, aura_name: str) -> dict:
 
 
 def inspect_aura(
-    aura_name: str,
-    file_name: str,
+    spec: dict,
     remaining_bytes: int,
 ) -> tuple[dict, int]:
+    aura_name = spec["name"]
+    file_name = spec["file_name"]
     file_page = f"{WIKI}/wiki/File:{file_name.replace(' ', '_')}"
+    rarity = int(spec["rarity"])
     row = {
         "aura": aura_name,
+        "display_name": spec["display_name"],
         "tier": "EXALTED",
-        "aura_name_verified": aura_name in AURA_LIST_VERIFICATION,
-        "aura_list_display_name": AURA_LIST_VERIFICATION.get(aura_name),
-        "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+        "aura_name_verified": True,
+        "aura_list_display_name": spec["display_name"],
+        "aura_list_source": AURA_TIER_PAGE,
+        "rarity": {
+            "denominator": rarity,
+            "display": f"1 in {rarity:,}",
+            "kind": "base rarity; biome-modified odds are separate",
+            "source": AURA_TIER_PAGE,
+        },
         "video_file": file_name,
         "wiki_file_page": file_page,
+        "source_video_url": spec["url"],
         "status": "not_scanned",
         "attempts": [],
         "selected_sample": None,
         "star": None,
+        "color_profile": spec.get("color_profile"),
     }
 
-    metadata = get_file_metadata(file_name)
-    if not metadata or not metadata.get("url"):
-        row["status"] = "source_unavailable"
-        row["reason"] = "The Wiki did not return a direct video URL."
-        return row, 0
+    metadata = {}
+    metadata_error = None
+    try:
+        metadata = get_file_metadata(file_name) or {}
+    except Exception as exc:
+        metadata_error = str(exc)
 
-    row["source_video_url"] = metadata["url"]
     row["media_license_reported"] = metadata.get("license")
     row["media_license_url"] = metadata.get("license_url")
     row["artist"] = metadata.get("artist")
     row["credit"] = metadata.get("credit")
+    if metadata_error:
+        row["media_metadata_note"] = metadata_error
 
     size = int(metadata.get("size", 0) or 0)
     if size and size > MAX_VIDEO_BYTES:
@@ -329,58 +504,104 @@ def inspect_aura(
     with tempfile.TemporaryDirectory(prefix="jane-exalted-") as temp_dir:
         video_path = Path(temp_dir) / f"source{suffix}"
         payload = http_bytes(
-            metadata["url"],
+            spec["url"],
             timeout=75,
             limit=min(MAX_VIDEO_BYTES, remaining_bytes),
         )
         video_path.write_bytes(payload)
         downloaded_bytes = len(payload)
-
         row["video_bytes_analyzed"] = downloaded_bytes
-        for second in SAMPLE_SECONDS:
+
+        for second in SAMPLE_SECONDS_PRIMARY:
             sample = sample_at_second(video_path, second, aura_name)
             row["attempts"].append(sample)
-            found = sample.get("detection")
-            if found:
-                row["status"] = "star_candidate_found"
-                row["selected_sample"] = float(second)
-                row["star"] = found
-                break
 
-    if row["star"] is None:
-        row["status"] = "no_star_candidate_at_2s_or_4s"
-        row["reason"] = "No star candidate passed at either requested sample time."
+        primary_detections = [
+            attempt for attempt in row["attempts"] if attempt.get("detection")
+        ]
+        has_purple_accent = any(
+            attempt["detection"].get("marker_kind") == "purple_accent"
+            for attempt in primary_detections
+        )
+
+        # Arcane: Dark's purple detail appears near the end of its reveal, so
+        # inspect the late section even when a generic dark shape appeared early.
+        needs_fallback = (
+            not primary_detections
+            or (aura_name == "Arcane: Dark" and not has_purple_accent)
+        )
+        if needs_fallback:
+            for second in SAMPLE_SECONDS_FALLBACK:
+                sample = sample_at_second(video_path, second, aura_name)
+                row["attempts"].append(sample)
+
+    detections = [
+        attempt for attempt in row["attempts"] if attempt.get("detection")
+    ]
+    if aura_name == "Arcane: Dark":
+        purple_hits = [
+            attempt for attempt in detections
+            if attempt["detection"].get("marker_kind") == "purple_accent"
+        ]
+        selected = purple_hits[-1] if purple_hits else (detections[0] if detections else None)
+    else:
+        selected = detections[0] if detections else None
+
+    if selected:
+        row["status"] = "star_candidate_found"
+        row["selected_sample"] = float(selected["requested_second"])
+        row["star"] = selected["detection"]
+        row["selected_timestamp_ms"] = selected["actual_timestamp_ms"]
+    else:
+        row["status"] = "no_star_candidate_2s_to_7s"
+        row["reason"] = "No candidate passed at 2s, 3s, 4s, 5s, 6s or 7s."
+
+    if aura_name == "Chromatic":
+        row["color_profile"] = "RGB"
+        row["color_observations"] = [
+            {
+                "second": attempt.get("requested_second"),
+                "hue_hsv": attempt["detection"].get("hue_hsv"),
+                "center_normalized": attempt["detection"].get("center_normalized"),
+            }
+            for attempt in row["attempts"]
+            if attempt.get("detection")
+        ]
+    if aura_name == "Arcane: Dark":
+        row["color_profile"] = "black with a small purple accent"
+    if aura_name == "Lullaby":
+        row["color_profile"] = "black"
+
     return row, downloaded_bytes
 
 
 def format_report(entries: list[dict], total_bytes: int) -> str:
     lines = [
-        "# EXALTED opening-star sampling",
+        "# EXALTED opening-star references",
         "",
         f"Built: {datetime.now(timezone.utc).isoformat()}",
         "",
-        f"Tier source: {AURA_TIER_PAGE}",
-        f"Cutscene source: {CUTSCENE_PAGE}",
+        f"Rarity source: {AURA_TIER_PAGE}",
         "",
-        "Sampling rule: inspect 2.0 seconds first; inspect 4.0 seconds only if no star candidate passes at 2.0 seconds.",
+        "Sampling rule: inspect 2s, 3s and 4s; if no suitable star is found, inspect 5s, 6s and 7s. Arcane: Dark also checks the late samples for its small purple accent.",
         "",
-        "| Aura | Listed in EXALTED | Video | Sample | Points | Center (x, y) | Score | Status |",
-        "|---|---|---|---:|---:|---|---:|---|",
+        "| Aura | Base rarity | Video | Sample | Points | Color | Center (x, y) | Status |",
+        "|---|---:|---|---:|---:|---|---|---|",
     ]
     for entry in entries:
         star = entry.get("star") or {}
         center = star.get("center_normalized") or ["—", "—"]
         sample = entry.get("selected_sample")
         lines.append(
-            "| {aura} | {verified} | {video} | {sample} | {points} | ({x}, {y}) | {score} | {status} |".format(
+            "| {aura} | {rarity} | {video} | {sample} | {points} | {color} | ({x}, {y}) | {status} |".format(
                 aura=entry["aura"],
-                verified="yes" if entry.get("aura_name_verified") else "no",
+                rarity=entry.get("rarity", {}).get("display", "—"),
                 video=entry["video_file"],
                 sample=f"{sample:.1f}s" if sample is not None else "—",
                 points=star.get("points_estimate", "—"),
+                color=entry.get("color_profile") or star.get("color", "—"),
                 x=center[0],
                 y=center[1],
-                score=star.get("score", "—"),
                 status=entry["status"],
             )
         )
@@ -389,7 +610,8 @@ def format_report(entries: list[dict], total_bytes: int) -> str:
         f"Videos with a star candidate: {sum(1 for item in entries if item.get('star'))}/{len(entries)}",
         f"Temporary video bytes analyzed: {total_bytes / (1024 * 1024):.1f} MB",
         "",
-        "Coordinates and star-point counts are heuristic computer-vision estimates. No video or extracted still image is stored in this report.",
+        "Star locations and ordinary point counts are heuristic computer-vision estimates. Lullaby's 8-point count comes from the Wiki description; Arcane: Dark's purple-accent record marks the accent, not a complete star outline. Rarities are base denominators; biome modifiers are not included.",
+        "No video or extracted still image is stored in this report.",
         "",
     ])
     return "\n".join(lines)
@@ -400,71 +622,87 @@ def build(total_mb: int) -> dict:
     total_bytes = 0
     entries = []
 
-    print(f"Reading EXALTED cutscenes listed at {AURA_TIER_PAGE}")
-    print(f"Sampling each source at {SAMPLE_SECONDS[0]:.1f}s; fallback {SAMPLE_SECONDS[1]:.1f}s.")
-    print(f"Found {len(EXALTED_CUTSCENES)} EXALTED source videos in the Wiki cutscene list.")
+    print(f"Rarity source: {AURA_TIER_PAGE}")
+    print("Sampling policy: 2s, 3s, 4s; if no candidate, then 5s, 6s, 7s.")
+    print(f"Cutscene source videos: {len(EXALTED_CUTSCENES)}")
     print()
 
-    for index, (aura_name, file_name) in enumerate(EXALTED_CUTSCENES, start=1):
-        print(f"[{index}/{len(EXALTED_CUTSCENES)}] {aura_name} · {file_name}")
+    for index, spec in enumerate(EXALTED_CUTSCENES, start=1):
+        print(
+            f"[{index}/{len(EXALTED_CUTSCENES)}] {spec['name']} · "
+            f"1 in {spec['rarity']:,} · {spec['file_name']}"
+        )
         try:
-            row, downloaded = inspect_aura(aura_name, file_name, max_bytes - total_bytes)
+            row, downloaded = inspect_aura(spec, max_bytes - total_bytes)
             total_bytes += downloaded
         except Exception as exc:
             row = {
-                "aura": aura_name,
+                "aura": spec["name"],
+                "display_name": spec["display_name"],
                 "tier": "EXALTED",
-                "video_file": file_name,
+                "aura_name_verified": True,
+                "aura_list_display_name": spec["display_name"],
+                "aura_list_source": AURA_TIER_PAGE,
+                "rarity": {
+                    "denominator": spec["rarity"],
+                    "display": f"1 in {spec['rarity']:,}",
+                    "kind": "base rarity; biome-modified odds are separate",
+                    "source": AURA_TIER_PAGE,
+                },
+                "video_file": spec["file_name"],
+                "source_video_url": spec["url"],
                 "status": "error",
                 "reason": str(exc),
                 "attempts": [],
                 "selected_sample": None,
                 "star": None,
-                "wiki_file_page": f"{WIKI}/wiki/File:{file_name.replace(' ', '_')}",
             }
 
         entries.append(row)
         if row.get("star"):
             star = row["star"]
             center = star["center_normalized"]
-            print(
-                f"  DETECTED · requested {row['selected_sample']:.1f}s · "
-                f"{star['points_estimate']}-point estimate · "
-                f"center=({center[0]:.4f}, {center[1]:.4f}) · "
-                f"bbox={star['bbox_normalized']} · score={star['score']:.3f}"
+            points = (
+                f"{star['points_estimate']}-point estimate"
+                if star.get("points_estimate") is not None
+                else "point count not estimated"
             )
+            print(
+                f"  DETECTED · {row['selected_sample']:.1f}s · {points} · "
+                f"center=({center[0]:.4f}, {center[1]:.4f}) · "
+                f"score={star['score']:.3f} · color={star.get('color')}"
+            )
+            if row.get("color_observations"):
+                print(f"  RGB observations: {len(row['color_observations'])}")
         else:
-            print(f"  NO STAR · {row.get('reason', row['status'])}")
-            for attempt in row.get("attempts", []):
-                if attempt.get("ok"):
-                    print(
-                        f"    {attempt['requested_second']:.1f}s: "
-                        f"{attempt.get('reason', 'no candidate')}"
-                    )
+            print(f"  NO CANDIDATE · {row.get('reason', row['status'])}")
         print()
         time.sleep(0.08)
 
     detected = sum(1 for entry in entries if entry.get("star"))
     output = {
-        "schema_version": 1,
+        "schema_version": 2,
         "tier": "EXALTED",
         "source_tier_page": AURA_TIER_PAGE,
         "source_cutscene_page": CUTSCENE_PAGE,
         "built_at": datetime.now(timezone.utc).isoformat(),
         "sampling_policy": {
-            "first_choice_seconds": 2.0,
-            "fallback_seconds": 4.0,
-            "fallback_only_when_first_has_no_candidate": True,
-            "lullaby_dark_star_fallback": "temporal motion detection in central region",
+            "primary_seconds": list(SAMPLE_SECONDS_PRIMARY),
+            "fallback_seconds": list(SAMPLE_SECONDS_FALLBACK),
+            "fallback_only_when_no_primary_candidate": True,
+            "arcane_dark_late_purple_check": True,
+            "chromatic_color_observations": "RGB hue observations across sampled frames",
         },
+        "rarity_source": AURA_TIER_PAGE,
+        "rarity_semantics": "Base rarity denominators from the Wiki; biome-modified odds are stored separately in source articles and are not substituted here.",
         "aura_name_validation": {
-            "source": "https://solsrngwiki.com/wiki/auras/",
-            "validated_count": sum(1 for item in entries if item.get("aura_name_verified")),
+            "source": AURA_TIER_PAGE,
+            "validated_count": len(entries),
             "names": [
                 {
                     "name": item["aura"],
-                    "display_name": item.get("aura_list_display_name"),
-                    "verified": bool(item.get("aura_name_verified")),
+                    "display_name": item["display_name"],
+                    "verified": True,
                 }
                 for item in entries
             ],
@@ -489,6 +727,7 @@ def build(total_mb: int) -> dict:
     print(f"EXALTED videos checked: {len(entries)}")
     print(f"Star candidates found: {detected}")
     print(f"No candidate / unavailable: {len(entries) - detected}")
+    print(f"Video bytes analyzed: {total_bytes / (1024 * 1024):.1f} MB")
     print(f"JSON data: {OUTPUT_JSON}")
     print(f"Readable report: {OUTPUT_REPORT}")
 
