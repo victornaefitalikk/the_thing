@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/build-star-references.yml"
       - "tools/extract_star_references.py"
+      - "tools/extract_exalted_star_data.py"
   workflow_dispatch:
     inputs:
       max_videos:
@@ -44,17 +45,15 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "numpy>=1.26,<3" "opencv-python-headless>=4.10,<5"
       - name: Check Python syntax
-        run: python -m py_compile main.py aura_recognition.py tools/extract_star_references.py
-      - name: Download cutscenes and extract star frames
+        run: python -m py_compile main.py aura_recognition.py tools/extract_star_references.py tools/extract_exalted_star_data.py
+      - name: Sample EXALTED opening videos at 2s and 4s
         run: |
-          python -u tools/extract_star_references.py \
-            --max-videos "${{ inputs.max_videos || '80' }}" \
-            --max-total-mb "${{ inputs.max_total_mb || '650' }}"
-      - name: Commit detected star-location index
+          python -u tools/extract_exalted_star_data.py --max-total-mb 350
+      - name: Commit EXALTED star-location data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/aura_library/stars/star_index.json
+          git add assets/aura_library/stars/exalted_star_data.json assets/aura_library/stars/EXALTED_STAR_REPORT.md
           if git diff --cached --quiet; then
             echo "No new star references were produced."
           else
