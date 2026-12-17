@@ -159,9 +159,6 @@ EXALTED_CUTSCENES = [
 ]
 
 def detect_black_star_motion(
-
-
-def detect_black_star_motion(
     video_path: Path,
     frame_index: int,
     fps: float,
