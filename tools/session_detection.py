@@ -407,7 +407,7 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     # silhouette that overlaps the supplied star mask. Rings, character
     # effects and random bright blobs are rejected even if their edges score.
     valid = (
-        6 <= int(radial_points) <= 10
+        4 <= int(radial_points) <= 10
         and precision >= 0.42
         and recall >= 0.42
         and iou >= 0.20
