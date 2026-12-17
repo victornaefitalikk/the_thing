@@ -46,7 +46,7 @@ def safe_slug(value: str) -> str:
 def clean_aura_name(file_stem: str) -> str:
     """Turn an unrecognized video filename into a readable fallback name."""
     value = re.sub(r"[_-]+", " ", file_stem).strip()
-    value = re.sub(r"\\s+", " ", value)
+    value = re.sub(r"\s+", " ", value)
     return value or "Unknown Aura"
 
 
