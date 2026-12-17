@@ -43,14 +43,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install "numpy>=1.26,<3" "opencv-python-headless>=4.10,<5"
-      - name: Check extractor syntax
-        run: python -m py_compile tools/extract_star_references.py
+      - name: Check Python syntax
+        run: python -m py_compile main.py aura_recognition.py tools/extract_star_references.py
       - name: Download cutscenes and extract star frames
         run: |
           python -u tools/extract_star_references.py \
             --max-videos "${{ inputs.max_videos || '80' }}" \
             --max-total-mb "${{ inputs.max_total_mb || '650' }}"
-      - name: Commit extracted reference images
+      - name: Commit detected star-location index
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
