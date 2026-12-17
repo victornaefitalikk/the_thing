@@ -403,19 +403,38 @@ def detect_chromatic_star(
     if not isinstance(frames, (list, tuple)) or len(frames) < 3:
         return failed("fewer than 3 frames captured")
 
-    if template_image is None:
+    has_chromatic_reference = template_image is None
+    template_images = []
+    if template_image is not None:
+        if isinstance(template_image, np.ndarray):
+            template_images.append(("provided", template_image))
+    else:
         path = Path(template_path) if template_path else _default_template_path()
-        if path is None or not path.is_file():
-            return failed("star template file not found")
-        template_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-    if template_image is None or not isinstance(template_image, np.ndarray):
-        return failed("star template could not be loaded")
+        if path is not None and path.is_file():
+            primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+            if primary_image is not None:
+                primary_crop = _extract_star_crop(primary_image)
+                if primary_crop is not None:
+                    template_images.append(("general", primary_crop))
+        chromatic_reference = _load_chromatic_star_template()
+        if chromatic_reference is not None:
+            template_images.append(("Chromatic", chromatic_reference))
 
-    template_crop = _extract_star_crop(template_image)
-    if template_crop is None:
-        return failed("could not crop the star from the template")
-    template_mask = _make_star_mask(template_crop)
-    template_feature = _edge_feature(template_crop)
+    if not template_images:
+        return failed("star template file not found or could not be loaded")
+
+    template_variants = []
+    for variant_name, variant_crop in template_images:
+        if not isinstance(variant_crop, np.ndarray) or variant_crop.size == 0:
+            continue
+        template_variants.append({
+            "name": variant_name,
+            "crop": variant_crop,
+            "mask": _make_star_mask(variant_crop),
+            "feature": _edge_feature(variant_crop),
+        })
+    if not template_variants:
+        return failed("no usable star template variants")
 
     observations = []
     best_score = -1.0
