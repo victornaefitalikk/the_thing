@@ -783,6 +783,11 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
         self._aura_reveal_pending = False
+        self._matrix_overdrive_pending = False
+        self._matrix_overdrive_result = None
+        self._matrix_overdrive_frames = []
+        self._matrix_overdrive_attempts = 0
+        self._matrix_overdrive_deadline = 0.0
         self._aura_session_counts = {}
         self._aura_session_total = 0
         self._aura_library_loading = False
@@ -1345,6 +1350,10 @@ class JaneWindow(QMainWindow):
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
+        self._matrix_overdrive_pending = False
+        self._matrix_overdrive_result = None
+        self._matrix_overdrive_frames = []
+        self._matrix_overdrive_attempts = 0
         self._aura_reveal_frames = []
         self.aura_capture_timer.stop()
         self.update_start_button()
@@ -1357,6 +1366,10 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer.stop()
         self.aura_capture_timer.stop()
         self._aura_reveal_pending = False
+        self._matrix_overdrive_pending = False
+        self._matrix_overdrive_result = None
+        self._matrix_overdrive_frames = []
+        self._matrix_overdrive_attempts = 0
         self._aura_reveal_frames = []
         self.monitoring_active = False
         self._roll_button_visible = False
@@ -1823,7 +1836,10 @@ class JaneWindow(QMainWindow):
         )
 
     def capture_aura_reveal_frame(self):
-        """Collect a small fixed batch, then compare against the library once."""
+        """Collect reveal frames or the delayed Matrix: Overdrive verification."""
+        if self._matrix_overdrive_pending:
+            self.capture_matrix_overdrive_frame()
+            return
         if not self._aura_reveal_pending:
             self.aura_capture_timer.stop()
             return
@@ -1858,6 +1874,106 @@ class JaneWindow(QMainWindow):
         elapsed = time.monotonic() - self._aura_reveal_started_at
         if elapsed >= 4.0 or self._aura_reveal_attempts >= 25:
             self.finish_aura_reveal()
+
+
+    def begin_matrix_overdrive_verification(self, matrix_result):
+        """Hold a Matrix verdict until its delayed red Overdrive phase is checked."""
+        self._matrix_overdrive_pending = True
+        self._matrix_overdrive_result = dict(matrix_result)
+        self._matrix_overdrive_frames = []
+        self._matrix_overdrive_attempts = 0
+        now = time.monotonic()
+        # The first reveal batch already covers about four seconds. Continue
+        # sampling until roughly 7.3 seconds from the original cutscene trigger.
+        self._matrix_overdrive_deadline = max(
+            self._aura_reveal_started_at + 7.3,
+            now + 1.25,
+        )
+        self.aura_result_label.setText(
+            "Possible Matrix · waiting for the delayed red phase to rule out Overdrive…"
+        )
+        self.set_monitor_status(
+            "Matrix candidate · checking delayed Overdrive color transition"
+        )
+        self.aura_capture_timer.start()
+
+    def capture_matrix_overdrive_frame(self):
+        if not self._matrix_overdrive_pending:
+            self.aura_capture_timer.stop()
+            return
+
+        window_handle, _title = find_roblox_window()
+        if window_handle:
+            _gray, color, _source, _minimized = capture_window_frame(
+                window_handle,
+                include_color=True,
+            )
+        else:
+            color = None
+
+        self._matrix_overdrive_attempts += 1
+        if color is not None:
+            height, width = color.shape[:2]
+            scale = min(1.0, 560.0 / max(width, height))
+            if scale < 1.0:
+                color = cv2.resize(
+                    color,
+                    (
+                        max(1, round(width * scale)),
+                        max(1, round(height * scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
+            self._matrix_overdrive_frames.append(color)
+
+        now = time.monotonic()
+        deadline_reached = now >= self._matrix_overdrive_deadline
+        enough_frames = len(self._matrix_overdrive_frames) >= 4
+        timed_out = now >= self._matrix_overdrive_deadline + 1.4
+        attempt_limit = self._matrix_overdrive_attempts >= 22
+        if (deadline_reached and enough_frames) or timed_out or attempt_limit:
+            self.finish_matrix_overdrive_verification()
+
+    def finish_matrix_overdrive_verification(self):
+        if not self._matrix_overdrive_pending:
+            return
+
+        self.aura_capture_timer.stop()
+        self._matrix_overdrive_pending = False
+        result = self._matrix_overdrive_result or {}
+        frames = list(self._matrix_overdrive_frames)
+        self._matrix_overdrive_result = None
+        self._matrix_overdrive_frames = []
+
+        baseline = result.get("observed_hsv") or result.get("center_hsv")
+        position = result.get("match_position") or (50, 50)
+        diagnostics = detect_matrix_overdrive(
+            frames,
+            baseline,
+            position,
+        )
+        result["_matrix_overdrive_checked"] = True
+        result["_matrix_overdrive_diagnostics"] = diagnostics
+
+        if diagnostics.get("detected"):
+            result["name"] = "Matrix: Overdrive"
+            result["recognition_basis"] = "matrix_overdrive_temporal"
+            result["tier"] = "Tier unavailable"
+            result.pop("rarity", None)
+            if self.aura_library is not None:
+                metadata = next(
+                    (
+                        aura for aura in self.aura_library.auras
+                        if str(aura.get("name", "")).casefold()
+                        in ("matrix: overdrive", "matrix overdrive")
+                    ),
+                    None,
+                )
+                if metadata is not None:
+                    result["tier"] = metadata.get("tier") or "Tier unavailable"
+                    result["rarity"] = metadata.get("rarity")
+
+        self.on_aura_recognition_finished(result)
 
     def finish_aura_reveal(self, reason=None, recognition_result=None):
         if not self._aura_reveal_pending:
@@ -2030,6 +2146,13 @@ class JaneWindow(QMainWindow):
             return
 
         name = result["name"]
+        if (
+            str(name).casefold() == "matrix"
+            and not result.get("_matrix_overdrive_checked")
+        ):
+            self.begin_matrix_overdrive_verification(result)
+            return
+
         tier = result.get("tier") or "Tier unavailable"
         similarity = round(float(result.get("visual_score") or 0.0) * 100)
         votes = int(result.get("votes") or 0)
@@ -2069,7 +2192,14 @@ class JaneWindow(QMainWindow):
         count = self.record_aura_found(result)
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
-        if result.get("recognition_basis") == "chromatic_star_rgb":
+        if result.get("recognition_basis") == "matrix_overdrive_temporal":
+            matrix_debug = result.get("_matrix_overdrive_diagnostics") or {}
+            detail = (
+                "Delayed red phase confirmed · "
+                f"{matrix_debug.get('red_samples', 0)}/{matrix_debug.get('samples', 0)} red samples · "
+                f"Matrix saturation delta {round(float(matrix_debug.get('saturation_delta') or 0.0))}"
+            )
+        elif result.get("recognition_basis") == "chromatic_star_rgb":
             rgb_change = round(float(result.get("rgb_change") or 0.0))
             hue_change = round(float(result.get("hue_change") or 0.0))
             color_shift = round(float(result.get("rgb_color_shift") or 0.0))
