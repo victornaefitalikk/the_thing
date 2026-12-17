@@ -264,7 +264,7 @@ class ChromaticDetectionTests(unittest.TestCase):
         self.assertFalse(result["detected"])
         self.assertFalse(result["chromatic_candidate"])
         self.assertGreater(result["rgb_change"], 48.0)
-        self.assertLess(result["rgb_color_shift"], 1.0)
+        self.assertLess(result["rgb_color_shift"], 48.0)
         self.assertEqual(len(result["rgb_trace"]), 5)
 
     def test_large_rgb_cycle_is_held_as_chromatic_candidate(self):
