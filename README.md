@@ -26,61 +26,48 @@ py main.py
 - F7 starts monitoring; F8 stops it
 - Park Roblox outside the virtual desktop while keeping it a normal window, then restore its saved position
 - Detect the supplied Roll-button reference image
-- Continuously scan captured Roblox frames for reveal-star silhouettes, independently of the Roll-button match
+- Continuously scan captured Roblox frames for reveal-star silhouettes independently of the Roll-button match
 - Capture the full reveal window after the Roll button disappears
-- Import local cutscene videos and extract star crops plus full-frame background screenshots
-- Compare reveal frames against Wiki aura artwork and sampled opening-cutscene frames
-- Verify candidates across multiple frames using color, image features, star geometry and background appearance
+- Compare reveal frames only against star images stored in Jane's local library
+- Check both the star's point geometry (including the 8-point pattern) and its center color
+- Require agreement across multiple frames before displaying an exact aura name
 - Optional Windows notifications for Roll-button and possible aura matches
 
-## Build the aura reference library
+## Build your local aura library
 
-Open Jane → Settings → **Sync aura references from Wiki** to retrieve the artwork that the Wiki makes available. Some Fandom media requests may be rejected with HTTP 403; Jane reports those files as unavailable instead of trying to bypass the restriction.
+Open Jane → Settings → **Add aura reference**. Choose a PNG, JPG, JPEG, WEBP or BMP image of the aura's star, enter its name, then enter the base rarity denominator (for example, `45000000` for **1 in 45,000,000**). Jane saves the image under:
 
-For a direct personal reference, use **Add aura reference**. Choose a PNG, JPG, JPEG, WEBP or BMP image of the aura's star, enter its name, then enter the base rarity denominator (for example, `45000000` for **1 in 45,000,000**). Jane saves the image in `assets/aura_library/custom/references/`, adds it to the recognition catalog, and stores the rarity. Adding the same aura again replaces its previous manually supplied star image instead of creating a duplicate.
+```text
+assets/aura_library/custom/references/
+```
 
-For cutscene videos saved on your computer, use **Import cutscene videos** in the same Settings panel. Select one or more MP4, WebM, MKV, AVI or MOV files. Jane reads them in place and saves up to three high-scoring star samples per clip when it can isolate the silhouette:
-- Full-frame screenshots containing the star and its animated background.
-- Padded star crops for closer visual comparison.
+It also records the aura name and rarity in the local catalog. Adding the same aura again replaces its previous manually supplied star image instead of creating a duplicate. Keep the `assets/aura_library` folder when updating Jane so your images and metadata stay with the app.
 
-When the contour detector cannot isolate a star, Jane still saves representative full-frame screenshots from the reveal window as context references. These can help visual matching and can be inspected later; they are not proof that a star was detected.
-
-The original video files are not copied into Jane or uploaded. The extracted images and their local source filename/timestamp are stored in:
+You can also use **Import local videos** to select MP4, WebM, MKV, AVI or MOV clips already saved on your computer. Jane reads the files in place and stores up to three star samples per clip when it can isolate the silhouette. It saves star crops and full-frame reveal screenshots under:
 
 ```text
 assets/aura_library/catalog.json
 assets/aura_library/images/imported_cutscenes/
 ```
 
-Jane recognizes known EXALTED video filenames from its local cutscene index. For other clips, use the aura name as the video filename (for example, `Overseer.mp4`) so it can be labeled correctly.
-
-### EXALTED opening-star data
-
-Jane's prebuilt EXALTED dataset contains 22 cutscenes. Its extraction pass samples several points in the reveal: the early window around **2–4 seconds**, a fallback window around **5–7 seconds**, and selected later points when needed. It records candidate star geometry and source metadata, but does not commit source videos or still frames.
-
-```text
-assets/aura_library/stars/exalted_star_data.json
-assets/aura_library/stars/EXALTED_STAR_REPORT.md
-```
-
-The JSON records sampled timestamps, star-point estimates, hue, bounding boxes, center coordinates, and source file details. A detection is a computer-vision candidate, not confirmed ground truth; compare it with real Roblox captures before using it as an exact aura identifier.
-
-The EXALTED names and their corresponding video filenames are also listed in `assets/aura_library/aura_names.json`. Add reveal screenshots under `assets/aura_library/custom/references/` when building exact aura references.
+The local video filename becomes the aura label (for example, `Overseer.mp4` becomes `Overseer`). The original video files are not copied, uploaded or modified. If the detector cannot isolate a star, Jane can still save representative full-frame context screenshots for later review.
 
 ## Aura reveal recognition
 
-Jane treats the Roll button as the trigger. Jane scans recent live Roblox frames independently of the Roll-button template, then captures the full reveal window after the Roll button disappears. It compares the sequence against the local reference library instead of trusting one screenshot.
+Jane watches the Roblox window, detects the reveal, and captures multiple frames. For each candidate star it measures:
 
-The comparison uses:
-- Aura artwork and dominant color distribution
-- Local image features from the reference images
-- Star point geometry when a comparable star is visible in a cutscene frame
-- Star hue and the reveal background's brightness/saturation
-- Agreement between the best candidate across several frames
+- **Point geometry:** estimates the number of tips and checks whether the silhouette matches the local reference.
+- **Center color:** samples the central area of the star and compares its HSV color with the local reference.
+- **Image details:** compares color distribution and local visual features from the reference images.
+- **Frame agreement:** checks whether the same local aura remains the strongest match across the reveal.
 
-The star geometry is supporting evidence, not a rarity-tier shortcut: some auras have custom stars or no star at all. Static Collection art does not contain the cutscene star, which is why sampled video frames are included separately.
+Point geometry and center color are both used when available. Either can still provide evidence when the other is unclear. A repeated 8-point shape or a stable center-color pattern can trigger a generic rare-roll alert, but Jane only displays an aura name when the local image comparison is strong enough.
 
 A weak or inconsistent match is reported as **not identified**. Confidence percentages are similarity/agreement scores for debugging, not calibrated probabilities. Real reveal captures are still needed to tune thresholds and screen-region alignment.
+
+## Local-only library
+
+Jane does not sync aura images, query the Sol's RNG Wiki, download remote references or use externally maintained aura-name metadata. The recognition engine reads only images and metadata inside `assets/aura_library`.
 
 ## Roblox window and capture notes
 
@@ -89,10 +76,3 @@ A weak or inconsistent match is reported as **not identified**. Confidence perce
 - Some GPU-rendered windows may stop producing fresh frames when parked off-screen or minimized. Jane reports capture failures rather than treating a frozen frame as current.
 - F7 and F8 are registered as global hotkeys while Jane is running.
 - Jane performs visual recognition only. It does not click the Roll button, send game inputs, inspect Roblox memory, or modify the game.
-
-## Sources and attribution
-
-- Aura directory and profile archive: https://rollingsimulator.com/auras/
-- Current Sol's RNG Wiki: https://solsrngwiki.com/wiki/auras/
-- The profile archive links each Collection/In-game preview and Opening Cutscene back to its source on the Sol's RNG Wiki.
-- The local library writes per-asset source pages, media URLs, credits and available license metadata to `catalog.json`. See `assets/aura_library/ATTRIBUTION.md` after syncing.
