@@ -48,19 +48,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          # Rebase the generated output onto the newest main without carrying
+          # stale commits or creating add/add conflicts on repeated scans.
+          git reset --mixed origin/main
           git add assets/aura_library/stars/exalted_star_data.json assets/aura_library/stars/EXALTED_STAR_REPORT.md
           if git diff --cached --quiet; then
-            echo "No new star references were produced."
+            echo "EXALTED star data is already up to date."
           else
-            git commit -m "Add extracted Sol's RNG star-location index"
-            for attempt in 1 2 3; do
-              git fetch origin main
-              git rebase origin/main
-              if git push origin HEAD:main; then
-                exit 0
-              fi
-              echo "Push attempt $attempt failed; retrying after fetching main."
-            done
-            echo "Could not push the generated star index after 3 attempts."
-            exit 1
+            git commit -m "Update extracted Sol's RNG EXALTED star data"
+            git push origin HEAD:main
           fi
