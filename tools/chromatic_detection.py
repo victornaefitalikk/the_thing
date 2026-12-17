@@ -360,10 +360,15 @@ def detect_chromatic_star(
         int((float(hue) % 180.0) // 20.0)
         for hue in hues
     }
-    sequential_hue_steps = sum(
-        1 for first, second in zip(hues, hues[1:])
-        if _hue_distance(first, second) >= 7.0
-    )
+    # Chromatic can sweep smoothly, so adjacent frames may differ by only a
+    # few hue units. Count small real transitions and measure their cumulative
+    # path instead of requiring abrupt jumps between sampled frames.
+    hue_steps = [
+        _hue_distance(first, second)
+        for first, second in zip(hues, hues[1:])
+    ]
+    hue_motion = float(sum(hue_steps))
+    sequential_hue_steps = sum(1 for step in hue_steps if step >= 2.0)
 
     diagnostics.update({
         "rgb_change": rgb_change,
@@ -371,6 +376,7 @@ def detect_chromatic_star(
         "hue_span": hue_span,
         "hue_sectors": len(hue_sectors),
         "sequential_hue_steps": sequential_hue_steps,
+        "hue_motion": hue_motion,
         "hue_histogram_change": histogram_change,
         "median_saturation": median_saturation,
         "stable_frames": len(stable),
@@ -379,10 +385,11 @@ def detect_chromatic_star(
     # Require a genuine multi-color sweep inside the star mask. RGB/brightness
     # changes alone are deliberately insufficient.
     animated = (
-        median_saturation >= 70.0
-        and hue_span >= 45.0
+        median_saturation >= 60.0
+        and hue_span >= 35.0
         and len(hue_sectors) >= 3
-        and sequential_hue_steps >= 2
+        and hue_motion >= 36.0
+        and sequential_hue_steps >= 4
     )
     if not animated:
         return failed(
@@ -416,6 +423,7 @@ def detect_chromatic_star(
         "hue_span": hue_span,
         "hue_sectors": len(hue_sectors),
         "sequential_hue_steps": sequential_hue_steps,
+        "hue_motion": hue_motion,
         "hue_histogram_change": histogram_change,
         "median_saturation": median_saturation,
         "observed_rgb": median_rgb,
