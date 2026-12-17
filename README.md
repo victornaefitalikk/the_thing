@@ -77,6 +77,24 @@ py tools/sync_aura_library.py --max-auras 25
 
 The recognizer only loads local reference files. Sync once while online; normal monitoring does not need to contact the Wiki.
 
+## Rare-roll alerts and curated aura names
+
+Jane has two separate outcomes:
+
+- **Generic rare-roll alert:** if the same 4-point or 8-point reveal star is found in multiple captured frames, Jane says **Rare roll detected** without guessing an aura name.
+- **Exact aura identification:** Jane only displays **Aura identified: [name]** when a named reference produces a much stronger score, a clear margin over the next candidate, and consistent votes across frames. A weaker match stays labelled as possible/unconfirmed.
+
+The current Wiki describes 4-point stars for UNIQUE/LEGENDARY-style openings and 8-point stars for MYTHIC/EXALTED-style openings. GLORIOUS and custom openings can use additional or different effects, so star detection is a useful signal, not proof of a particular rarity or aura. The generic alert is a first-pass visual heuristic and needs real Roblox captures for calibration.
+
+To add named references, edit:
+
+```text
+assets/aura_library/aura_names.json
+assets/aura_library/custom/references/
+```
+
+Each aura entry supports `name`, `slug`, `tier`, `rarity` (the denominator, such as `100000` for 1 in 100,000), `aliases`, and `reference_images`. Add full reveal frames under `custom/references/` and list their paths relative to `assets/aura_library/`. Names alone do not make a visual match: Jane needs reference images too.
+
 ## Aura reveal recognition
 
 Jane treats the Roll button as the trigger. Once it has been seen and then disappears, Jane captures roughly two seconds of fresh color frames. It compares the sequence against the local reference library instead of trusting one screenshot.
