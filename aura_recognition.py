@@ -255,6 +255,62 @@ def _center_color_similarity(
     return 0.50 * hue_score + 0.25 * saturation_score + 0.25 * value_score
 
 
+
+def _center_color_samples(
+    image: np.ndarray,
+    fractions: tuple[float, ...] = (0.08, 0.14, 0.22),
+) -> list[list[int]]:
+    """Read several tiny center patches without requiring star segmentation.
+
+    This works even when the star contour detector cannot isolate the shape.
+    Each result is an OpenCV HSV sample [hue, saturation, value].
+    """
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim != 3
+        or image.shape[2] < 3
+    ):
+        return []
+
+    hsv = cv2.cvtColor(image[:, :, :3], cv2.COLOR_RGB2HSV)
+    height, width = hsv.shape[:2]
+    minimum_side = min(height, width)
+    samples: list[list[int]] = []
+
+    for fraction in fractions:
+        side = max(3, int(round(minimum_side * fraction)))
+        half = side // 2
+        center_x, center_y = width // 2, height // 2
+        patch = hsv[
+            max(0, center_y - half):min(height, center_y + half + 1),
+            max(0, center_x - half):min(width, center_x + half + 1),
+        ]
+        if patch.size == 0:
+            continue
+
+        pixels = patch.reshape(-1, 3)
+        chromatic = pixels[(pixels[:, 1] >= 28) & (pixels[:, 2] >= 28)]
+        if len(chromatic) >= max(4, len(pixels) // 12):
+            hue_counts = np.bincount(chromatic[:, 0], minlength=180)
+            peak_hue = int(np.argmax(hue_counts))
+            hue_delta = np.abs(chromatic[:, 0].astype(np.int16) - peak_hue)
+            hue_delta = np.minimum(hue_delta, 180 - hue_delta)
+            same_color = chromatic[hue_delta <= 9]
+            if len(same_color) == 0:
+                same_color = chromatic
+            samples.append([
+                peak_hue,
+                int(round(float(np.median(same_color[:, 1])))),
+                int(round(float(np.median(same_color[:, 2])))),
+            ])
+        else:
+            median = np.median(pixels, axis=0)
+            samples.append([int(round(float(value))) for value in median])
+
+    return samples
+
+
 def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
     """Detect a repeated 8-point star or a stable star-center color.
 
@@ -376,7 +432,6 @@ class AuraReferenceLibrary:
         self.auras: list[dict] = []
         self.reference_count = 0
         self.error: str | None = None
-        self._orb = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
         self._load()
 
     @property
@@ -517,37 +572,30 @@ class AuraReferenceLibrary:
                         interpolation=cv2.INTER_AREA,
                     )
 
-                hist = _hsv_histogram(image)
-                descriptors = _orb_descriptors(image)
-                detected_points, detected_hue, detected_center_hsv = (
-                    _detect_star_geometry(image)
-                )
                 reference_star_points = image_entry.get("star_points")
-                if not isinstance(reference_star_points, int):
-                    reference_star_points = detected_points
-                reference_star_hue = image_entry.get("star_hue")
-                if reference_star_hue is None:
-                    reference_star_hue = detected_hue
                 reference_center_hsv = (
-                    image_entry.get("center_hsv") or detected_center_hsv
+                    image_entry.get("center_hsv")
+                    or _center_color_samples(image, fractions=(0.10, 0.18, 0.26))
                 )
-                background_luma, background_saturation = _background_signature(image)
-                hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
-                saturated_hues = hsv[:, :, 0][hsv[:, :, 1] > 55]
-                dominant_hue = (
-                    float(np.median(saturated_hues))
-                    if saturated_hues.size else None
+                color_samples = (
+                    reference_center_hsv
+                    if isinstance(reference_center_hsv, list)
+                    and reference_center_hsv
+                    and isinstance(reference_center_hsv[0], list)
+                    else _center_color_samples(
+                        image, fractions=(0.10, 0.18, 0.26)
+                    )
                 )
+                if (
+                    isinstance(reference_center_hsv, list)
+                    and len(reference_center_hsv) >= 3
+                    and not isinstance(reference_center_hsv[0], list)
+                ):
+                    color_samples.append(reference_center_hsv)
                 references.append({
                     "kind": image_entry.get("kind", "unknown"),
-                    "hist": hist,
-                    "descriptors": descriptors,
                     "star_points": reference_star_points,
-                    "star_hue": reference_star_hue,
-                    "center_hsv": reference_center_hsv,
-                    "background_luma": background_luma,
-                    "background_saturation": background_saturation,
-                    "dominant_hue": dominant_hue,
+                    "center_color_samples": color_samples,
                 })
 
             if references:
@@ -661,12 +709,81 @@ class AuraReferenceLibrary:
         return float(np.clip(visual_score, 0.0, 1.0))
 
     def recognize(self, frames: list[np.ndarray]) -> dict | None:
-        if len(frames) < 4:
+        """Return the closest local aura by center color only.
+
+        This deliberately avoids ORB descriptors, full-frame histograms and
+        contour detection. It can return a nearest candidate even when the
+        generic star-shape detector misses the reveal.
+        """
+        if not self.ready or len(frames) < 2:
             return None
-        image_result = self._recognize_image_references(frames)
-        if image_result is not None:
-            return image_result
-        return None
+
+        frame_scores: list[dict[int, float]] = []
+        for frame in frames:
+            observed_colors = _center_color_samples(frame)
+            if not observed_colors:
+                continue
+
+            scores_for_frame: dict[int, float] = {}
+            for aura_index, aura in enumerate(self.auras):
+                best_score = 0.0
+                for reference in aura["references"]:
+                    reference_colors = reference.get("center_color_samples", [])
+                    for observed in observed_colors:
+                        for reference_color in reference_colors:
+                            similarity = _center_color_similarity(
+                                observed, reference_color
+                            )
+                            if similarity is not None:
+                                best_score = max(best_score, similarity)
+                scores_for_frame[aura_index] = best_score
+            if scores_for_frame:
+                frame_scores.append(scores_for_frame)
+
+        if not frame_scores:
+            return None
+
+        totals: dict[int, list[float]] = {}
+        votes: dict[int, int] = {}
+        for scores in frame_scores:
+            for aura_index, score in scores.items():
+                totals.setdefault(aura_index, []).append(float(score))
+            winner = max(scores, key=scores.get)
+            votes[winner] = votes.get(winner, 0) + 1
+
+        ranked = sorted(
+            totals,
+            key=lambda index: (
+                float(np.mean(sorted(totals[index], reverse=True)[:3])),
+                votes.get(index, 0),
+            ),
+            reverse=True,
+        )
+        if not ranked:
+            return None
+
+        best_index = ranked[0]
+        winning_scores = sorted(totals[best_index], reverse=True)[:3]
+        best_score = float(np.mean(winning_scores))
+        second_score = (
+            float(np.mean(sorted(totals[ranked[1]], reverse=True)[:3]))
+            if len(ranked) > 1 else 0.0
+        )
+        aura = self.auras[best_index]
+        vote_count = votes.get(best_index, 0)
+        return {
+            "name": aura["name"],
+            "tier": aura.get("tier"),
+            "recognition_basis": "center_color",
+            "confidence": best_score,
+            "visual_score": best_score,
+            "stability": vote_count / len(frame_scores),
+            "margin": best_score - second_score,
+            "rarity": aura.get("rarity"),
+            "votes": vote_count,
+            "samples": len(frame_scores),
+            "star_points": None,
+        }
 
     def _recognize_image_references(self, frames: list[np.ndarray]) -> dict | None:
         if not (self.auras and self.reference_count) or len(frames) < 4:
