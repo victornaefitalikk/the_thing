@@ -1779,6 +1779,8 @@ class JaneWindow(QMainWindow):
                 debug_samples = int(chromatic_debug.get("samples") or 0)
                 rgb_change = round(float(chromatic_debug.get("rgb_change") or 0.0))
                 hue_change = round(float(chromatic_debug.get("hue_change") or 0.0))
+                hue_span = round(float(chromatic_debug.get("hue_span") or 0.0))
+                hue_sectors = int(chromatic_debug.get("hue_sectors") or 0)
                 hist_change = round(
                     float(chromatic_debug.get("hue_histogram_change") or 0.0) * 100
                 )
@@ -1786,8 +1788,8 @@ class JaneWindow(QMainWindow):
                     "Chromatic not confirmed · "
                     f"{reason}\n"
                     f"Template {template_score}% · matched {matched}/{debug_samples} · "
-                    f"colored {color_frames} · RGB shift {rgb_change} · "
-                    f"hue shift {hue_change}° · color distribution {hist_change}%"
+                    f"star samples {color_frames} · RGB shift {rgb_change} · "
+                    f"hue span {hue_span}° · sectors {hue_sectors}"
                 )
                 self.set_monitor_status("Chromatic check · " + reason)
             else:
