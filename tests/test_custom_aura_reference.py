@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from aura_recognition import AuraReferenceLibrary
 from tools.add_custom_aura_reference import (
     add_reference,
     parse_rarity_denominator,
@@ -56,6 +57,28 @@ class CustomAuraReferenceTests(unittest.TestCase):
                 "custom aura star crop",
             )
             self.assertEqual(names["auras"][0]["rarity"], 45000000)
+
+    def test_saved_custom_reference_loads_into_recognizer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((120, 120, 3), dtype=np.uint8)
+            cv2.circle(image, (60, 60), 35, (230, 100, 190), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+
+            library_dir = root / "library"
+            add_reference(
+                source,
+                "Recognizer Test Aura",
+                1234567,
+                library_dir,
+            )
+            library = AuraReferenceLibrary(library_dir)
+
+        self.assertTrue(library.ready)
+        self.assertEqual(library.reference_count, 1)
+        self.assertEqual(library.auras[0]["name"], "Recognizer Test Aura")
+        self.assertEqual(library.auras[0]["rarity"], 1234567)
 
     def test_readding_aura_updates_one_reference(self):
         with tempfile.TemporaryDirectory() as temporary:
