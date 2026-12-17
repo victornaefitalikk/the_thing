@@ -45,7 +45,25 @@ def make_frames(colors):
 
 class ChromaticDetectionTests(unittest.TestCase):
     def setUp(self):
-        self.template = make_star_image(size=400)
+        # Match the proportions of the full-screen repository template:
+        # a large eight-ray star near the center of a dark screenshot.
+        height, width = 1127, 1606
+        self.template = np.full((height, width, 3), 18, dtype=np.uint8)
+        center = (round(width * 0.47), round(height * 0.44))
+        vertices = []
+        for index in range(16):
+            angle = -math.pi / 2 + index * math.pi / 8
+            radius = 320 if index % 2 == 0 else 82
+            vertices.append([
+                round(center[0] + radius * math.cos(angle)),
+                round(center[1] + radius * math.sin(angle)),
+            ])
+        cv2.fillPoly(
+            self.template,
+            [np.asarray(vertices, dtype=np.int32)],
+            (245, 245, 245),
+        )
+        self.template = cv2.GaussianBlur(self.template, (15, 15), 3.0)
 
     def test_detects_star_with_rgb_color_changes(self):
         frames = make_frames([
