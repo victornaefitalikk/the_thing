@@ -1211,10 +1211,10 @@ class JaneWindow(QMainWindow):
         layout.addWidget(heading)
 
         details = QLabel(
-            f"Result: {result['reason']}\\n"
-            f"Template match: {result['template_score']:.1%}\\n"
-            f"Position / size: {result['box'] or 'not found'}\\n"
-            f"Sample RGB: {result['rgb'] or 'unavailable'}\\n"
+            f"Result: {result['reason']}\n"
+            f"Template match: {result['template_score']:.1%}\n"
+            f"Position / size: {result['box'] or 'not found'}\n"
+            f"Sample RGB: {result['rgb'] or 'unavailable'}\n"
             f"Hue: {result['hue'] if result['hue'] is not None else '—'}  ·  "
             f"Saturation: {result['saturation'] if result['saturation'] is not None else '—'}"
         )
