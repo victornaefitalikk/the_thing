@@ -1688,11 +1688,18 @@ class JaneWindow(QMainWindow):
             self.finish_aura_reveal()
 
     def show_rare_roll_detected(self, detection):
-        points = detection.get("star_points")
-        shape = f"{points}-point star" if points else "reveal star"
+        signals = []
+        if int(detection.get("eight_point_votes") or 0) > 0:
+            signals.append("8-point shape")
+        if int(detection.get("center_color_votes") or 0) > 0:
+            signals.append("stable center color")
+        if not signals:
+            points = detection.get("star_points")
+            signals.append(f"{points}-point shape" if points else "star pattern")
+        evidence = " + ".join(signals)
         message = (
-            f"Rare roll detected · {shape}\n"
-            "Aura not identified yet · waiting for a strong visual match."
+            f"Rare roll detected · {evidence}\n"
+            "Aura not identified yet · waiting for a strong local image match."
         )
         self.aura_result_label.setText(message)
         self.set_monitor_status("Rare roll detected · aura identity unconfirmed")
@@ -1703,7 +1710,7 @@ class JaneWindow(QMainWindow):
         if notify and self.tray_icon is not None:
             self.tray_icon.showMessage(
                 "Rare roll detected",
-                f"{shape} detected. Jane has not identified the aura yet.",
+                f"{evidence} detected. Jane has not identified the aura yet.",
                 QSystemTrayIcon.MessageIcon.Information,
                 6500,
             )
