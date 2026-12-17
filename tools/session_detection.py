@@ -296,8 +296,10 @@ def analyze_star_color_gradient(frame_rgb, box) -> dict:
 
     core_saturation = saturation[core_zone]
     outer_saturation = saturation[outer_zone]
-    core_white = (core_saturation <= 58) & (value[core_zone] >= 165)
-    outer_colored = (outer_saturation >= 55) & (value[outer_zone] >= 105)
+    core_value = value[core_zone]
+    outer_value = value[outer_zone]
+    core_white = (core_saturation <= 72) & (core_value >= 165)
+    outer_colored = (outer_saturation >= 48) & (outer_value >= 90)
     white_ratio = float(np.mean(core_white))
     colored_ratio = float(np.mean(outer_colored))
 
@@ -306,9 +308,21 @@ def analyze_star_color_gradient(frame_rgb, box) -> dict:
     gradient_strength = float(np.linalg.norm(core_lab - outer_lab))
     core_rgb = np.mean(patch[core_zone].astype(np.float32), axis=0)
     outer_rgb = np.mean(patch[outer_zone].astype(np.float32), axis=0)
+    core_mean_value = float(np.mean(core_value))
+    outer_mean_value = float(np.mean(outer_value))
+    core_mean_saturation = float(np.mean(core_saturation))
+    outer_mean_saturation = float(np.mean(outer_saturation))
 
-    has_white_core = white_ratio >= 0.20
-    has_colored_rays = colored_ratio >= 0.20
+    # Some stars have a pure white center; others use a bright pastel/white-ish
+    # core that fades into more saturated rays. Accept either pattern.
+    has_white_core = (
+        white_ratio >= 0.16
+        or (
+            core_mean_value >= outer_mean_value + 14.0
+            and core_mean_saturation <= outer_mean_saturation + 28.0
+        )
+    )
+    has_colored_rays = colored_ratio >= 0.16
     gradient_detected = (
         has_white_core
         and has_colored_rays
@@ -324,6 +338,10 @@ def analyze_star_color_gradient(frame_rgb, box) -> dict:
         "colored_ray_ratio": colored_ratio,
         "core_rgb": [int(round(value)) for value in core_rgb],
         "outer_rgb": [int(round(value)) for value in outer_rgb],
+        "core_mean_value": core_mean_value,
+        "outer_mean_value": outer_mean_value,
+        "core_mean_saturation": core_mean_saturation,
+        "outer_mean_saturation": outer_mean_saturation,
         "description": (
             "White core with colored rays"
             if gradient_detected else
