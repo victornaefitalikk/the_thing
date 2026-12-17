@@ -236,7 +236,16 @@ def _recognize_cutscene_metadata(frames: list[np.ndarray], entries: list[dict]) 
     for entry in entries:
         star = entry.get("star") or {}
         hue = star.get("hue_hsv")
-        if entry.get("status") != "star_candidate_found" or hue is None:
+        color_profile = str(entry.get("color_profile") or "").casefold()
+        # The black-star cutscenes have no reliable bright-star hue, and
+        # Chromatic deliberately changes hue. Do not force either into a
+        # static-hue identity match.
+        if (
+            entry.get("status") != "star_candidate_found"
+            or hue is None
+            or "black" in color_profile
+            or color_profile == "rgb"
+        ):
             continue
         try:
             usable.append({
