@@ -259,8 +259,36 @@ class ChromaticDetectionTests(unittest.TestCase):
             frames,
             template_image=self.template,
             minimum_template_score=0.20,
+            include_diagnostics=True,
         )
-        self.assertIsNone(result)
+        self.assertFalse(result["detected"])
+        self.assertFalse(result["chromatic_candidate"])
+        self.assertGreater(result["rgb_change"], 48.0)
+        self.assertLess(result["rgb_color_shift"], 1.0)
+        self.assertEqual(len(result["rgb_trace"]), 5)
+
+    def test_large_rgb_cycle_is_held_as_chromatic_candidate(self):
+        # Strong color movement that has not yet spanned the full final
+        # confirmation range must still block an ordinary Starscourge guess.
+        hues = (0, 6, 12, 18, 24, 30)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        result = detect_chromatic_star(
+            make_frames(colors),
+            template_image=self.template,
+            minimum_template_score=0.20,
+            include_diagnostics=True,
+        )
+        self.assertFalse(result["detected"])
+        self.assertTrue(result["chromatic_candidate"])
+        self.assertGreaterEqual(result["rgb_color_shift"], 48.0)
+        self.assertGreaterEqual(result["rgb_color_path"], 70.0)
+        self.assertEqual(len(result["rgb_trace"]), 6)
 
     def test_small_green_hue_jitter_is_not_chromatic(self):
         frames = make_frames([
