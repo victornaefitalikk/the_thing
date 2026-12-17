@@ -2,8 +2,13 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
 
 from tools.import_cutscene_videos import (
+    scan_video,
+    save_reference_images,
     choose_spaced_hits,
     clean_aura_name,
     load_known_video_metadata,
@@ -43,6 +48,67 @@ class CutsceneImportTests(unittest.TestCase):
         self.assertEqual(metadata["name"], "Overseer")
         self.assertEqual(metadata["tier"], "EXALTED")
         self.assertEqual(metadata["rarity"], 45000000)
+
+    def test_video_without_star_contour_still_yields_context_frames(self):
+        class FakeCapture:
+            def __init__(self, _path):
+                self.frame = np.zeros((90, 160, 3), dtype=np.uint8)
+
+            def isOpened(self):
+                return True
+
+            def get(self, prop):
+                if prop == 5:  # cv2.CAP_PROP_FPS
+                    return 10.0
+                if prop == 7:  # cv2.CAP_PROP_FRAME_COUNT
+                    return 150.0
+                return 0.0
+
+            def set(self, _prop, _value):
+                return True
+
+            def read(self):
+                return True, self.frame.copy()
+
+            def release(self):
+                return None
+
+        with patch(
+            "tools.import_cutscene_videos.cv2.VideoCapture",
+            FakeCapture,
+        ):
+            hits = scan_video(Path("no-star.mp4"))
+
+        self.assertGreaterEqual(len(hits), 3)
+        self.assertTrue(all(item["context_only"] for item in hits))
+        self.assertTrue(all(item["padded_bbox"] is None for item in hits))
+
+    def test_context_frame_is_saved_without_a_star_crop(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            library = Path(temporary)
+            aura = {"name": "Test Aura", "slug": "test-aura", "images": []}
+            frame = np.full((90, 160, 3), 90, dtype=np.uint8)
+            hits = [{
+                "timestamp_ms": 2000,
+                "frame": frame,
+                "score": 0.0,
+                "padded_bbox": None,
+                "points": None,
+                "hue": None,
+                "mask_mode": "context_only",
+                "context_only": True,
+            }]
+            saved = save_reference_images(
+                library,
+                aura,
+                Path("Test-Aura.mp4"),
+                hits,
+            )
+            image_path = library / aura["images"][0]["file"]
+
+        self.assertEqual(saved, 1)
+        self.assertTrue(image_path.is_file())
+        self.assertEqual(len(aura["images"]), 1)
 
     def test_choose_spaced_hits_keeps_best_non_adjacent_frames(self):
         hits = [
