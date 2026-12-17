@@ -1450,6 +1450,8 @@ class JaneWindow(QMainWindow):
             if isinstance(self._last_roll_ui_frame, np.ndarray)
             else None
         )
+        if previous_frame is not None and previous_frame.shape != screenshot.shape:
+            previous_frame = None
         generation = self._scan_generation
 
         def inspect_roll_ui():
