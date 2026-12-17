@@ -151,8 +151,35 @@ def scan_video(video_path: Path) -> list[dict]:
                 })
         timestamp += SAMPLE_INTERVAL_SECONDS
 
+    selected = choose_spaced_hits(hits)
+    if not selected:
+        # Even when the contour detector cannot isolate a star (for example,
+        # low-contrast or RGB effects), save representative reveal frames.
+        # The reference matcher can still compare the full frame's visual
+        # composition, and the screenshots are available for later inspection.
+        context_seconds = [
+            second for second in (2.0, 3.5, 5.0, 6.5, 8.0, 10.0, 12.0)
+            if second < duration
+        ]
+        for second in context_seconds:
+            capture.set(cv2.CAP_PROP_POS_MSEC, second * 1000.0)
+            ok, frame = capture.read()
+            if not ok or frame is None or frame.size == 0:
+                continue
+            selected.append({
+                "timestamp_ms": int(second * 1000),
+                "frame": frame.copy(),
+                "score": 0.0,
+                "bbox": None,
+                "padded_bbox": None,
+                "points": None,
+                "hue": None,
+                "mask_mode": "context_only",
+                "context_only": True,
+            })
+
     capture.release()
-    return choose_spaced_hits(hits)
+    return selected
 
 
 def ensure_catalog(library_dir: Path) -> dict:
@@ -260,14 +287,19 @@ def save_reference_images(
         })
         saved += 1
 
-        crop_x, crop_y, crop_w, crop_h = [
-            int(value) for value in hit["padded_bbox"]
-        ]
-        crop = frame[
-            max(0, crop_y):min(height, crop_y + crop_h),
-            max(0, crop_x):min(width, crop_x + crop_w),
-        ]
-        if crop.size:
+        padded_bbox = hit.get("padded_bbox")
+        if padded_bbox:
+            crop_x, crop_y, crop_w, crop_h = [
+                int(value) for value in padded_bbox
+            ]
+            crop = frame[
+                max(0, crop_y):min(height, crop_y + crop_h),
+                max(0, crop_x):min(width, crop_x + crop_w),
+            ]
+        else:
+            crop = None
+
+        if crop is not None and crop.size:
             crop_relative = (
                 Path("images") / "imported_cutscenes" / f"{stem}_star.jpg"
             )
@@ -326,14 +358,14 @@ def import_videos(video_paths: list[Path], library_dir: Path) -> dict:
             hits = scan_video(video_path)
             if not hits:
                 print(
-                    f"No star candidate found in {video_path.name}. "
-                    "No reference images were added.",
+                    f"No decodable reveal frames found in {video_path.name}.",
                     flush=True,
                 )
                 results.append({
                     "file": str(video_path),
                     "aura": metadata["name"],
                     "star_frames": 0,
+                    "context_frames": 0,
                     "images_saved": 0,
                 })
                 continue
@@ -342,15 +374,28 @@ def import_videos(video_paths: list[Path], library_dir: Path) -> dict:
             images_saved = save_reference_images(
                 library_dir, aura, video_path, hits
             )
+            star_frames = sum(
+                1 for item in hits if not item.get("context_only")
+            )
+            context_frames = len(hits) - star_frames
+            if context_frames:
+                print(
+                    f"No confident star contour in {video_path.name}; "
+                    f"saved {context_frames} full-frame context screenshots "
+                    "for visual matching/review.",
+                    flush=True,
+                )
             print(
-                f"{metadata['name']}: {len(hits)} star frames · "
+                f"{metadata['name']}: {star_frames} detected star frames · "
+                f"{context_frames} context frames · "
                 f"{images_saved} reference images saved.",
                 flush=True,
             )
             results.append({
                 "file": str(video_path),
                 "aura": metadata["name"],
-                "star_frames": len(hits),
+                "star_frames": star_frames,
+                "context_frames": context_frames,
                 "images_saved": images_saved,
             })
         except Exception as exc:
