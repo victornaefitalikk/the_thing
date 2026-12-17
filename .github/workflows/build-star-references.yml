@@ -8,22 +8,17 @@ on:
       - "tools/extract_exalted_star_data.py"
   workflow_dispatch:
     inputs:
-      max_videos:
-        description: "Maximum cutscene videos to scan (1–160)"
-        required: true
-        default: "80"
-        type: string
       max_total_mb:
-        description: "Maximum total video download in MB (50–1200)"
+        description: "Temporary video download budget in MB (50–1200)"
         required: true
-        default: "650"
+        default: "350"
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: aura-star-reference-build
+  group: exalted-star-data-build
   cancel-in-progress: true
 
 jobs:
@@ -48,7 +43,7 @@ jobs:
         run: python -m py_compile main.py aura_recognition.py tools/extract_star_references.py tools/extract_exalted_star_data.py
       - name: Sample EXALTED opening videos at 2s and 4s
         run: |
-          python -u tools/extract_exalted_star_data.py --max-total-mb 350
+          python -u tools/extract_exalted_star_data.py --max-total-mb "${{ inputs.max_total_mb || '350' }}"
       - name: Commit EXALTED star-location data
         run: |
           git config user.name "github-actions[bot]"
