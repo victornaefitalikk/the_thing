@@ -445,7 +445,7 @@ def main() -> int:
         print(f"Cutscene import failed: {exc}", file=sys.stderr, flush=True)
         return 1
 
-    return 0
+    return 0 if result["images_saved"] > 0 else 2
 
 
 if __name__ == "__main__":
