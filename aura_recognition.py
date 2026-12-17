@@ -147,6 +147,63 @@ def _detect_star_geometry(frame: np.ndarray) -> tuple[int | None, float | None]:
     return points, hue
 
 
+
+def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
+    """Detect a repeated reveal-star shape without needing an aura-name library.
+
+    This is a generic alert only. A star is not enough to identify a particular
+    aura, and this function deliberately does not claim an exact rarity.
+    """
+    valid_frames = [
+        frame for frame in frames
+        if isinstance(frame, np.ndarray) and frame.size
+    ]
+    if len(valid_frames) < 3:
+        return None
+
+    observations = []
+    for frame in valid_frames:
+        points, hue = _detect_star_geometry(frame)
+        if points in (4, 8):
+            observations.append({"points": points, "hue": hue})
+
+    if len(observations) < 2:
+        return None
+
+    counts = {
+        point_count: sum(1 for item in observations if item["points"] == point_count)
+        for point_count in (4, 8)
+    }
+    winning_points = max(counts, key=counts.get)
+    votes = counts[winning_points]
+    minimum_votes = max(2, int(math.ceil(len(valid_frames) * 0.16)))
+    if votes < minimum_votes:
+        return None
+
+    hues = [
+        item["hue"] for item in observations
+        if item["points"] == winning_points and item["hue"] is not None
+    ]
+    median_hue = None
+    if hues:
+        angles = np.asarray(hues, dtype=np.float32) * (2.0 * math.pi / 180.0)
+        sin_mean = float(np.mean(np.sin(angles)))
+        cos_mean = float(np.mean(np.cos(angles)))
+        median_hue = float(
+            (math.atan2(sin_mean, cos_mean) % (2.0 * math.pi))
+            * (180.0 / (2.0 * math.pi))
+        )
+
+    return {
+        "detected": True,
+        "star_points": int(winning_points),
+        "votes": int(votes),
+        "samples": len(valid_frames),
+        "hue": median_hue,
+        "kind": "generic_rare_reveal",
+    }
+
+
 def _background_signature(frame: np.ndarray) -> tuple[float, float]:
     """Return mean edge brightness and saturation as reveal context."""
     height, width = frame.shape[:2]
@@ -192,9 +249,38 @@ class AuraReferenceLibrary:
             self.error = f"Could not read aura catalog: {exc}"
             return
 
+        name_metadata = {}
+        names_path = self.library_dir / "aura_names.json"
+        if names_path.exists():
+            try:
+                names_payload = json.loads(names_path.read_text(encoding="utf-8"))
+                for item in names_payload.get("auras", []):
+                    if not isinstance(item, dict):
+                        continue
+                    keys = [item.get("name"), item.get("slug")]
+                    keys.extend(item.get("aliases", []))
+                    for key in keys:
+                        if isinstance(key, str) and key.strip():
+                            name_metadata[key.strip().casefold()] = item
+            except (OSError, json.JSONDecodeError, TypeError):
+                pass
+
         for entry in catalog.get("auras", []):
+            aura_name = entry.get("name") or entry.get("slug", "Unknown")
+            metadata = (
+                name_metadata.get(str(aura_name).casefold())
+                or name_metadata.get(str(entry.get("slug", "")).casefold())
+                or {}
+            )
             references = []
-            for image_entry in entry.get("images", []):
+            image_entries = list(entry.get("images", []))
+            for relative in metadata.get("reference_images", []):
+                if isinstance(relative, str) and relative.strip():
+                    image_entries.append({
+                        "file": relative,
+                        "kind": "custom aura reference",
+                    })
+            for image_entry in image_entries:
                 relative = image_entry.get("file")
                 if not relative:
                     continue
@@ -247,9 +333,10 @@ class AuraReferenceLibrary:
 
             if references:
                 self.auras.append({
-                    "name": entry.get("name") or entry.get("slug", "Unknown"),
+                    "name": metadata.get("name") or aura_name,
                     "slug": entry.get("slug", ""),
-                    "tier": entry.get("tier"),
+                    "tier": metadata.get("tier") or entry.get("tier"),
+                    "rarity": metadata.get("rarity"),
                     "references": references,
                 })
                 self.reference_count += len(references)
@@ -464,6 +551,8 @@ class AuraReferenceLibrary:
             "confidence": confidence,
             "visual_score": mean_score,
             "stability": stability,
+            "margin": best_margin,
+            "rarity": aura.get("rarity"),
             "votes": votes[best_index],
             "samples": len(per_frame),
             "star_points": star_points,
