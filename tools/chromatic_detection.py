@@ -12,6 +12,10 @@ import cv2
 import numpy as np
 
 
+# Minimum normalized edge-template correlation for accepting a star candidate.
+MINIMUM_STAR_TEMPLATE_SCORE = 0.42
+
+
 def _default_template_path() -> Path | None:
     root = Path(__file__).resolve().parents[1]
     candidates = (
@@ -301,9 +305,9 @@ def inspect_star_frame(
     x, y, width, height = box
     crop = frame[y:y + height, x:x + width].copy()
     result.update({
-        "detected": score >= 0.20,
-        "reason": ("Candidate found" if score >= 0.20 else
-                   "Best candidate is below the 20% match threshold"),
+        "detected": score >= MINIMUM_STAR_TEMPLATE_SCORE,
+        "reason": ("Candidate found" if score >= MINIMUM_STAR_TEMPLATE_SCORE else
+                   "Best candidate is below the 42% match threshold"),
         "template_score": float(score),
         "box": tuple(int(value) for value in box),
         "crop": crop,
@@ -333,7 +337,7 @@ def detect_chromatic_star(
     frames: list[np.ndarray],
     template_path: str | Path | None = None,
     template_image: np.ndarray | None = None,
-    minimum_template_score: float = 0.20,
+    minimum_template_score: float = MINIMUM_STAR_TEMPLATE_SCORE,
     include_diagnostics: bool = False,
 ) -> dict | None:
     """Find the template star, then verify RGB animation inside that star.
