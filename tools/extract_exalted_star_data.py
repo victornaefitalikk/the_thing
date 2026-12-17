@@ -37,7 +37,7 @@ OUTPUT_REPORT = STAR_DIR / "EXALTED_STAR_REPORT.md"
 AURA_TIER_PAGE = "https://solsrngwiki.com/wiki/auras/"
 SAMPLE_SECONDS_PRIMARY = (2.0, 3.0, 4.0)
 SAMPLE_SECONDS_FALLBACK = (5.0, 6.0, 7.0)
-DEFAULT_TOTAL_MB = 350
+DEFAULT_TOTAL_MB = 750
 
 # User-supplied direct source URLs. Rarities are the base denominators shown
 # in the current Sol's RNG aura list; biome-adjusted odds are not substituted.
@@ -396,6 +396,8 @@ def sample_at_second(video_path: Path, second: float, aura_name: str) -> dict:
             video_path, frame_index, fps, frame.shape
         )
         if detection is not None and aura_name == "Arcane: Dark":
+            detection["point_count"] = None
+            detection["point_count_basis"] = "not_estimated"
             detection["color"] = "black_with_possible_purple_accent"
             detection["detection_method"] = "central dark temporal-motion fallback"
 
