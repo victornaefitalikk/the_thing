@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urljoin, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPError, Request, urlopen
 
 import cv2
 import numpy as np
@@ -333,8 +333,17 @@ def fandom_file_metadata(file_page_url: str) -> dict | None:
                 "credit": get_meta("Credit"),
                 "description": get_meta("ImageDescription"),
             }
+    except HTTPError as exc:
+        if exc.code == 403:
+            print(
+                f"  source metadata blocked (HTTP 403) for {file_name}; "
+                "Fandom denied this request. The source is retained as a link, "
+                "but Jane will not retry or bypass the restriction."
+            )
+        else:
+            print(f"  source metadata unavailable ({file_name}): HTTP {exc.code}")
     except Exception as exc:
-        print(f"  source metadata skipped ({file_name}): {exc}")
+        print(f"  source metadata unavailable ({file_name}): {exc}")
     return None
 
 
