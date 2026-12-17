@@ -1656,9 +1656,9 @@ class JaneWindow(QMainWindow):
                 )
             self._aura_reveal_frames.append(color)
 
-        # Capture a longer sample window so animated RGB effects have time
-        # to change between frames. Fifteen frames at 165 ms cover about 2.3 s.
-        if len(self._aura_reveal_frames) >= 15:
+        # Capture long enough to observe a gradual RGB sweep. Twenty-four
+        # frames at 165 ms cover about 4 seconds without repeated recognition.
+        if len(self._aura_reveal_frames) >= 24:
             self.finish_aura_reveal()
             return
 
@@ -1791,6 +1791,7 @@ class JaneWindow(QMainWindow):
                 hue_change = round(float(chromatic_debug.get("hue_change") or 0.0))
                 hue_span = round(float(chromatic_debug.get("hue_span") or 0.0))
                 hue_sectors = int(chromatic_debug.get("hue_sectors") or 0)
+                hue_motion = round(float(chromatic_debug.get("hue_motion") or 0.0))
                 hist_change = round(
                     float(chromatic_debug.get("hue_histogram_change") or 0.0) * 100
                 )
@@ -1799,7 +1800,8 @@ class JaneWindow(QMainWindow):
                     f"{reason}\n"
                     f"Template {template_score}% · matched {matched}/{debug_samples} · "
                     f"star samples {color_frames} · RGB shift {rgb_change} · "
-                    f"hue span {hue_span}° · sectors {hue_sectors}"
+                    f"hue span {hue_span} HSV · sectors {hue_sectors} · "
+                    f"hue motion {hue_motion}"
                 )
                 self.set_monitor_status("Chromatic check · " + reason)
             else:
@@ -1860,6 +1862,28 @@ class JaneWindow(QMainWindow):
             detail = (
                 f"Local color match {similarity}% · {votes}/{samples} frames"
             )
+            # Surface the special detector's diagnostics even when the normal
+            # color matcher found a competing aura such as Starscourge/Matrix.
+            # This makes a Chromatic miss diagnosable instead of hiding it.
+            if chromatic_debug:
+                debug_reason = chromatic_debug.get(
+                    "reason", "Chromatic check did not confirm"
+                )
+                debug_template = round(
+                    float(chromatic_debug.get("template_score") or 0.0) * 100
+                )
+                debug_matched = int(chromatic_debug.get("matched_frames") or 0)
+                debug_total = int(chromatic_debug.get("samples") or 0)
+                debug_span = round(float(chromatic_debug.get("hue_span") or 0.0))
+                debug_sectors = int(chromatic_debug.get("hue_sectors") or 0)
+                debug_motion = round(float(chromatic_debug.get("hue_motion") or 0.0))
+                detail += (
+                    f"\nChromatic check: {debug_reason} · "
+                    f"template {debug_template}% · "
+                    f"matched {debug_matched}/{debug_total} · "
+                    f"hue span {debug_span} HSV · {debug_sectors} sectors · "
+                    f"motion {debug_motion}"
+                )
         self.aura_result_label.setText(
             f"Aura found: {name} · {tier}{rarity_text}\n"
             f"{detail} · session count x{count}"
