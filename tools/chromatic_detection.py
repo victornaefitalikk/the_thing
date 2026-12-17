@@ -321,21 +321,32 @@ def inspect_star_frame(
         result["reason"] = "Could not crop the star from the template"
         return result
 
-    match = _match_star(frame, template_crop)
+    variants = [("general", template_crop)]
+    chromatic_crop = _load_chromatic_star_template()
+    if chromatic_crop is not None:
+        variants.append(("Chromatic", chromatic_crop))
+
+    best = None
+    for variant_name, variant_crop in variants:
+        match = _match_star(frame, variant_crop)
+        if match is not None and (best is None or match[0] > best[0]):
+            best = (match[0], match[1], variant_name, variant_crop)
+
     annotated = frame.copy()
     result["annotated"] = annotated
-    if match is None:
+    if best is None:
         result["reason"] = "No star candidate found"
         return result
 
-    score, box = match
+    score, box, template_name, matched_template = best
     x, y, width, height = box
     crop = frame[y:y + height, x:x + width].copy()
     result.update({
         "detected": score >= MINIMUM_STAR_TEMPLATE_SCORE,
-        "reason": ("Candidate found" if score >= MINIMUM_STAR_TEMPLATE_SCORE else
+        "reason": ("Star template accepted" if score >= MINIMUM_STAR_TEMPLATE_SCORE else
                    "Best candidate is below the 42% match threshold"),
         "template_score": float(score),
+        "template_name": template_name,
         "box": tuple(int(value) for value in box),
         "crop": crop,
     })
@@ -348,7 +359,7 @@ def inspect_star_frame(
         cv2.FONT_HERSHEY_SIMPLEX, max(0.55, min(frame.shape[:2]) / 1000.0),
         (70, 235, 145), 2, cv2.LINE_AA,
     )
-    sample = _sample_star_rgb(frame, box, _make_star_mask(template_crop))
+    sample = _sample_star_rgb(frame, box, _make_star_mask(matched_template))
     if sample is not None:
         result.update({
             "rgb": [int(round(value)) for value in sample[0]],
