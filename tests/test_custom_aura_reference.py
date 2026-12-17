@@ -1,0 +1,84 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from tools.add_custom_aura_reference import (
+    add_reference,
+    parse_rarity_denominator,
+)
+
+
+class CustomAuraReferenceTests(unittest.TestCase):
+    def test_parse_plain_rarity_denominator(self):
+        self.assertEqual(parse_rarity_denominator("45000000"), 45000000)
+
+    def test_parse_display_rarity(self):
+        self.assertEqual(
+            parse_rarity_denominator("1 in 45,000,000"),
+            45000000,
+        )
+
+    def test_invalid_rarity_is_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_rarity_denominator("very rare")
+
+    def test_add_reference_saves_image_name_and_rarity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((120, 120, 3), dtype=np.uint8)
+            cv2.circle(image, (60, 60), 35, (230, 100, 190), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+
+            library = root / "library"
+            result = add_reference(
+                source,
+                "My Custom Aura",
+                "1 in 45,000,000",
+                library,
+            )
+            catalog = json.loads(
+                (library / "catalog.json").read_text(encoding="utf-8")
+            )
+            names = json.loads(
+                (library / "aura_names.json").read_text(encoding="utf-8")
+            )
+
+            saved_image = library / result["relative_path"]
+            self.assertTrue(saved_image.is_file())
+            self.assertEqual(catalog["auras"][0]["name"], "My Custom Aura")
+            self.assertEqual(
+                catalog["auras"][0]["images"][0]["kind"],
+                "custom aura star crop",
+            )
+            self.assertEqual(names["auras"][0]["rarity"], 45000000)
+
+    def test_readding_aura_updates_one_reference(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((80, 80, 3), dtype=np.uint8)
+            cv2.circle(image, (40, 40), 20, (255, 255, 255), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+
+            library = root / "library"
+            add_reference(source, "Custom Aura", 1000, library)
+            add_reference(source, "Custom Aura", 2000, library)
+
+            catalog = json.loads(
+                (library / "catalog.json").read_text(encoding="utf-8")
+            )
+            names = json.loads(
+                (library / "aura_names.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(len(catalog["auras"]), 1)
+            self.assertEqual(len(catalog["auras"][0]["images"]), 1)
+            self.assertEqual(names["auras"][0]["rarity"], 2000)
+
+
+if __name__ == "__main__":
+    unittest.main()
