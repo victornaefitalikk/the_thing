@@ -29,6 +29,16 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreater(result["changed_ratio"], 0.18)
         self.assertLess(result["hud_changed_ratio"], 0.14)
 
+    def test_hud_and_center_change_can_start_reveal(self):
+        before = np.full((360, 640), 35, dtype=np.uint8)
+        after = before.copy()
+        after[80:280, 180:460] = 210
+        after[320:360, :] = 180
+        result = detect_reveal_transition(before, after)
+        self.assertTrue(result["detected"])
+        self.assertGreater(result["center_changed_ratio"], 0.20)
+        self.assertGreater(result["hud_changed_ratio"], 0.06)
+
     def test_missing_frames_are_safe(self):
         result = detect_reveal_transition(None, None)
         self.assertFalse(result["detected"])
