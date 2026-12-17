@@ -256,32 +256,19 @@ def _center_color_similarity(
     return 0.60 * hue_score + 0.20 * saturation_score + 0.20 * value_score
 
 
-def _center_color_samples(
-    image: np.ndarray,
+def _center_color_samples_from_hsv(
+    hsv: np.ndarray,
     fractions: tuple[float, ...] = (0.03, 0.05, 0.08, 0.12),
     center: tuple[float, float] = (0.5, 0.5),
 ) -> list[list[int]]:
-    """Read color patches around a normalized point without star segmentation.
-
-    Live frames can have small offsets from window borders/UI scaling, so the
-    recognition pass samples several nearby points rather than one pixel at
-    the exact geometric center. Each result is OpenCV HSV [hue, saturation, value].
-    """
-    if (
-        not isinstance(image, np.ndarray)
-        or image.size == 0
-        or image.ndim != 3
-        or image.shape[2] < 3
-    ):
+    """Sample positions from a frame already converted to HSV."""
+    if not isinstance(hsv, np.ndarray) or hsv.size == 0 or hsv.ndim != 3 or hsv.shape[2] < 3:
         return []
-
-    hsv = cv2.cvtColor(image[:, :, :3], cv2.COLOR_RGB2HSV)
     height, width = hsv.shape[:2]
     minimum_side = min(height, width)
     samples: list[list[int]] = []
     center_x = min(width - 1, max(0, int(round(width * center[0]))))
     center_y = min(height - 1, max(0, int(round(height * center[1]))))
-
     for fraction in fractions:
         side = max(3, int(round(minimum_side * fraction)))
         half = side // 2
@@ -291,7 +278,6 @@ def _center_color_samples(
         ]
         if patch.size == 0:
             continue
-
         pixels = patch.reshape(-1, 3)
         chromatic = pixels[(pixels[:, 1] >= 28) & (pixels[:, 2] >= 28)]
         if len(chromatic) >= max(4, len(pixels) // 12):
@@ -310,8 +296,24 @@ def _center_color_samples(
         else:
             median = np.median(pixels, axis=0)
             samples.append([int(round(float(value))) for value in median])
-
     return samples
+
+
+def _center_color_samples(
+    image: np.ndarray,
+    fractions: tuple[float, ...] = (0.03, 0.05, 0.08, 0.12),
+    center: tuple[float, float] = (0.5, 0.5),
+) -> list[list[int]]:
+    """Convert an RGB image once and sample its center color patches."""
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim != 3
+        or image.shape[2] < 3
+    ):
+        return []
+    hsv = cv2.cvtColor(image[:, :, :3], cv2.COLOR_RGB2HSV)
+    return _center_color_samples_from_hsv(hsv, fractions=fractions, center=center)
 
 def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
     """Detect a repeated 8-point star or a stable star-center color.
@@ -734,10 +736,12 @@ class AuraReferenceLibrary:
             if not isinstance(frame, np.ndarray) or frame.size == 0:
                 continue
 
+            # Convert the full frame once, not once for every grid position.
+            hsv_frame = cv2.cvtColor(frame[:, :, :3], cv2.COLOR_RGB2HSV)
             frame_best_by_aura: dict[int, tuple[float, tuple[float, float], list[int]]] = {}
             for position in positions:
-                observed_colors = _center_color_samples(
-                    frame,
+                observed_colors = _center_color_samples_from_hsv(
+                    hsv_frame,
                     fractions=sample_fractions,
                     center=position,
                 )
