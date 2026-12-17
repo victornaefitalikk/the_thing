@@ -28,9 +28,10 @@ py main.py
 - Detect the supplied Roll-button reference image
 - Continuously scan captured Roblox frames for reveal-star silhouettes independently of the Roll-button match
 - Capture the full reveal window after the Roll button disappears
-- Compare reveal frames only against star images stored in Jane's local library
-- Check both the star's point geometry (including the 8-point pattern) and its center color
-- Require agreement across multiple frames before displaying an exact aura name
+- Compare reveal frames against locally stored aura images using a fast center-color nearest-match lookup
+- Sample the center color directly, even when star-shape segmentation fails
+- Use the 8-point shape detector as an optional generic signal rather than blocking color matching
+- Show the closest local color match as soon as multiple frames agree
 - Optional Windows notifications for Roll-button and possible aura matches
 
 ## Build your local aura library
@@ -54,14 +55,14 @@ The local video filename becomes the aura label (for example, `Overseer.mp4` bec
 
 ## Aura reveal recognition
 
-Jane watches the Roblox window, detects the reveal, and captures multiple frames. For each candidate star it measures:
+Jane watches the Roblox window, captures reveal frames and first compares their center colors with the local aura database. This quick path does not require the star contour detector to succeed. It then displays the closest local color match when multiple frames agree. The optional shape detector can still report a generic 8-point star alert.
 
-- **Point geometry:** estimates the number of tips and checks whether the silhouette matches the local reference.
-- **Center color:** samples the central area of the star and compares its HSV color with the local reference.
-- **Image details:** compares color distribution and local visual features from the reference images.
-- **Frame agreement:** checks whether the same local aura remains the strongest match across the reveal.
+- **Center color:** samples several small patches around the center of each reveal frame and compares them with the center colors saved from each local star image.
+- **Nearest match:** ranks all local aura references by color similarity; it no longer waits for ORB image-feature matching.
+- **Frame agreement:** checks whether the same local aura is the closest match across multiple frames.
+- **Optional star geometry:** estimates the number of tips for a generic 8-point-star signal, but this is not required for color matching.
 
-Point geometry and center color are both used when available. Either can still provide evidence when the other is unclear. A repeated 8-point shape or a stable center-color pattern can trigger a generic rare-roll alert, but Jane only displays an aura name when the local image comparison is strong enough.
+Color matching is the primary identification path. It can return the closest local aura even when shape detection fails. The displayed percentage is a color-similarity score, not a calibrated probability; similar-colored auras can be difficult to distinguish without additional reference images.
 
 A weak or inconsistent match is reported as **not identified**. Confidence percentages are similarity/agreement scores for debugging, not calibrated probabilities. Real reveal captures are still needed to tune thresholds and screen-region alignment.
 
