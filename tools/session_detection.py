@@ -575,16 +575,18 @@ def detect_virtual_fatal_error(
     template_images=None,
     include_diagnostics: bool = True,
 ) -> dict:
-    """Recognize Virtual: Fatal Error from its ordered star/background color sequence.
+    """Recognize Virtual: Fatal Error using its ordered star/background sequence.
 
-    Sequence supplied by the user:
-      1. white star;
-      2. star flickers between #CC3D3D and #3D4BCC;
-      3. background flickers between #3DCC4B and #3D4BCC;
-      4. the star settles on #3DCC4B.
+    Corrected sequence from the user:
+      1. star begins white;
+      2. star flickers blue (#3D4BCC) and green (#3DCC4B), while the
+         background stays blue;
+      3. star settles on green;
+      4. only then, the background flickers blue/green and settles green.
 
-    A candidate is returned after phase 2, allowing the UI to keep sampling
-    instead of prematurely naming Matrix/Chromatic from an intermediate frame.
+    The star is not required to be screen-centered. Once located, its position
+    is tracked across frames so it can still be sampled when it blends into the
+    blue background during a blue phase.
     """
     result = {
         "detected": False,
@@ -593,11 +595,14 @@ def detect_virtual_fatal_error(
         "samples": 0,
         "star_trace": [],
         "background_trace": [],
-        "star_red_blue_switches": 0,
-        "background_green_blue_switches": 0,
+        "star_blue_green_switches": 0,
+        "background_blue_green_switches": 0,
         "white_start": False,
+        "background_stayed_blue_during_star_flicker": False,
         "final_green_star": False,
+        "final_green_background": False,
         "template_score": 0.0,
+        "star_box": None,
     }
     if not isinstance(frames, (list, tuple)) or len(frames) < 4:
         return result
@@ -608,10 +613,11 @@ def detect_virtual_fatal_error(
         _match_star,
     )
 
-    if template_images is None:
-        templates = _load_cutscene_star_templates()
-    else:
-        templates = tuple(template_images)
+    templates = (
+        _load_cutscene_star_templates()
+        if template_images is None
+        else tuple(template_images)
+    )
     if not templates:
         result["reason"] = "star templates unavailable"
         return result
@@ -631,6 +637,11 @@ def detect_virtual_fatal_error(
 
     observations = []
     best_template_score = 0.0
+    tracked_box = None
+    tracked_template = None
+    tracked_mask = None
+    tracked_center = None
+
     for frame_index, frame in enumerate(frames):
         if (
             not isinstance(frame, np.ndarray)
@@ -642,25 +653,62 @@ def detect_virtual_fatal_error(
 
         best = None
         for name, crop, mask in prepared:
-            match = _match_star(frame, crop)
-            if match is not None and (
-                best is None or match[0] > best[0]
-            ):
-                best = (match[0], match[1], name, mask)
-        if best is None:
+            match = _match_star(frame, crop, search_full_frame=True)
+            if match is not None and (best is None or match[0] > best[0]):
+                best = (match[0], match[1], name, mask, crop)
+
+        frame_height, frame_width = frame.shape[:2]
+        accepted_match = None
+        if best is not None:
+            score, box, name, mask, crop = best
+            center = (
+                box[0] + box[2] / 2.0,
+                box[1] + box[3] / 2.0,
+            )
+            if score >= 0.34:
+                if tracked_center is None:
+                    accepted_match = (score, box, name, mask, crop)
+                else:
+                    distance = float(np.linalg.norm(
+                        np.asarray(center, dtype=np.float32)
+                        - np.asarray(tracked_center, dtype=np.float32)
+                    ))
+                    allowed_drift = max(
+                        24.0,
+                        min(frame_width, frame_height) * 0.16,
+                    )
+                    if distance <= allowed_drift:
+                        accepted_match = (score, box, name, mask, crop)
+
+        if accepted_match is not None:
+            score, box, name, mask, crop = accepted_match
+            tracked_box = tuple(int(value) for value in box)
+            tracked_template = name
+            tracked_mask = mask
+            tracked_center = (
+                box[0] + box[2] / 2.0,
+                box[1] + box[3] / 2.0,
+            )
+            tracked_score = float(score)
+        elif tracked_box is not None:
+            # The star can visually disappear when it has the same blue as
+            # the background. Keep sampling its last verified location.
+            box = tracked_box
+            name = tracked_template
+            mask = tracked_mask
+            tracked_score = 0.34
+        else:
             continue
 
-        score, box, template_name, template_mask = best
-        best_template_score = max(best_template_score, float(score))
-        if score < 0.34:
-            continue
-
+        best_template_score = max(best_template_score, tracked_score)
         x, y, width, height = (int(value) for value in box)
+        if x < 0 or y < 0 or x + width > frame_width or y + height > frame_height:
+            continue
         patch = frame[y:y + height, x:x + width, :3]
         if patch.size == 0:
             continue
         resized_mask = cv2.resize(
-            template_mask.astype(np.uint8),
+            mask.astype(np.uint8),
             (width, height),
             interpolation=cv2.INTER_NEAREST,
         ) > 0
@@ -673,36 +721,45 @@ def detect_virtual_fatal_error(
             continue
         star_rgb = np.median(star_pixels, axis=0)
 
-        frame_height, frame_width = frame.shape[:2]
-        margin_x = max(width, int(width * 1.35))
-        margin_y = max(height, int(height * 1.35))
+        # Sample a local ring around the star instead of a distant screen-wide
+        # region. This measures the background independently of the star.
+        margin_x = max(8, int(width * 0.72))
+        margin_y = max(8, int(height * 0.72))
         x0 = max(0, x - margin_x)
         y0 = max(0, y - margin_y)
         x1 = min(frame_width, x + width + margin_x)
         y1 = min(frame_height, y + height + margin_y)
-        background_mask = np.ones((frame_height, frame_width), dtype=bool)
-        background_mask[y0:y1, x0:x1] = False
-        background_pixels = frame[:, :, :3][background_mask]
-        if background_pixels.shape[0] < 64:
+        local_background = frame[y0:y1, x0:x1, :3]
+        if local_background.size == 0:
+            continue
+        background_mask = np.ones(local_background.shape[:2], dtype=bool)
+        inner_x0 = max(0, x - x0)
+        inner_y0 = max(0, y - y0)
+        inner_x1 = min(local_background.shape[1], x + width - x0)
+        inner_y1 = min(local_background.shape[0], y + height - y0)
+        background_mask[inner_y0:inner_y1, inner_x0:inner_x1] = False
+        background_pixels = local_background[background_mask]
+        if background_pixels.shape[0] < 48:
+            # At a frame edge, fall back to the rest of the visible frame.
+            full_mask = np.ones((frame_height, frame_width), dtype=bool)
+            full_mask[y:y + height, x:x + width] = False
+            background_pixels = frame[:, :, :3][full_mask]
+        if background_pixels.shape[0] < 48:
             continue
         background_rgb = np.median(
             background_pixels.astype(np.float32),
             axis=0,
         )
 
-        star_label = _classify_virtual_fatal_color(star_rgb)
-        background_label = _classify_virtual_fatal_color(background_rgb)
         observations.append({
             "frame": frame_index,
-            "center": (
-                x + width / 2.0,
-                y + height / 2.0,
-            ),
-            "score": float(score),
-            "star_label": star_label,
-            "background_label": background_label,
+            "center": tracked_center,
+            "score": float(tracked_score),
+            "star_label": _classify_virtual_fatal_color(star_rgb),
+            "background_label": _classify_virtual_fatal_color(background_rgb),
             "star_rgb": [int(round(value)) for value in star_rgb],
             "background_rgb": [int(round(value)) for value in background_rgb],
+            "box": [int(value) for value in box],
         })
 
     result["template_score"] = best_template_score
@@ -715,116 +772,148 @@ def detect_virtual_fatal_error(
 
     centers = np.asarray([item["center"] for item in observations], dtype=np.float32)
     median_center = np.median(centers, axis=0)
-    frame = next(
+    first_frame = next(
         item for item in frames
         if isinstance(item, np.ndarray) and item.ndim >= 2 and item.size
     )
-    height, width = frame.shape[:2]
-    location_limit = max(12.0, min(width, height) * 0.085)
+    frame_height, frame_width = first_frame.shape[:2]
+    location_limit = max(18.0, min(frame_width, frame_height) * 0.12)
     stable = [
         item for item, center in zip(observations, centers)
         if float(np.linalg.norm(center - median_center)) <= location_limit
     ]
-    if len(stable) < max(4, int(np.ceil(len(observations) * 0.65))):
+    if len(stable) < max(4, int(np.ceil(len(observations) * 0.70))):
         result["reason"] = "star position was not stable enough across the sequence"
         return result
 
     star_labels = [item["star_label"] for item in stable]
     background_labels = [item["background_label"] for item in stable]
-    star_switches, star_color_runs = _sequence_switches(
-        star_labels, {"red", "blue"}
-    )
-    background_switches, background_color_runs = _sequence_switches(
-        background_labels, {"green", "blue"}
-    )
 
-    white_start = any(label == "white" for label in star_labels[:4])
-    has_star_red_blue = (
-        "red" in star_color_runs
-        and "blue" in star_color_runs
+    white_indices = [
+        index for index, label in enumerate(star_labels[:5])
+        if label == "white"
+    ]
+    white_start = bool(white_indices)
+    phase_start = (white_indices[-1] + 1) if white_indices else 0
+
+    star_phase_indices = [
+        index for index in range(phase_start, len(star_labels))
+        if star_labels[index] in ("blue", "green")
+    ]
+    star_phase_sequence = [
+        star_labels[index] for index in star_phase_indices
+    ]
+    star_switches, _star_runs = _sequence_switches(
+        star_phase_sequence, {"blue", "green"}
+    )
+    has_star_blue_green_flicker = (
+        "blue" in star_phase_sequence
+        and "green" in star_phase_sequence
         and star_switches >= 2
     )
-    candidate = white_start and has_star_red_blue
 
-    first_background_phase = next(
+    # The background must remain blue while the star performs its own
+    # blue/green flicker. It is not allowed to start its own transition early.
+    last_star_blue = max(
         (
-            index for index, label in enumerate(background_labels)
-            if label in ("green", "blue")
-        ),
-        None,
-    )
-    star_flicker_end = max(
-        (
-            index for index, label in enumerate(star_labels)
-            if label in ("red", "blue")
+            index for index in star_phase_indices
+            if star_labels[index] == "blue"
         ),
         default=-1,
     )
-    background_phase_after_star = (
-        first_background_phase is not None
-        and first_background_phase >= 2
-        and first_background_phase <= star_flicker_end + 3
-    )
-    background_sequence_valid = (
-        background_phase_after_star
-        and "green" in background_color_runs
-        and "blue" in background_color_runs
-        and background_switches >= 1
+    flicker_indices = [
+        index for index in star_phase_indices if index <= last_star_blue
+    ]
+    flicker_background = [
+        background_labels[index] for index in flicker_indices
+        if background_labels[index] in ("blue", "green")
+    ]
+    background_stayed_blue = (
+        len(flicker_background) >= 2
+        and flicker_background.count("blue") / len(flicker_background) >= 0.65
+        and flicker_background.count("green") <= 1
     )
 
-    final_green_indices = [
-        index for index, label in enumerate(star_labels)
-        if label == "green"
-    ]
+    # The star's final phase begins only after its last blue flicker:
+    # require consecutive green samples from then through the end.
+    final_star_tail = star_labels[last_star_blue + 1:] if last_star_blue >= 0 else []
     final_green_star = (
-        len(final_green_indices) >= 2
-        and final_green_indices[-1] >= len(star_labels) - 3
-        and first_background_phase is not None
-        and final_green_indices[-1] > first_background_phase
+        len(final_star_tail) >= 2
+        and all(label == "green" for label in final_star_tail[-2:])
+        and final_star_tail.count("green") >= 2
     )
+    final_green_start = (
+        last_star_blue + 1
+        if final_green_star and last_star_blue >= 0
+        else None
+    )
+
+    candidate = (
+        white_start
+        and has_star_blue_green_flicker
+        and background_stayed_blue
+    )
+
+    background_phase = []
+    background_switches = 0
+    background_phase_started_after_star = False
+    final_green_background = False
+    if final_green_start is not None:
+        background_phase = background_labels[final_green_start:]
+        background_known = [
+            label for label in background_phase
+            if label in ("blue", "green")
+        ]
+        background_switches, _background_runs = _sequence_switches(
+            background_known, {"blue", "green"}
+        )
+        background_phase_started_after_star = (
+            any(label == "blue" for label in background_known)
+            and any(label == "green" for label in background_known)
+            and background_switches >= 1
+        )
+        final_green_background = (
+            len(background_known) >= 2
+            and all(label == "green" for label in background_known[-2:])
+        )
 
     detected = (
         candidate
-        and background_sequence_valid
         and final_green_star
-        and len(stable) >= 10
+        and background_phase_started_after_star
+        and final_green_background
+        and len(stable) >= 9
     )
+
     result.update({
         "candidate": bool(candidate and not detected),
         "detected": bool(detected),
         "reason": (
             "Virtual: Fatal Error color sequence confirmed"
             if detected else
-            "Virtual: Fatal Error candidate · waiting for background flicker and final green star"
+            "Virtual: Fatal Error candidate · star flicker confirmed; waiting for final green star and background transition"
             if candidate else
-            "white-to-red/blue star flicker sequence not found"
+            "white start, star blue/green flicker, or steady blue background not confirmed"
         ),
-        "star_red_blue_switches": int(star_switches),
-        "background_green_blue_switches": int(background_switches),
-        "white_start": bool(white_start),
-        "background_phase_after_star": bool(background_phase_after_star),
-        "background_sequence_valid": bool(background_sequence_valid),
+        "star_blue_green_switches": int(star_switches),
+        "background_blue_green_switches": int(background_switches),
+        "white_start": white_start,
+        "background_stayed_blue_during_star_flicker": bool(background_stayed_blue),
+        "background_phase_started_after_star": bool(background_phase_started_after_star),
         "final_green_star": bool(final_green_star),
+        "final_green_background": bool(final_green_background),
+        "star_box": list(stable[-1]["box"]),
         "star_trace": [
-            {
-                "color": item["star_label"] or "other",
-                "rgb": item["star_rgb"],
-            }
-            for item in stable[:24]
+            {"color": item["star_label"] or "other", "rgb": item["star_rgb"]}
+            for item in stable[:32]
         ],
         "background_trace": [
-            {
-                "color": item["background_label"] or "other",
-                "rgb": item["background_rgb"],
-            }
-            for item in stable[:24]
+            {"color": item["background_label"] or "other", "rgb": item["background_rgb"]}
+            for item in stable[:32]
         ],
         "stable_frames": len(stable),
         "votes": len(stable),
-        "confidence": (
-            0.98 if detected else
-            0.72 if candidate else 0.0
-        ),
+        "confidence": 0.98 if detected else 0.72 if candidate else 0.0,
     })
     return result
 
