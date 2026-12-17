@@ -5,12 +5,11 @@ This script is designed to run in GitHub Actions or locally:
     py tools/extract_star_references.py
     py tools/extract_star_references.py --max-videos 20
 
-It reads the Wiki's Opening Cutscenes table, queries each file page for its
-original media URL and license metadata, downloads videos temporarily, scans
-the frames for centrally placed star-like shapes, then saves only a few
-star crops and full-context frames. Original videos are not retained.
-
-Files without an explicitly reusable CC-BY/CC-BY-SA license are skipped.
+It reads the Wiki's Opening Cutscenes table, downloads each source video
+temporarily, and scans the frames for centrally placed star-like shapes.
+Only normalized coordinates, timestamps, estimated point counts, and
+visual-shape metadata are written to star_index.json. Source videos and
+still frames are not redistributed by this script.
 """
 from __future__ import annotations
 
