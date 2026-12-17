@@ -26,12 +26,11 @@ py main.py
 - F7 starts monitoring; F8 stops it
 - Park Roblox outside the virtual desktop while keeping it a normal window, then restore its saved position
 - Detect the supplied Roll-button reference image
-- Continuously scan captured Roblox frames for reveal-star silhouettes independently of the Roll-button match
-- Capture the full reveal window after the Roll button disappears
-- Compare reveal frames against locally stored aura images using a fast center-color nearest-match lookup
-- Sample the center color directly, even when star-shape segmentation fails
-- Use the 8-point shape detector as an optional generic signal rather than blocking color matching
-- Show the closest local color match as soon as multiple frames agree
+- Watch for the normal Roll button, then wait for the HUD and full game screen to transition
+- Capture reveal frames only after that UI-transition gate fires
+- Compare the reveal against locally stored aura references using center-color matching
+- Add recognized auras to the current session, increasing duplicates as x2, x3, and so on
+- Show total rolls and unique auras in the Auras session page; counts reset when Jane closes
 - Optional Windows notifications for Roll-button and possible aura matches
 
 ## Build your local aura library
@@ -55,16 +54,11 @@ The local video filename becomes the aura label (for example, `Overseer.mp4` bec
 
 ## Aura reveal recognition
 
-Jane watches the Roblox window, captures reveal frames and first compares their center colors with the local aura database. This quick path does not require the star contour detector to succeed. It then displays the closest local color match when multiple frames agree. The optional shape detector can still report a generic 8-point star alert.
+Jane no longer scans the center of the game during normal gameplay. It first learns the normal screen while the Roll button is visible. After the Roll button disappears for consecutive captures, Jane compares the new frame with that normal-UI frame. It starts reveal sampling only when both the full screen and the outer HUD area have changed substantially, helping distinguish a reveal transition from a momentary missing button.
 
-- **Center color:** samples several small patches around the center of each reveal frame and compares them with the center colors saved from each local star image.
-- **Nearest match:** ranks all local aura references by color similarity; it no longer waits for ORB image-feature matching.
-- **Frame agreement:** checks whether the same local aura is the closest match across multiple frames.
-- **Optional star geometry:** estimates the number of tips for a generic 8-point-star signal, but this is not required for color matching.
+Only after this transition does Jane compare captured frames with the local aura database. A match must meet the local color-similarity and frame-agreement thresholds before it is counted. The similarity percentage is not a calibrated probability, and live Roblox captures are still needed to validate the transition thresholds for each display/UI scale.
 
-Color matching is the primary identification path. It can return the closest local aura even when shape detection fails. The displayed percentage is a color-similarity score, not a calibrated probability; similar-colored auras can be difficult to distinguish without additional reference images.
-
-A weak or inconsistent match is reported as **not identified**. Confidence percentages are similarity/agreement scores for debugging, not calibrated probabilities. Real reveal captures are still needed to tune thresholds and screen-region alignment.
+The **Auras** page is a session log. Each recognized aura appears once, and subsequent copies increase its count (x2, x3, etc.). The summary shows total aura rolls and unique auras found. Counts are kept for the current Jane run and reset when Jane closes; use **Clear session** to reset them manually.
 
 ## Local-only library
 
