@@ -1898,8 +1898,20 @@ class JaneWindow(QMainWindow):
                         chromatic["rarity"] = metadata.get("rarity")
                 return chromatic
 
-            # Retain the Chromatic diagnostics if ordinary aura matching also
-            # fails. This tells us whether the template or RGB stage needs tuning.
+            # A strong multi-color RGB trace is Chromatic-like evidence. Do not
+            # pass these frames to the ordinary color matcher, which can mistake
+            # one momentary purple/red sample for Starscourge or another aura.
+            if chromatic.get("chromatic_candidate"):
+                chromatic["reason"] = (
+                    "strong RGB color cycling detected; ordinary aura fallback suppressed"
+                )
+                return {
+                    "name": None,
+                    "_chromatic_diagnostics": chromatic,
+                }
+
+            # Ordinary aura matching is safe only when the star's color remains
+            # sufficiently stable to rule out an active Chromatic-like cycle.
             if library is not None and library.ready:
                 ordinary = library.recognize(frames)
                 if ordinary is not None:
@@ -1963,13 +1975,26 @@ class JaneWindow(QMainWindow):
                 hist_change = round(
                     float(chromatic_debug.get("hue_histogram_change") or 0.0) * 100
                 )
+                rgb_trace = chromatic_debug.get("rgb_trace") or []
+                rgb_trace_text = " → ".join(
+                    "(" + ", ".join(str(int(channel)) for channel in sample) + ")"
+                    for sample in rgb_trace[:8]
+                )
+                color_shift = round(
+                    float(chromatic_debug.get("rgb_color_shift") or 0.0)
+                )
+                color_path = round(
+                    float(chromatic_debug.get("rgb_color_path") or 0.0)
+                )
                 self.aura_result_label.setText(
                     "Chromatic not confirmed · "
                     f"{reason}\n"
                     f"Template {template_score}% · matched {matched}/{debug_samples} · "
                     f"star samples {color_frames} · RGB shift {rgb_change} · "
+                    f"color shift {color_shift} · color path {color_path} · "
                     f"hue span {hue_span} HSV · sectors {hue_sectors} · "
-                    f"hue motion {hue_motion}"
+                    f"hue motion {hue_motion}\n"
+                    f"RGB trail: {rgb_trace_text or 'unavailable'}"
                 )
                 self.set_monitor_status("Chromatic check · " + reason)
             else:
@@ -2022,9 +2047,18 @@ class JaneWindow(QMainWindow):
         if result.get("recognition_basis") == "chromatic_star_rgb":
             rgb_change = round(float(result.get("rgb_change") or 0.0))
             hue_change = round(float(result.get("hue_change") or 0.0))
+            color_shift = round(float(result.get("rgb_color_shift") or 0.0))
+            color_path = round(float(result.get("rgb_color_path") or 0.0))
+            rgb_trace = result.get("rgb_trace") or []
+            rgb_trace_text = " → ".join(
+                "(" + ", ".join(str(int(channel)) for channel in sample) + ")"
+                for sample in rgb_trace[:8]
+            )
             detail = (
                 f"Star template {similarity}% · RGB shift {rgb_change} · "
-                f"hue shift {hue_change}° · {votes}/{samples} frames"
+                f"color shift {color_shift} · color path {color_path} · "
+                f"hue shift {hue_change}° · {votes}/{samples} frames\n"
+                f"RGB trail: {rgb_trace_text or 'unavailable'}"
             )
         else:
             detail = (
