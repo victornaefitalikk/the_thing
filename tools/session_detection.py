@@ -537,6 +537,297 @@ def detect_matrix_overdrive(
     })
     return result
 
+
+def _classify_virtual_fatal_color(rgb, tolerance=78.0):
+    """Classify a sampled RGB triplet against the supplied Virtual: Fatal Error colors."""
+    color = np.asarray(rgb, dtype=np.float32).reshape(-1)[:3]
+    if color.size < 3:
+        return None
+    if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
+        return "white"
+
+    palette = {
+        "red": np.array([0xCC, 0x3D, 0x3D], dtype=np.float32),
+        "blue": np.array([0x3D, 0x4B, 0xCC], dtype=np.float32),
+        "green": np.array([0x3D, 0xCC, 0x4B], dtype=np.float32),
+    }
+    name, distance = min(
+        (
+            (key, float(np.linalg.norm(color - target)))
+            for key, target in palette.items()
+        ),
+        key=lambda item: item[1],
+    )
+    return name if distance <= tolerance else None
+
+
+def _sequence_switches(labels, allowed):
+    """Count color changes after ignoring unclassified/other frames."""
+    sequence = [label for label in labels if label in allowed]
+    return sum(
+        1 for previous, current in zip(sequence, sequence[1:])
+        if previous != current
+    ), sequence
+
+
+def detect_virtual_fatal_error(
+    frames: list[np.ndarray],
+    template_images=None,
+    include_diagnostics: bool = True,
+) -> dict:
+    """Recognize Virtual: Fatal Error from its ordered star/background color sequence.
+
+    Sequence supplied by the user:
+      1. white star;
+      2. star flickers between #CC3D3D and #3D4BCC;
+      3. background flickers between #3DCC4B and #3D4BCC;
+      4. the star settles on #3DCC4B.
+
+    A candidate is returned after phase 2, allowing the UI to keep sampling
+    instead of prematurely naming Matrix/Chromatic from an intermediate frame.
+    """
+    result = {
+        "detected": False,
+        "candidate": False,
+        "reason": "not enough frames to verify the sequence",
+        "samples": 0,
+        "star_trace": [],
+        "background_trace": [],
+        "star_red_blue_switches": 0,
+        "background_green_blue_switches": 0,
+        "white_start": False,
+        "final_green_star": False,
+        "template_score": 0.0,
+    }
+    if not isinstance(frames, (list, tuple)) or len(frames) < 4:
+        return result
+
+    from tools.chromatic_detection import (
+        _load_chromatic_star_template,
+        _make_star_mask,
+        _match_star,
+    )
+
+    if template_images is None:
+        templates = _load_cutscene_star_templates()
+    else:
+        templates = tuple(template_images)
+    if not templates:
+        result["reason"] = "star templates unavailable"
+        return result
+
+    prepared = []
+    for name, crop in templates:
+        if not isinstance(crop, np.ndarray) or crop.size == 0:
+            continue
+        if crop.ndim == 3:
+            crop = cv2.cvtColor(crop[:, :, :3], cv2.COLOR_RGB2GRAY)
+        mask = _make_star_mask(crop)
+        if mask is not None and mask.size:
+            prepared.append((str(name), crop, mask))
+    if not prepared:
+        result["reason"] = "no usable star template"
+        return result
+
+    observations = []
+    best_template_score = 0.0
+    for frame_index, frame in enumerate(frames):
+        if (
+            not isinstance(frame, np.ndarray)
+            or frame.size == 0
+            or frame.ndim != 3
+            or frame.shape[2] < 3
+        ):
+            continue
+
+        best = None
+        for name, crop, mask in prepared:
+            match = _match_star(frame, crop)
+            if match is not None and (
+                best is None or match[0] > best[0]
+            ):
+                best = (match[0], match[1], name, mask)
+        if best is None:
+            continue
+
+        score, box, template_name, template_mask = best
+        best_template_score = max(best_template_score, float(score))
+        if score < 0.34:
+            continue
+
+        x, y, width, height = (int(value) for value in box)
+        patch = frame[y:y + height, x:x + width, :3]
+        if patch.size == 0:
+            continue
+        resized_mask = cv2.resize(
+            template_mask.astype(np.uint8),
+            (width, height),
+            interpolation=cv2.INTER_NEAREST,
+        ) > 0
+        if int(np.count_nonzero(resized_mask)) < 20:
+            continue
+
+        star_pixels = patch[resized_mask].astype(np.float32)
+        star_pixels = star_pixels[np.max(star_pixels, axis=1) >= 32]
+        if star_pixels.shape[0] < 12:
+            continue
+        star_rgb = np.median(star_pixels, axis=0)
+
+        frame_height, frame_width = frame.shape[:2]
+        margin_x = max(width, int(width * 1.35))
+        margin_y = max(height, int(height * 1.35))
+        x0 = max(0, x - margin_x)
+        y0 = max(0, y - margin_y)
+        x1 = min(frame_width, x + width + margin_x)
+        y1 = min(frame_height, y + height + margin_y)
+        background_mask = np.ones((frame_height, frame_width), dtype=bool)
+        background_mask[y0:y1, x0:x1] = False
+        background_pixels = frame[:, :, :3][background_mask]
+        if background_pixels.shape[0] < 64:
+            continue
+        background_rgb = np.median(
+            background_pixels.astype(np.float32),
+            axis=0,
+        )
+
+        star_label = _classify_virtual_fatal_color(star_rgb)
+        background_label = _classify_virtual_fatal_color(background_rgb)
+        observations.append({
+            "frame": frame_index,
+            "center": (
+                x + width / 2.0,
+                y + height / 2.0,
+            ),
+            "score": float(score),
+            "star_label": star_label,
+            "background_label": background_label,
+            "star_rgb": [int(round(value)) for value in star_rgb],
+            "background_rgb": [int(round(value)) for value in background_rgb],
+        })
+
+    result["template_score"] = best_template_score
+    result["samples"] = len(observations)
+    if len(observations) < 4:
+        result["reason"] = (
+            f"star was reliably sampled in only {len(observations)} frames"
+        )
+        return result
+
+    centers = np.asarray([item["center"] for item in observations], dtype=np.float32)
+    median_center = np.median(centers, axis=0)
+    frame = next(
+        item for item in frames
+        if isinstance(item, np.ndarray) and item.ndim >= 2 and item.size
+    )
+    height, width = frame.shape[:2]
+    location_limit = max(12.0, min(width, height) * 0.085)
+    stable = [
+        item for item, center in zip(observations, centers)
+        if float(np.linalg.norm(center - median_center)) <= location_limit
+    ]
+    if len(stable) < max(4, int(np.ceil(len(observations) * 0.65))):
+        result["reason"] = "star position was not stable enough across the sequence"
+        return result
+
+    star_labels = [item["star_label"] for item in stable]
+    background_labels = [item["background_label"] for item in stable]
+    star_switches, star_color_runs = _sequence_switches(
+        star_labels, {"red", "blue"}
+    )
+    background_switches, background_color_runs = _sequence_switches(
+        background_labels, {"green", "blue"}
+    )
+
+    white_start = any(label == "white" for label in star_labels[:4])
+    has_star_red_blue = (
+        "red" in star_color_runs
+        and "blue" in star_color_runs
+        and star_switches >= 2
+    )
+    candidate = white_start and has_star_red_blue
+
+    first_background_phase = next(
+        (
+            index for index, label in enumerate(background_labels)
+            if label in ("green", "blue")
+        ),
+        None,
+    )
+    star_flicker_end = max(
+        (
+            index for index, label in enumerate(star_labels)
+            if label in ("red", "blue")
+        ),
+        default=-1,
+    )
+    background_phase_after_star = (
+        first_background_phase is not None
+        and first_background_phase >= 2
+        and first_background_phase <= star_flicker_end + 3
+    )
+    background_sequence_valid = (
+        background_phase_after_star
+        and "green" in background_color_runs
+        and "blue" in background_color_runs
+        and background_switches >= 1
+    )
+
+    final_green_indices = [
+        index for index, label in enumerate(star_labels)
+        if label == "green"
+    ]
+    final_green_star = (
+        len(final_green_indices) >= 2
+        and final_green_indices[-1] >= len(star_labels) - 3
+        and first_background_phase is not None
+        and final_green_indices[-1] > first_background_phase
+    )
+
+    detected = (
+        candidate
+        and background_sequence_valid
+        and final_green_star
+        and len(stable) >= 10
+    )
+    result.update({
+        "candidate": bool(candidate and not detected),
+        "detected": bool(detected),
+        "reason": (
+            "Virtual: Fatal Error color sequence confirmed"
+            if detected else
+            "Virtual: Fatal Error candidate · waiting for background flicker and final green star"
+            if candidate else
+            "white-to-red/blue star flicker sequence not found"
+        ),
+        "star_red_blue_switches": int(star_switches),
+        "background_green_blue_switches": int(background_switches),
+        "white_start": bool(white_start),
+        "background_phase_after_star": bool(background_phase_after_star),
+        "background_sequence_valid": bool(background_sequence_valid),
+        "final_green_star": bool(final_green_star),
+        "star_trace": [
+            {
+                "color": item["star_label"] or "other",
+                "rgb": item["star_rgb"],
+            }
+            for item in stable[:24]
+        ],
+        "background_trace": [
+            {
+                "color": item["background_label"] or "other",
+                "rgb": item["background_rgb"],
+            }
+            for item in stable[:24]
+        ],
+        "stable_frames": len(stable),
+        "votes": len(stable),
+        "confidence": (
+            0.98 if detected else
+            0.72 if candidate else 0.0
+        ),
+    })
+    return result
+
 def analyze_star_color_gradient(frame_rgb, box) -> dict:
     """Measure a star's radial color gradient, including white cores and colored rays.
 
