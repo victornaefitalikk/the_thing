@@ -112,7 +112,7 @@ class CustomAuraReferenceTests(unittest.TestCase):
 
         self.assertIsNotNone(result)
         self.assertEqual(result["name"], "Magenta Aura")
-        self.assertEqual(result["recognition_basis"], "center_color")
+        self.assertEqual(result["recognition_basis"], "center_color_grid")
         self.assertGreater(result["visual_score"], 0.90)
 
     def test_recognizer_finds_aura_when_reveal_star_is_slightly_off_center(self):
