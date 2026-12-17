@@ -56,7 +56,7 @@ from tools.add_custom_aura_reference import (
     add_reference as save_custom_aura_reference,
     parse_rarity_denominator,
 )
-from tools.session_detection import detect_star_cutscene
+from tools.session_detection import analyze_star_color_gradient, detect_star_cutscene
 from tools.chromatic_detection import detect_chromatic_star, inspect_star_frame
 
 
@@ -1498,10 +1498,43 @@ class JaneWindow(QMainWindow):
                 self._last_roll_ui_frame = None
                 score = round(float(star.get("template_score") or 0.0) * 100)
                 dark = round(float(star.get("dark_ratio") or 0.0) * 100)
+
+                # Color is captured only after the cheap grayscale star +
+                # backdrop test passes twice. This keeps routine monitoring
+                # lightweight while allowing mixed white/colored star gradients.
+                gradient = {}
+                if self.roblox_window_handle:
+                    _color_gray, color_frame, _source, _minimized = capture_window_frame(
+                        self.roblox_window_handle, include_color=True
+                    )
+                    if color_frame is not None:
+                        color_height, color_width = color_frame.shape[:2]
+                        color_scale = min(
+                            1.0, 960.0 / max(color_width, color_height)
+                        )
+                        if color_scale < 1.0:
+                            color_frame = cv2.resize(
+                                color_frame,
+                                (
+                                    max(1, round(color_width * color_scale)),
+                                    max(1, round(color_height * color_scale)),
+                                ),
+                                interpolation=cv2.INTER_AREA,
+                            )
+                        gradient = analyze_star_color_gradient(
+                            color_frame, star.get("box")
+                        )
+                star["color_gradient"] = gradient
+                gradient_text = (
+                    " · white core + colored rays"
+                    if gradient.get("detected")
+                    else ""
+                )
                 self.aura_result_label.setText(
                     "Star cutscene detected · "
                     f"{star.get('template', 'star')} template {score}% · "
-                    f"dark background {dark}% · Roll button not required"
+                    f"dark background {dark}%{gradient_text} · "
+                    "Roll button not required"
                 )
                 self.set_monitor_status(
                     "Reveal cutscene detected · sampling star/RGB frames"
