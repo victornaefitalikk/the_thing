@@ -80,6 +80,37 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(library.auras[0]["name"], "Recognizer Test Aura")
         self.assertEqual(library.auras[0]["rarity"], 1234567)
 
+    def test_recognizer_uses_fast_center_color_nearest_match(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library_dir = root / "library"
+
+            for name, color in (
+                ("Magenta Aura", (230, 35, 210)),
+                ("Blue Aura", (30, 70, 235)),
+            ):
+                source = root / f"{name.replace(' ', '_')}.png"
+                image = np.zeros((120, 120, 3), dtype=np.uint8)
+                cv2.rectangle(image, (38, 38), (82, 82), color, -1)
+                self.assertTrue(cv2.imwrite(str(source), image))
+                add_reference(source, name, 1000000, library_dir)
+
+            library = AuraReferenceLibrary(library_dir)
+            frames = []
+            for _ in range(4):
+                frame = np.zeros((450, 800, 3), dtype=np.uint8)
+                cv2.rectangle(
+                    frame, (360, 185), (440, 265), (230, 35, 210), -1
+                )
+                frames.append(frame)
+
+            result = library.recognize(frames)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Magenta Aura")
+        self.assertEqual(result["recognition_basis"], "center_color")
+        self.assertGreater(result["visual_score"], 0.90)
+
     def test_recognizer_ignores_externally_sourced_images(self):
         with tempfile.TemporaryDirectory() as temporary:
             library_dir = Path(temporary)
