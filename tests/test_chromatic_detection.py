@@ -102,6 +102,38 @@ class ChromaticDetectionTests(unittest.TestCase):
         )
         self.assertIsNone(result)
 
+    def test_green_brightness_flicker_is_not_chromatic(self):
+        # A normal green aura may pulse brighter/darker. RGB magnitude changes
+        # a lot, but hue remains green and must not trigger Chromatic.
+        frames = make_frames([
+            (0, 110, 0),
+            (0, 220, 0),
+            (0, 150, 0),
+            (0, 255, 0),
+            (0, 125, 0),
+        ])
+        result = detect_chromatic_star(
+            frames,
+            template_image=self.template,
+            minimum_template_score=0.20,
+        )
+        self.assertIsNone(result)
+
+    def test_small_green_hue_jitter_is_not_chromatic(self):
+        frames = make_frames([
+            (0, 255, 0),
+            (12, 255, 0),
+            (0, 255, 18),
+            (8, 255, 0),
+            (0, 245, 12),
+        ])
+        result = detect_chromatic_star(
+            frames,
+            template_image=self.template,
+            minimum_template_score=0.20,
+        )
+        self.assertIsNone(result)
+
     def test_missing_template_does_not_claim_a_match(self):
         frames = make_frames([
             (255, 35, 35),
