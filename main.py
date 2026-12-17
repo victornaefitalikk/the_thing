@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QInputDialog,
     QPushButton,
     QStackedWidget,
     QStyle,
@@ -49,6 +50,10 @@ from PySide6.QtWidgets import (
 )
 
 from aura_recognition import AuraReferenceLibrary, detect_rare_roll
+from tools.add_custom_aura_reference import (
+    add_reference as save_custom_aura_reference,
+    parse_rarity_denominator,
+)
 
 
 class WorkerSignals(QObject):
@@ -782,6 +787,7 @@ class JaneWindow(QMainWindow):
         self.aura_sync_process = None
         self.cutscene_import_process = None
         self._cutscene_import_summary = ""
+        self._custom_aura_summary = ""
         self._registered_hotkeys = []
         self._hotkey_user32 = None
         self._hotkey_message_type = None
@@ -1466,6 +1472,9 @@ class JaneWindow(QMainWindow):
             if self._cutscene_import_summary:
                 message = f"{message} · {self._cutscene_import_summary}"
                 self._cutscene_import_summary = ""
+            if self._custom_aura_summary:
+                message = f"{message} · {self._custom_aura_summary}"
+                self._custom_aura_summary = ""
             self._set_aura_library_status(message)
         else:
             message = (
@@ -1474,6 +1483,9 @@ class JaneWindow(QMainWindow):
             if self._cutscene_import_summary:
                 message = f"{message} · {self._cutscene_import_summary}"
                 self._cutscene_import_summary = ""
+            if self._custom_aura_summary:
+                message = f"{message} · {self._custom_aura_summary}"
+                self._custom_aura_summary = ""
             self._set_aura_library_status(message)
 
     def on_aura_library_load_failed(self, message):
@@ -1542,6 +1554,89 @@ class JaneWindow(QMainWindow):
             )
             return
         self._set_aura_library_status("Wiki references downloaded · loading images…")
+        self.load_aura_library_async()
+
+    def add_custom_aura_reference(self):
+        """Save one personal star image with its aura name and base rarity."""
+        if self._aura_library_loading:
+            self._set_aura_library_status(
+                "Wait until the aura library finishes loading, then add your reference."
+            )
+            return
+        if (
+            self.aura_sync_process is not None
+            and self.aura_sync_process.state() != QProcess.ProcessState.NotRunning
+        ) or (
+            self.cutscene_import_process is not None
+            and self.cutscene_import_process.state()
+            != QProcess.ProcessState.NotRunning
+        ):
+            self._set_aura_library_status(
+                "Finish the current library task before adding a custom aura."
+            )
+            return
+
+        image_path, _selected_filter = QFileDialog.getOpenFileName(
+            self,
+            "Choose the aura star image",
+            str(
+                Path.home() / "Pictures"
+                if (Path.home() / "Pictures").is_dir()
+                else Path.home()
+            ),
+            (
+                "Images (*.png *.jpg *.jpeg *.webp *.bmp);;"
+                "All files (*)"
+            ),
+        )
+        if not image_path:
+            return
+
+        aura_name, accepted = QInputDialog.getText(
+            self,
+            "Add personal aura reference",
+            "Aura name:",
+        )
+        if not accepted:
+            return
+        aura_name = aura_name.strip()
+        if not aura_name:
+            QMessageBox.warning(
+                self,
+                "Aura name required",
+                "Enter the aura's name before saving the image.",
+            )
+            return
+
+        rarity_text, accepted = QInputDialog.getText(
+            self,
+            "Aura rarity",
+            "Base rarity denominator (example: 45000000 for 1 in 45,000,000):",
+        )
+        if not accepted:
+            return
+        try:
+            rarity = parse_rarity_denominator(rarity_text)
+            result = save_custom_aura_reference(
+                image_path,
+                aura_name,
+                rarity,
+                BASE_DIR / "assets" / "aura_library",
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                "Could not add aura reference",
+                str(exc),
+            )
+            return
+
+        self._custom_aura_summary = (
+            f"Saved {result['name']} · 1 in {result['rarity']:,}"
+        )
+        self._set_aura_library_status(
+            f"{self._custom_aura_summary} · reloading references…"
+        )
         self.load_aura_library_async()
 
     def start_cutscene_import(self):
@@ -2215,6 +2310,19 @@ class JaneWindow(QMainWindow):
         sync_aura_button.setFixedWidth(250)
         sync_aura_button.clicked.connect(self.start_aura_library_sync)
 
+        add_aura_button = MotionButton("Add aura reference")
+        add_aura_button.setObjectName("PrimaryButton")
+        add_aura_button.set_motion_icon_size(16)
+        add_aura_button.setFixedWidth(250)
+        add_aura_button.clicked.connect(self.add_custom_aura_reference)
+
+        add_aura_note = QLabel(
+            "Add your own star image, aura name and base rarity. "
+            "The reference stays in this Jane folder."
+        )
+        add_aura_note.setObjectName("SmallMuted")
+        add_aura_note.setWordWrap(True)
+
         import_cutscene_button = MotionButton("Import cutscene videos")
         import_cutscene_button.setObjectName("SecondaryButton")
         import_cutscene_button.set_motion_icon_size(16)
@@ -2249,6 +2357,8 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(self.notify_aura_checkbox)
         card_layout.addSpacing(4)
         card_layout.addWidget(sync_aura_button, 0, Qt.AlignLeft)
+        card_layout.addWidget(add_aura_button, 0, Qt.AlignLeft)
+        card_layout.addWidget(add_aura_note)
         card_layout.addWidget(import_cutscene_button, 0, Qt.AlignLeft)
         card_layout.addWidget(import_cutscene_note)
         card_layout.addWidget(self.aura_sync_status_label)
