@@ -535,6 +535,19 @@ def detect_chromatic_star(
         default=0.0,
     )
     median_saturation = float(np.median([item["saturation"] for item in stable]))
+    base_hue_distance = min(
+        (_hue_distance(hue, CHROMATIC_BASE_HUE) for hue in hues),
+        default=180.0,
+    )
+    base_hue_match = (
+        not has_chromatic_reference
+        or base_hue_distance <= CHROMATIC_BASE_HUE_TOLERANCE
+    )
+    template_votes = {}
+    for item in stable:
+        name = item["template_name"]
+        template_votes[name] = template_votes.get(name, 0) + 1
+    winning_template = max(template_votes, key=template_votes.get)
 
     hue_sectors = {
         int((float(hue) % 180.0) // 20.0)
@@ -559,6 +572,10 @@ def detect_chromatic_star(
         "hue_motion": hue_motion,
         "hue_histogram_change": histogram_change,
         "median_saturation": median_saturation,
+        "chromatic_base_hue": CHROMATIC_BASE_HUE,
+        "chromatic_base_hue_distance": base_hue_distance,
+        "chromatic_base_color_match": base_hue_match,
+        "template_variant": winning_template,
         "stable_frames": len(stable),
     })
 
@@ -570,8 +587,13 @@ def detect_chromatic_star(
         and len(hue_sectors) >= 3
         and hue_motion >= 36.0
         and sequential_hue_steps >= 4
+        and base_hue_match
     )
     if not animated:
+        if not base_hue_match:
+            return failed(
+                "RGB sweep did not pass near the provided Chromatic base-color sample"
+            )
         return failed(
             "star matched, but no sustained multi-color hue sweep was detected"
         )
@@ -592,6 +614,8 @@ def detect_chromatic_star(
         "tier": None,
         "rarity": None,
         "recognition_basis": "chromatic_star_rgb",
+        "template_variant": winning_template,
+        "chromatic_base_hue_distance": base_hue_distance,
         "confidence": average_template_score,
         "visual_score": average_template_score,
         "stability": len(stable) / max(1, len(observations)),
