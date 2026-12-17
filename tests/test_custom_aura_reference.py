@@ -115,6 +115,33 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(result["recognition_basis"], "center_color")
         self.assertGreater(result["visual_score"], 0.90)
 
+    def test_recognizer_finds_aura_when_reveal_star_is_slightly_off_center(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library_dir = root / "library"
+            source = root / "Magenta_Aura.png"
+            reference = np.zeros((120, 120, 3), dtype=np.uint8)
+            cv2.circle(reference, (60, 60), 35, (210, 35, 230), -1)
+            self.assertTrue(cv2.imwrite(str(source), reference))
+            add_reference(source, "Magenta Aura", 1000000, library_dir)
+            library = AuraReferenceLibrary(library_dir)
+
+            frames = []
+            for _ in range(5):
+                frame = np.zeros((450, 800, 3), dtype=np.uint8)
+                # Center at roughly 62% width and 44% height.
+                cv2.circle(frame, (496, 198), 34, (230, 35, 210), -1)
+                frames.append(frame)
+
+            result = library.recognize(frames)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Magenta Aura")
+        self.assertEqual(result["recognition_basis"], "center_color_grid")
+        self.assertGreater(result["visual_score"], 0.78)
+        self.assertGreaterEqual(result["votes"], 3)
+        self.assertEqual(result["match_position"], [62, 44])
+
     def test_recognizer_ignores_externally_sourced_images(self):
         with tempfile.TemporaryDirectory() as temporary:
             library_dir = Path(temporary)
