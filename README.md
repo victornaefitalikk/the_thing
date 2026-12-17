@@ -54,14 +54,14 @@ Jane recognizes known EXALTED video filenames from its local cutscene index. For
 
 Jane's EXALTED pass reads the cutscene video titles listed by the Sol's RNG Wiki, downloads each source video temporarily, and samples at **2.0 seconds**. It only checks **4.0 seconds** when the 2-second frame has no star candidate.
 
-The pass currently covers the nine EXALTED cutscenes listed in the Wiki source table. It prints each result to the GitHub Actions log and saves:
+The curated dataset currently lists 22 EXALTED cutscenes. The extraction pass records candidate star geometry and source metadata; it does not commit the source videos or still frames.
 
 ```text
 assets/aura_library/stars/exalted_star_data.json
 assets/aura_library/stars/EXALTED_STAR_REPORT.md
 ```
 
-The JSON records the selected sample second, frame index, star-point estimate, hue, pixel and normalized bounding boxes, center coordinates, and source file page. Source videos and still frames are not committed. A detection is a computer-vision candidate, not confirmed ground truth; inspect the report and compare it with real Roblox captures before using it as an exact aura identifier.
+The JSON records sampled timestamps, star-point estimates, hue, bounding boxes, center coordinates, and source file details. A detection is a computer-vision candidate, not confirmed ground truth; compare it with real Roblox captures before using it as an exact aura identifier.
 
 The EXALTED names and their corresponding video filenames are also listed in `assets/aura_library/aura_names.json`. Add reveal screenshots under `assets/aura_library/custom/references/` when building exact aura references.
 
