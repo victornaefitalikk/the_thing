@@ -3,19 +3,74 @@
   "tier": "EXALTED",
   "source_tier_page": "https://sol-rng.fandom.com/wiki/Auras#EXALTED",
   "source_cutscene_page": "https://sol-rng.fandom.com/wiki/Opening_Cutscenes",
-  "built_at": "2026-12-17T00:30:35.678685+00:00",
+  "built_at": "2026-12-17T00:34:43.815902+00:00",
   "sampling_policy": {
     "first_choice_seconds": 2.0,
     "fallback_seconds": 4.0,
-    "fallback_only_when_first_has_no_candidate": true
+    "fallback_only_when_first_has_no_candidate": true,
+    "lullaby_dark_star_fallback": "temporal motion detection in central region"
+  },
+  "aura_name_validation": {
+    "source": "https://solsrngwiki.com/wiki/auras/",
+    "validated_count": 9,
+    "names": [
+      {
+        "name": "Starscourge",
+        "display_name": "STARSCOURGE",
+        "verified": true
+      },
+      {
+        "name": "Sailor",
+        "display_name": "Sailor",
+        "verified": true
+      },
+      {
+        "name": "Hurricane",
+        "display_name": "Hurricane",
+        "verified": true
+      },
+      {
+        "name": "Sirius",
+        "display_name": "Sirius",
+        "verified": true
+      },
+      {
+        "name": "Arcane: Legacy",
+        "display_name": "A r c a n e : Legacy",
+        "verified": true
+      },
+      {
+        "name": "Lullaby",
+        "display_name": "Lullaby",
+        "verified": true
+      },
+      {
+        "name": "Chromatic",
+        "display_name": "CHROMATIC",
+        "verified": true
+      },
+      {
+        "name": "Aviator",
+        "display_name": "★ AVIATOR ★",
+        "verified": true
+      },
+      {
+        "name": "Blizzard",
+        "display_name": "Blizzard",
+        "verified": true
+      }
+    ]
   },
   "videos_listed": 9,
-  "videos_with_star_candidate": 8,
+  "videos_with_star_candidate": 9,
   "temporary_video_bytes_analyzed": 44546939,
   "entries": [
     {
       "aura": "Starscourge",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "STARSCOURGE",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "StarscourgeOpeningEon1.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:StarscourgeOpeningEon1.mp4",
       "status": "star_candidate_found",
@@ -36,6 +91,9 @@
           "duration_seconds": 12.647,
           "detection": {
             "points_estimate": 7,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "detection_method": "shape segmentation",
             "hue_hsv": 0.0,
             "bbox_px": [
               412,
@@ -62,6 +120,9 @@
       "selected_sample": 2.0,
       "star": {
         "points_estimate": 7,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "detection_method": "shape segmentation",
         "hue_hsv": 0.0,
         "bbox_px": [
           412,
@@ -93,6 +154,9 @@
     {
       "aura": "Sailor",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Sailor",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "SailorEon1Cs.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:SailorEon1Cs.mp4",
       "status": "star_candidate_found",
@@ -113,6 +177,9 @@
           "duration_seconds": 12.0,
           "detection": {
             "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "detection_method": "shape segmentation",
             "hue_hsv": 111.0,
             "bbox_px": [
               397,
@@ -139,6 +206,9 @@
       "selected_sample": 2.0,
       "star": {
         "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "detection_method": "shape segmentation",
         "hue_hsv": 111.0,
         "bbox_px": [
           397,
@@ -170,6 +240,9 @@
     {
       "aura": "Hurricane",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Hurricane",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "HurricaneEon1Cs.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:HurricaneEon1Cs.mp4",
       "status": "star_candidate_found",
@@ -190,6 +263,9 @@
           "duration_seconds": 12.267,
           "detection": {
             "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "detection_method": "shape segmentation",
             "hue_hsv": null,
             "bbox_px": [
               404,
@@ -216,6 +292,9 @@
       "selected_sample": 2.0,
       "star": {
         "points_estimate": 5,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "detection_method": "shape segmentation",
         "hue_hsv": null,
         "bbox_px": [
           404,
@@ -247,6 +326,9 @@
     {
       "aura": "Sirius",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Sirius",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "SiriusOpening.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:SiriusOpening.mp4",
       "status": "star_candidate_found",
@@ -267,6 +349,9 @@
           "duration_seconds": 12.067,
           "detection": {
             "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "detection_method": "shape segmentation",
             "hue_hsv": 14.0,
             "bbox_px": [
               384,
@@ -293,6 +378,9 @@
       "selected_sample": 2.0,
       "star": {
         "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "detection_method": "shape segmentation",
         "hue_hsv": 14.0,
         "bbox_px": [
           384,
@@ -324,6 +412,9 @@
     {
       "aura": "Arcane: Legacy",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "A r c a n e : Legacy",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "LarcaneEon1Cs.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:LarcaneEon1Cs.mp4",
       "status": "star_candidate_found",
@@ -344,6 +435,9 @@
           "duration_seconds": 12.333,
           "detection": {
             "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "detection_method": "shape segmentation",
             "hue_hsv": 115.0,
             "bbox_px": [
               384,
@@ -370,6 +464,9 @@
       "selected_sample": 2.0,
       "star": {
         "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "detection_method": "shape segmentation",
         "hue_hsv": 115.0,
         "bbox_px": [
           384,
@@ -401,9 +498,12 @@
     {
       "aura": "Lullaby",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Lullaby",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "Lullaby_Cutscene.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Lullaby_Cutscene.mp4",
-      "status": "no_star_candidate_at_2s_or_4s",
+      "status": "star_candidate_found",
       "attempts": [
         {
           "ok": true,
@@ -419,40 +519,74 @@
             720
           ],
           "duration_seconds": 10.172,
-          "detection": null,
-          "reason": "No star-shaped candidate passed the visual threshold."
-        },
-        {
-          "ok": true,
-          "requested_second": 4.0,
-          "actual_timestamp_ms": 4000,
-          "frame_index": 396,
-          "frame_size": [
-            900,
-            506
-          ],
-          "original_frame_size": [
-            1280,
-            720
-          ],
-          "duration_seconds": 10.172,
-          "detection": null,
-          "reason": "No star-shaped candidate passed the visual threshold."
+          "detection": {
+            "points_estimate": 8,
+            "points_basis": "wiki_description",
+            "color": "black",
+            "detection_method": "central temporal-motion fallback",
+            "hue_hsv": null,
+            "bbox_px": [
+              427,
+              213,
+              52,
+              73
+            ],
+            "bbox_normalized": [
+              0.474444,
+              0.420949,
+              0.057778,
+              0.144269
+            ],
+            "center_normalized": [
+              0.503333,
+              0.493083
+            ],
+            "score": 0.6112,
+            "solidity": null,
+            "mask_mode": "dark_temporal_motion"
+          }
         }
       ],
-      "selected_sample": null,
-      "star": null,
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 8,
+        "points_basis": "wiki_description",
+        "color": "black",
+        "detection_method": "central temporal-motion fallback",
+        "hue_hsv": null,
+        "bbox_px": [
+          427,
+          213,
+          52,
+          73
+        ],
+        "bbox_normalized": [
+          0.474444,
+          0.420949,
+          0.057778,
+          0.144269
+        ],
+        "center_normalized": [
+          0.503333,
+          0.493083
+        ],
+        "score": 0.6112,
+        "solidity": null,
+        "mask_mode": "dark_temporal_motion"
+      },
       "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/6/68/Lullaby_Cutscene.mp4/revision/latest?cb=20250727174357",
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 9336284,
-      "reason": "No star candidate passed at either requested sample time."
+      "video_bytes_analyzed": 9336284
     },
     {
       "aura": "Chromatic",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "CHROMATIC",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "Chromatic_eon_1.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Chromatic_eon_1.mp4",
       "status": "star_candidate_found",
@@ -473,6 +607,9 @@
           "duration_seconds": 9.567,
           "detection": {
             "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "detection_method": "shape segmentation",
             "hue_hsv": 152.0,
             "bbox_px": [
               410,
@@ -499,6 +636,9 @@
       "selected_sample": 2.0,
       "star": {
         "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "detection_method": "shape segmentation",
         "hue_hsv": 152.0,
         "bbox_px": [
           410,
@@ -530,6 +670,9 @@
     {
       "aura": "Aviator",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "★ AVIATOR ★",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "AviatorCs.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:AviatorCs.mp4",
       "status": "star_candidate_found",
@@ -550,6 +693,9 @@
           "duration_seconds": 11.567,
           "detection": {
             "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "detection_method": "shape segmentation",
             "hue_hsv": 16.0,
             "bbox_px": [
               392,
@@ -576,6 +722,9 @@
       "selected_sample": 2.0,
       "star": {
         "points_estimate": 5,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "detection_method": "shape segmentation",
         "hue_hsv": 16.0,
         "bbox_px": [
           392,
@@ -607,6 +756,9 @@
     {
       "aura": "Blizzard",
       "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Blizzard",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
       "video_file": "BlizzardOpening.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:BlizzardOpening.mp4",
       "status": "star_candidate_found",
@@ -627,6 +779,9 @@
           "duration_seconds": 8.95,
           "detection": {
             "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "detection_method": "shape segmentation",
             "hue_hsv": 102.0,
             "bbox_px": [
               417,
@@ -653,6 +808,9 @@
       "selected_sample": 2.0,
       "star": {
         "points_estimate": 5,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "detection_method": "shape segmentation",
         "hue_hsv": 102.0,
         "bbox_px": [
           417,
