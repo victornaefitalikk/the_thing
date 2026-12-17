@@ -393,6 +393,11 @@ def detect_chromatic_star(
         "hue_change": 0.0,
         "hue_histogram_change": 0.0,
         "median_saturation": 0.0,
+        "rgb_color_shift": 0.0,
+        "rgb_color_path": 0.0,
+        "rgb_color_steps": 0,
+        "chromatic_candidate": False,
+        "rgb_trace": [],
         "samples": len(frames) if isinstance(frames, (list, tuple)) else 0,
     }
 
@@ -403,22 +408,37 @@ def detect_chromatic_star(
     if not isinstance(frames, (list, tuple)) or len(frames) < 3:
         return failed("fewer than 3 frames captured")
 
-    has_chromatic_reference = template_image is None
+    has_chromatic_reference = False
     template_images = []
     if template_image is not None:
         if isinstance(template_image, np.ndarray):
             template_images.append(("provided", template_image))
-    else:
-        path = Path(template_path) if template_path else _default_template_path()
-        if path is not None and path.is_file():
+    elif template_path is not None:
+        # An explicitly supplied template path is used as requested by tests
+        # and diagnostic callers; do not silently mix in the Chromatic asset.
+        path = Path(template_path)
+        if path.is_file():
             primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
             if primary_image is not None:
                 primary_crop = _extract_star_crop(primary_image)
                 if primary_crop is not None:
                     template_images.append(("general", primary_crop))
+    else:
+        # In normal app mode the dedicated Chromatic template takes priority.
+        # Using only one template keeps the tracked box/mask consistent across
+        # frames and prevents per-frame template switching from moving the crop.
         chromatic_reference = _load_chromatic_star_template()
         if chromatic_reference is not None:
             template_images.append(("Chromatic", chromatic_reference))
+            has_chromatic_reference = True
+        else:
+            path = _default_template_path()
+            if path is not None and path.is_file():
+                primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+                if primary_image is not None:
+                    primary_crop = _extract_star_crop(primary_image)
+                    if primary_crop is not None:
+                        template_images.append(("general", primary_crop))
 
     if not template_images:
         return failed("star template file not found or could not be loaded")
@@ -508,8 +528,12 @@ def detect_chromatic_star(
         item for item, center in zip(observations, centers)
         if float(np.linalg.norm(center - median_center)) <= location_limit
     ]
-    if len(stable) < 3:
-        return failed(f"star position was unstable across frames ({len(stable)} stable)")
+    minimum_stable_frames = max(5, int(np.ceil(len(frames) * 0.40)))
+    if len(stable) < minimum_stable_frames:
+        return failed(
+            f"star position was unstable or missing across frames "
+            f"({len(stable)}/{len(frames)} stable; need {minimum_stable_frames})"
+        )
 
     hues = [item["hue"] for item in stable]
     rgb_values = np.asarray([item["rgb"] for item in stable], dtype=np.float32)
@@ -530,6 +554,28 @@ def detect_chromatic_star(
          for second in rgb_values[index + 1:]),
         default=0.0,
     )
+    # Normalize RGB by total intensity before measuring color movement.
+    # This rejects brightness pulsing (same hue, different brightness) while
+    # retaining real red/green/blue/purple transitions.
+    rgb_totals = np.maximum(rgb_values.sum(axis=1, keepdims=True), 1.0)
+    chromaticity = (rgb_values / rgb_totals) * 255.0
+    rgb_chroma_steps = np.linalg.norm(np.diff(chromaticity, axis=0), axis=1)
+    rgb_color_shift = max(
+        (float(np.linalg.norm(first - second))
+         for index, first in enumerate(chromaticity)
+         for second in chromaticity[index + 1:]),
+        default=0.0,
+    )
+    rgb_color_path = float(np.sum(rgb_chroma_steps))
+    rgb_color_steps = int(np.count_nonzero(rgb_chroma_steps >= 8.0))
+    trace_count = min(8, len(rgb_values))
+    trace_indices = np.linspace(
+        0, len(rgb_values) - 1, num=trace_count, dtype=int
+    )
+    rgb_trace = [
+        [int(round(float(channel))) for channel in rgb_values[index]]
+        for index in trace_indices
+    ]
     histogram_change = max(
         (
             float(np.sum(np.abs(first - second)) / 2.0)
@@ -569,6 +615,10 @@ def detect_chromatic_star(
 
     diagnostics.update({
         "rgb_change": rgb_change,
+        "rgb_color_shift": rgb_color_shift,
+        "rgb_color_path": rgb_color_path,
+        "rgb_color_steps": rgb_color_steps,
+        "rgb_trace": rgb_trace,
         "hue_change": hue_change,
         "hue_span": hue_span,
         "hue_sectors": len(hue_sectors),
@@ -585,8 +635,28 @@ def detect_chromatic_star(
 
     # Require a genuine multi-color sweep inside the star mask. RGB/brightness
     # changes alone are deliberately insufficient.
+    # A candidate is deliberately broader than a final identification.
+    # If the star is clearly cycling through different hues, do not let an
+    # ordinary one-frame color matcher mislabel it as Starscourge/another aura.
+    chromatic_candidate = (
+        median_saturation >= 60.0
+        and rgb_color_shift >= 48.0
+        and rgb_color_path >= 70.0
+        and rgb_color_steps >= 3
+        and hue_span >= 22.0
+        and len(hue_sectors) >= 2
+        and hue_motion >= 24.0
+        and sequential_hue_steps >= 3
+    )
+    diagnostics["chromatic_candidate"] = chromatic_candidate
+
+    # Final confirmation requires a larger, sustained color sweep across the
+    # star, plus the supplied Chromatic base-color anchor when available.
     animated = (
         median_saturation >= 60.0
+        and rgb_color_shift >= 72.0
+        and rgb_color_path >= 110.0
+        and rgb_color_steps >= 4
         and hue_span >= 35.0
         and len(hue_sectors) >= 3
         and hue_motion >= 36.0
@@ -594,6 +664,10 @@ def detect_chromatic_star(
         and base_hue_match
     )
     if not animated:
+        if chromatic_candidate:
+            return failed(
+                "strong RGB color cycling detected; waiting for full Chromatic confirmation"
+            )
         if not base_hue_match:
             return failed(
                 "RGB sweep did not pass near the provided Chromatic base-color sample"
@@ -627,6 +701,10 @@ def detect_chromatic_star(
         "samples": len(observations),
         "star_template_score": average_template_score,
         "rgb_change": rgb_change,
+        "rgb_color_shift": rgb_color_shift,
+        "rgb_color_path": rgb_color_path,
+        "rgb_color_steps": rgb_color_steps,
+        "rgb_trace": rgb_trace,
         "hue_change": hue_change,
         "hue_span": hue_span,
         "hue_sectors": len(hue_sectors),
