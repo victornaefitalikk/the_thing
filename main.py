@@ -251,8 +251,8 @@ def window_is_minimized(window_handle):
         return False
 
 
-def _frame_from_qimage(image):
-    """Convert a captured Qt image to grayscale and RGB recognition frames."""
+def _frame_from_qimage(image, include_color=True):
+    """Convert a captured Qt image to grayscale, with optional RGB pixels."""
     if image is None or image.isNull():
         return None, None
 
@@ -264,6 +264,10 @@ def _frame_from_qimage(image):
         gray_image.height(), gray_image.bytesPerLine()
     )
     gray = gray_rows[:, :gray_image.width()].copy()
+    if gray.size == 0 or float(np.std(gray)) < 1.2:
+        return None, None
+    if not include_color:
+        return gray, None
 
     rgb_image = image.convertToFormat(QImage.Format.Format_RGB888)
     rgb_bits = rgb_image.constBits()
@@ -275,14 +279,8 @@ def _frame_from_qimage(image):
     rgb = rgb_rows[:, :rgb_image.width() * 3].reshape(
         rgb_image.height(), rgb_image.width(), 3
     ).copy()
-
-    if gray.size == 0 or float(np.std(gray)) < 1.2:
-        return None, None
-
     return gray, rgb
-
-
-def _capture_with_printwindow(window_handle):
+def _capture_with_printwindow(window_handle, include_color=True):
     """Capture a window into grayscale and RGB arrays using Windows GDI."""
     if sys.platform != "win32" or not window_handle:
         return None, None
@@ -410,6 +408,8 @@ def _capture_with_printwindow(window_handle):
         gray = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
         if gray.size == 0 or float(np.std(gray)) < 1.2:
             return None, None
+        if not include_color:
+            return gray, None
 
         rgb = cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
         return gray, rgb
@@ -427,7 +427,7 @@ def _capture_with_printwindow(window_handle):
             user32.ReleaseDC(None, screen_dc)
 
 
-def capture_window_frame(window_handle):
+def capture_window_frame(window_handle, include_color=True):
     """Capture grayscale for the Roll button and RGB for aura recognition."""
     if not window_handle:
         return None, None, "Window not found", False
@@ -436,7 +436,7 @@ def capture_window_frame(window_handle):
     offscreen = window_is_offscreen(window_handle)
 
     if offscreen and not minimized:
-        gray, color = _capture_with_printwindow(window_handle)
+        gray, color = _capture_with_printwindow(window_handle, include_color=include_color)
         if gray is not None:
             return gray, color, "PrintWindow · parked off-screen", False
         return (
@@ -446,7 +446,7 @@ def capture_window_frame(window_handle):
         )
 
     if minimized:
-        gray, color = _capture_with_printwindow(window_handle)
+        gray, color = _capture_with_printwindow(window_handle, include_color=include_color)
         if gray is not None:
             return gray, color, "PrintWindow · minimized", True
         return (
@@ -459,13 +459,13 @@ def capture_window_frame(window_handle):
         for screen in QGuiApplication.screens():
             pixmap = screen.grabWindow(int(window_handle))
             if not pixmap.isNull():
-                gray, color = _frame_from_qimage(pixmap.toImage())
+                gray, color = _frame_from_qimage(pixmap.toImage(), include_color=include_color)
                 if gray is not None:
                     return gray, color, "Window capture", False
     except (RuntimeError, ValueError, TypeError):
         pass
 
-    gray, color = _capture_with_printwindow(window_handle)
+    gray, color = _capture_with_printwindow(window_handle, include_color=include_color)
     if gray is not None:
         return gray, color, "PrintWindow", False
 
@@ -1314,7 +1314,7 @@ class JaneWindow(QMainWindow):
             return
 
         screenshot, _color, capture_source, _minimized = capture_window_frame(
-            window_handle
+            window_handle, include_color=False
         )
         if screenshot is None:
             self.aura_result_label.setText(
@@ -1329,7 +1329,7 @@ class JaneWindow(QMainWindow):
         if matched:
             self._roll_match_hits += 1
             self._roll_match_misses = 0
-            self._last_roll_ui_frame = screenshot.copy()
+            self._last_roll_ui_frame = screenshot
             if not self._roll_button_visible and self._roll_match_hits >= 2:
                 self._roll_button_visible = True
                 self._roll_button_was_seen = True
@@ -1645,7 +1645,7 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_attempts += 1
         if color is not None:
             height, width = color.shape[:2]
-            scale = min(1.0, 900.0 / max(width, height))
+            scale = min(1.0, 640.0 / max(width, height))
             if scale < 1.0:
                 color = cv2.resize(
                     color,
@@ -1672,7 +1672,7 @@ class JaneWindow(QMainWindow):
         self.aura_capture_timer.stop()
         self._aura_reveal_pending = False
         frames = [
-            frame.copy()
+            frame
             for frame in self._aura_reveal_frames
             if isinstance(frame, np.ndarray) and frame.size
         ]
