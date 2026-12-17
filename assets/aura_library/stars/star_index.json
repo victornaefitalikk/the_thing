@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "source_page": "https://sol-rng.fandom.com/wiki/Opening_Cutscenes",
-  "built_at": "2026-12-17T00:07:40.492174+00:00",
+  "built_at": "2026-12-17T00:22:02.197765+00:00",
   "method": "Temporary video analysis; only star bounding boxes, normalized coordinates, timestamps, estimated point counts, and color/shape metrics are stored. Source clips and still frames are not stored.",
   "videos_listed": 80,
   "videos_scanned": 79,
