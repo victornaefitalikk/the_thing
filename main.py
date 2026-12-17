@@ -1219,6 +1219,7 @@ class JaneWindow(QMainWindow):
         details = QLabel(
             f"Result: {result['reason']}\n"
             f"Template correlation: {result['template_score']:.1%} (acceptance threshold: 42%)\n"
+            f"Template: {result.get('template_name', 'unknown')}\n"
             f"Position / size: {result['box'] or 'not found'}\n"
             f"Sample RGB: {result['rgb'] or 'unavailable'}\n"
             f"Hue: {result['hue'] if result['hue'] is not None else '—'}  ·  "
