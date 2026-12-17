@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from aura_recognition import AuraReferenceLibrary
+from aura_recognition import AuraReferenceLibrary, detect_rare_roll
 
 
 class WorkerSignals(QObject):
@@ -1240,6 +1240,7 @@ class JaneWindow(QMainWindow):
         self._roll_match_misses = 0
         self._aura_reveal_pending = False
         self._aura_reveal_frames = []
+        self._rare_roll_detection = None
         self.aura_capture_timer.stop()
         self.update_start_button()
         self.set_monitor_status("Looking for the Roblox window…")
@@ -1477,6 +1478,27 @@ class JaneWindow(QMainWindow):
         if elapsed >= 2.05 or len(self._aura_reveal_frames) >= 12:
             self.finish_aura_reveal()
 
+    def show_rare_roll_detected(self, detection):
+        points = detection.get("star_points")
+        shape = f"{points}-point star" if points else "reveal star"
+        message = (
+            f"Rare roll detected · {shape}\n"
+            "Aura not identified yet · waiting for a strong visual match."
+        )
+        self.aura_result_label.setText(message)
+        self.set_monitor_status("Rare roll detected · aura identity unconfirmed")
+
+        notify = self.user_settings.value(
+            "macro/notify_aura", True, type=bool
+        )
+        if notify and self.tray_icon is not None:
+            self.tray_icon.showMessage(
+                "Rare roll detected",
+                f"{shape} detected. Jane has not identified the aura yet.",
+                QSystemTrayIcon.MessageIcon.Information,
+                6500,
+            )
+
     def finish_aura_reveal(self, reason=None):
         if not self._aura_reveal_pending:
             return
@@ -1491,20 +1513,34 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status(reason)
             return
 
-        if self.aura_library is None or not self.aura_library.ready:
-            message = "Reveal captured · sync the Wiki aura library before identification."
-            self.aura_result_label.setText(message)
-            self.set_monitor_status("Reveal captured · aura library unavailable")
-            return
+        # Generic reveal detection is independent of the named aura library.
+        # It can still alert when a specific aura reference is unavailable.
+        rare_detection = detect_rare_roll(frames)
+        self._rare_roll_detection = rare_detection
 
         if len(frames) < 4:
-            message = "Reveal captured, but not enough fresh frames were available."
-            self.aura_result_label.setText(message)
-            self.set_monitor_status("Aura verification incomplete · insufficient frames")
+            if rare_detection:
+                self.show_rare_roll_detected(rare_detection)
+            else:
+                message = "Reveal captured, but not enough fresh frames were available."
+                self.aura_result_label.setText(message)
+                self.set_monitor_status("Aura verification incomplete · insufficient frames")
+            return
+
+        if self.aura_library is None or not self.aura_library.ready:
+            if rare_detection:
+                self.show_rare_roll_detected(rare_detection)
+            else:
+                message = (
+                    "Reveal captured · no reliable star pattern found. "
+                    "Sync the aura library to enable exact identification."
+                )
+                self.aura_result_label.setText(message)
+                self.set_monitor_status("Reveal captured · aura library unavailable")
             return
 
         self.set_monitor_status(
-            f"Comparing {len(frames)} reveal frames with Wiki references…"
+            f"Comparing {len(frames)} reveal frames with aura references…"
         )
         worker = FunctionWorker(
             lambda library=self.aura_library, samples=frames: library.recognize(samples)
@@ -1516,38 +1552,75 @@ class JaneWindow(QMainWindow):
 
     def on_aura_recognition_finished(self, result):
         self._aura_recognition_worker = None
+        rare_detection = getattr(self, "_rare_roll_detection", None)
+
         if result is None:
-            message = "Aura not identified · visual evidence was not consistent enough."
-            self.aura_result_label.setText(message)
-            self.set_monitor_status("Reveal checked · no reliable aura match")
+            if rare_detection:
+                self.show_rare_roll_detected(rare_detection)
+            else:
+                message = "Aura not identified · visual evidence was not consistent enough."
+                self.aura_result_label.setText(message)
+                self.set_monitor_status("Reveal checked · no reliable aura match")
             return
 
         name = result["name"]
         tier = result.get("tier") or "Tier unavailable"
         similarity = round(float(result["visual_score"]) * 100)
         stability = round(float(result["stability"]) * 100)
+        margin = float(result.get("margin") or 0.0)
         points = result.get("star_points")
         star_text = f" · {points}-point star" if points else ""
+
+        # Exact names require substantially stronger evidence than a broad
+        # candidate. These thresholds are conservative starting points and
+        # still need real in-game validation before being treated as certainty.
+        strongly_identified = (
+            similarity >= 72
+            and stability >= 80
+            and margin >= 0.08
+            and int(result.get("votes") or 0) >= 5
+        )
+
+        if not strongly_identified:
+            if rare_detection:
+                self.show_rare_roll_detected(rare_detection)
+                return
+            message = (
+                f"Possible match: {name} · {tier}\n"
+                f"Not confirmed · similarity {similarity}% · "
+                f"frame agreement {stability}%{star_text}"
+            )
+            self.aura_result_label.setText(message)
+            self.set_monitor_status("Possible aura candidate · not confirmed")
+            return
+
+        rarity = result.get("rarity")
+        rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
         message = (
-            f"Possible aura: {name} · {tier}\n"
-            f"Visual similarity {similarity}% · frame agreement {stability}%{star_text}"
+            f"Aura identified: {name} · {tier}{rarity_text}\n"
+            f"Strong visual match {similarity}% · "
+            f"frame agreement {stability}%{star_text}"
         )
         self.aura_result_label.setText(message)
-        self.set_monitor_status(f"Possible aura match · {name}")
+        self.set_monitor_status(f"Aura identified · {name}")
 
         notify = self.user_settings.value(
             "macro/notify_aura", True, type=bool
         )
         if notify and self.tray_icon is not None:
             self.tray_icon.showMessage(
-                "Possible aura match",
-                f"{name} · {tier} · visual similarity {similarity}%",
+                "Aura identified",
+                f"{name} · {tier}{rarity_text}",
                 QSystemTrayIcon.MessageIcon.Information,
-                6000,
+                6500,
             )
 
     def on_aura_recognition_failed(self, message):
         self._aura_recognition_worker = None
+        rare_detection = getattr(self, "_rare_roll_detection", None)
+        if rare_detection:
+            self.show_rare_roll_detected(rare_detection)
+            return
         self.aura_result_label.setText(f"Aura verification failed: {message}")
         self.set_monitor_status("Aura verification failed")
 
