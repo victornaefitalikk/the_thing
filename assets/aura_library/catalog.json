@@ -1,10 +1,8 @@
 {
-  "schema_version": 6,
-  "source_wiki": "https://sol-rng.fandom.com/wiki/Opening_Cutscenes",
-  "synced_at": "2026-12-16T23:55:35.705119+00:00",
+  "schema_version": 7,
+  "local_only": true,
+  "updated_at": null,
   "aura_count": 0,
   "image_count": 0,
-  "auras": [],
-  "star_reference_count": 0,
-  "star_source_page": "https://sol-rng.fandom.com/wiki/Opening_Cutscenes"
+  "auras": []
 }
