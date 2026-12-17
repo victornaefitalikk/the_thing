@@ -26,27 +26,29 @@ py main.py
 - F7 starts monitoring; F8 stops it
 - Park Roblox outside the virtual desktop while keeping it a normal window, then restore its saved position
 - Detect the supplied Roll-button reference image
-- Capture a short color-frame sequence after the Roll button disappears
+- Continuously scan captured Roblox frames for reveal-star silhouettes, independently of the Roll-button match
+- Capture the full reveal window after the Roll button disappears
+- Import local cutscene videos and extract star crops plus full-frame background screenshots
 - Compare reveal frames against Wiki aura artwork and sampled opening-cutscene frames
 - Verify candidates across multiple frames using color, image features, star geometry and background appearance
 - Optional Windows notifications for Roll-button and possible aura matches
 
 ## Build the aura reference library
 
-Open Jane → Settings → **Sync aura references from Wiki**.
+Open Jane → Settings → **Sync aura references from Wiki** to retrieve the artwork that the Wiki makes available. Some Fandom media requests may be rejected with HTTP 403; Jane reports those files as unavailable instead of trying to bypass the restriction.
 
-The synchronizer reads aura profile pages from the Sol's RNG Rolling Simulator archive. Those pages show separate Collection and In-game artwork and link to their Opening Cutscene video sources.
+For cutscene videos saved on your computer, use **Import cutscene videos** in the same Settings panel. Select one or more MP4, WebM, MKV, AVI or MOV files. Jane reads them in place and saves up to three high-scoring reference samples per clip:
+- Full-frame screenshots containing the star and its animated background.
+- Padded star crops for closer visual comparison.
 
-Jane downloads available aura reference images and, where the original file page has reusable license metadata, the linked cutscene videos. It extracts a small number of still frames from each cutscene and deletes the temporary video file. The resulting local catalog is stored in:
+The original video files are not copied into Jane or uploaded. The extracted images and their local source filename/timestamp are stored in:
 
 ```text
 assets/aura_library/catalog.json
-assets/aura_library/images/
-assets/aura_library/cutscenes/
-assets/aura_library/ATTRIBUTION.md
+assets/aura_library/images/imported_cutscenes/
 ```
 
-The synchronizer has per-video and total download limits. A video without usable source metadata, a supported license, or a decodable format is skipped and reported in the catalog warnings. The original Wiki file page and available author/license details are retained with each asset.
+Jane recognizes known EXALTED video filenames from its local cutscene index. For other clips, use the aura name as the video filename (for example, `Overseer.mp4`) so it can be labeled correctly.
 
 ### EXALTED opening-star data
 
@@ -65,7 +67,7 @@ The EXALTED names and their corresponding video filenames are also listed in `as
 
 ## Aura reveal recognition
 
-Jane treats the Roll button as the trigger. Once it has been seen and then disappears, Jane captures roughly two seconds of fresh color frames. It compares the sequence against the local reference library instead of trusting one screenshot.
+Jane treats the Roll button as the trigger. Jane scans recent live Roblox frames independently of the Roll-button template, then captures the full reveal window after the Roll button disappears. It compares the sequence against the local reference library instead of trusting one screenshot.
 
 The comparison uses:
 - Aura artwork and dominant color distribution
