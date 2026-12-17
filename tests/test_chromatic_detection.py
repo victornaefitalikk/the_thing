@@ -69,6 +69,30 @@ class ChromaticDetectionTests(unittest.TestCase):
         )
         self.template = cv2.GaussianBlur(self.template, (15, 15), 3.0)
 
+    def test_extracted_template_crop_centers_the_star(self):
+        height, width = 600, 900
+        template = np.full((height, width, 3), 12, dtype=np.uint8)
+        center = (round(width * 0.46), round(height * 0.43))
+        vertices = []
+        for index in range(16):
+            angle = -math.pi / 2 + index * math.pi / 8
+            radius = 145 if index % 2 == 0 else 38
+            vertices.append([
+                round(center[0] + radius * math.cos(angle)),
+                round(center[1] + radius * math.sin(angle)),
+            ])
+        cv2.fillPoly(template, [np.asarray(vertices, dtype=np.int32)], (245, 245, 245))
+        template = cv2.GaussianBlur(template, (11, 11), 2.0)
+
+        crop = _extract_star_crop(template)
+        self.assertIsNotNone(crop)
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        ys, xs = np.where(gray >= 80)
+        star_center_x = float(xs.mean())
+        star_center_y = float(ys.mean())
+        self.assertLess(abs(star_center_x - crop.shape[1] / 2), crop.shape[1] * 0.12)
+        self.assertLess(abs(star_center_y - crop.shape[0] / 2), crop.shape[0] * 0.12)
+
     def test_detects_star_with_rgb_color_changes(self):
         frames = make_frames([
             (255, 35, 35),
