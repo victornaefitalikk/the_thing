@@ -55,6 +55,7 @@ from tools.add_custom_aura_reference import (
     parse_rarity_denominator,
 )
 from tools.session_detection import detect_reveal_transition
+from tools.chromatic_detection import detect_chromatic_star
 
 
 class WorkerSignals(QObject):
@@ -1687,24 +1688,6 @@ class JaneWindow(QMainWindow):
             self.on_aura_recognition_finished(recognition_result)
             return
 
-        if self._aura_library_loading:
-            message = (
-                "Reveal detected, but the local aura library is still loading. "
-                "This reveal was not counted."
-            )
-            self.aura_result_label.setText(message)
-            self.set_monitor_status("Reveal checked · library still loading")
-            return
-
-        if self.aura_library is None or not self.aura_library.ready:
-            message = (
-                "Reveal detected, but the local aura library is empty. "
-                "Add a star reference in Settings."
-            )
-            self.aura_result_label.setText(message)
-            self.set_monitor_status("Reveal checked · no local aura references")
-            return
-
         if len(frames) < 3:
             message = (
                 "Reveal detected, but not enough fresh frames were captured."
@@ -1722,27 +1705,51 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Reveal checked · previous check still running")
             return
 
-        # Capture the library object and immutable frame copies for this one
-        # pass. Recognition happens off the UI thread and is never repeated
-        # for the same reveal.
+        # Check the special Chromatic template + animated RGB signal first.
+        # This path does not depend on a user-added aura reference library.
+        # If it is not Chromatic, fall back to the ordinary local color matcher.
         library = self.aura_library
-        worker = FunctionWorker(
-            lambda: library.recognize(frames)
-        )
+
+        def recognize_reveal():
+            chromatic = detect_chromatic_star(frames)
+            if chromatic is not None:
+                if library is not None:
+                    metadata = next(
+                        (
+                            aura for aura in library.auras
+                            if str(aura.get("name", "")).casefold() == "chromatic"
+                        ),
+                        None,
+                    )
+                    if metadata is not None:
+                        chromatic["tier"] = metadata.get("tier")
+                        chromatic["rarity"] = metadata.get("rarity")
+                return chromatic
+
+            if library is not None and library.ready:
+                return library.recognize(frames)
+            return None
+
+        worker = FunctionWorker(recognize_reveal)
         self._aura_recognition_worker = worker
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            f"Reveal captured · checking {len(library.auras)} local auras once…"
+            "Reveal captured · checking Chromatic star/RGB animation"
+            + (
+                f" and {len(library.auras)} local auras…"
+                if library is not None and library.ready
+                else "…"
+            )
         )
-        self.set_monitor_status("Checking local aura library · one pass")
+        self.set_monitor_status("Checking star template and RGB animation · one pass")
         self.thread_pool.start(worker)
 
     def on_aura_recognition_finished(self, result):
         self._aura_recognition_worker = None
         if result is None:
             self.aura_result_label.setText(
-                "Aura not identified · no reliable local color match."
+                "Aura not identified · no Chromatic RGB animation or reliable local color match."
             )
             self.set_monitor_status("Reveal checked · aura not identified")
             return
@@ -1787,10 +1794,20 @@ class JaneWindow(QMainWindow):
         count = self.record_aura_found(result)
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
+        if result.get("recognition_basis") == "chromatic_star_rgb":
+            rgb_change = round(float(result.get("rgb_change") or 0.0))
+            hue_change = round(float(result.get("hue_change") or 0.0))
+            detail = (
+                f"Star template {similarity}% · RGB shift {rgb_change} · "
+                f"hue shift {hue_change}° · {votes}/{samples} frames"
+            )
+        else:
+            detail = (
+                f"Local color match {similarity}% · {votes}/{samples} frames"
+            )
         self.aura_result_label.setText(
             f"Aura found: {name} · {tier}{rarity_text}\n"
-            f"Local color match {similarity}% · {votes}/{samples} frames · "
-            f"session count x{count}"
+            f"{detail} · session count x{count}"
         )
         self.set_monitor_status(f"Aura found · {name} (x{count})")
 
