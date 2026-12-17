@@ -1,6 +1,7 @@
 """Synthetic unit tests for Jane's live reveal-star detector."""
 import math
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -54,6 +55,18 @@ class StarDetectionTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["star_points"], 5)
         self.assertGreaterEqual(result["votes"], 3)
+
+    def test_point_estimate_can_vary_by_one_between_frames(self):
+        frames = [np.zeros((40, 40, 3), dtype=np.uint8) for _ in range(4)]
+        observations = [(4, 120.0), (5, 121.0), (4, 119.0), (5, 120.0)]
+        with patch(
+            "aura_recognition._detect_star_geometry",
+            side_effect=observations,
+        ):
+            result = detect_rare_roll(frames)
+        self.assertIsNotNone(result)
+        self.assertIn(result["star_points"], (4, 5))
+        self.assertEqual(result["votes"], 4)
 
     def test_off_center_shape_is_not_accepted(self):
         frame = make_star(
