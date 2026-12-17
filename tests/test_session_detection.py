@@ -180,19 +180,23 @@ class RevealTransitionTests(unittest.TestCase):
             "green": (61, 204, 75),
             "dark": (12, 12, 12),
         }
+        # The star is deliberately offset from screen center. It flickers
+        # blue/green while the surrounding background remains blue; only after
+        # the star settles green does the background flicker and settle green.
         sequence = [
             ("white", "dark"),
             ("white", "dark"),
-            ("red", "dark"),
-            ("blue", "dark"),
-            ("red", "dark"),
-            ("blue", "dark"),
-            ("blue", "green"),
             ("blue", "blue"),
-            ("red", "green"),
+            ("green", "blue"),
+            ("blue", "blue"),
+            ("green", "blue"),
             ("blue", "blue"),
             ("green", "blue"),
             ("green", "blue"),
+            ("green", "green"),
+            ("green", "blue"),
+            ("green", "green"),
+            ("green", "green"),
         ]
         frames = []
         for star_name, background_name in sequence:
@@ -204,7 +208,7 @@ class RevealTransitionTests(unittest.TestCase):
                 [np.asarray(points, dtype=np.int32)],
                 palette[star_name],
             )
-            frame[100:260, 240:400] = star
+            frame[35:195, 420:580] = star
             frames.append(frame)
         return frames, template
 
@@ -216,9 +220,12 @@ class RevealTransitionTests(unittest.TestCase):
         )
         self.assertTrue(result["detected"], result)
         self.assertEqual(result["reason"], "Virtual: Fatal Error color sequence confirmed")
-        self.assertGreaterEqual(result["star_red_blue_switches"], 2)
-        self.assertGreaterEqual(result["background_green_blue_switches"], 1)
+        self.assertGreaterEqual(result["star_blue_green_switches"], 2)
+        self.assertGreaterEqual(result["background_blue_green_switches"], 1)
+        self.assertTrue(result["background_stayed_blue_during_star_flicker"])
         self.assertTrue(result["final_green_star"])
+        self.assertTrue(result["final_green_background"])
+        self.assertNotEqual(result["star_box"][0] + result["star_box"][2] / 2, 320)
 
     def test_virtual_fatal_error_candidate_is_held_before_background_phase(self):
         frames, template = self._virtual_fatal_frames()
@@ -229,11 +236,12 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertFalse(result["detected"], result)
         self.assertTrue(result["candidate"], result)
         self.assertTrue(result["white_start"])
+        self.assertTrue(result["background_stayed_blue_during_star_flicker"])
 
     def test_virtual_fatal_error_rejects_wrong_phase_order(self):
         frames, template = self._virtual_fatal_frames()
-        # The green star appears before the required background sequence.
-        wrong_order = frames[:6] + frames[-2:] + frames[6:10]
+        # The background changes green before the star has finished flickering.
+        wrong_order = frames[:6] + frames[9:11] + frames[6:9]
         result = detect_virtual_fatal_error(
             wrong_order,
             template_images=[("test", template)],
