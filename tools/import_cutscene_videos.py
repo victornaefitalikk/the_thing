@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import locally selected Sol's RNG cutscene videos into Jane's image library.
+"""Import locally selected cutscene videos into Jane's image library.
 
 Videos are read in place and are not copied into the repository. For each
 recognized star, this tool stores:
@@ -21,9 +21,9 @@ import cv2
 import numpy as np
 
 try:
-    from .extract_star_references import detect_star
+    from .star_detection import detect_star
 except ImportError:  # Running as a standalone script from the tools directory.
-    from extract_star_references import detect_star
+    from star_detection import detect_star
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,41 +50,10 @@ def clean_aura_name(file_stem: str) -> str:
     return value or "Unknown Aura"
 
 
-def load_known_video_metadata(library_dir: Path) -> dict[str, dict]:
-    """Map known EXALTED video filenames to their curated aura metadata."""
-    path = library_dir / "stars" / "exalted_star_data.json"
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-
-    lookup = {}
-    for entry in payload.get("entries", []):
-        video_name = entry.get("video_file") or entry.get("file_name")
-        aura_name = entry.get("aura")
-        if video_name and aura_name:
-            lookup[Path(str(video_name)).name.casefold()] = entry
-    return lookup
-
-
-def resolve_aura(video_path: Path, known_metadata: dict[str, dict]) -> dict:
-    """Resolve aura name, tier and rarity from the known filename where possible."""
-    matched = known_metadata.get(video_path.name.casefold())
-    if matched:
-        rarity = (matched.get("rarity") or {}).get("denominator")
-        return {
-            "name": matched.get("aura") or clean_aura_name(video_path.stem),
-            "slug": safe_slug(matched.get("aura") or video_path.stem),
-            "tier": matched.get("tier"),
-            "rarity": rarity,
-        }
-
-    return {
-        "name": clean_aura_name(video_path.stem),
-        "slug": safe_slug(video_path.stem),
-        "tier": None,
-        "rarity": None,
-    }
+def resolve_aura(video_path: Path) -> dict:
+    """Use only the selected local filename as the aura label."""
+    name = clean_aura_name(video_path.stem)
+    return {"name": name, "slug": safe_slug(name), "tier": None, "rarity": None}
 
 
 def choose_spaced_hits(
@@ -174,6 +143,7 @@ def scan_video(video_path: Path) -> list[dict]:
                 "padded_bbox": None,
                 "points": None,
                 "hue": None,
+                "center_hsv": None,
                 "mask_mode": "context_only",
                 "context_only": True,
             })
@@ -191,14 +161,19 @@ def ensure_catalog(library_dir: Path) -> dict:
             raise RuntimeError(f"Could not read the existing aura catalog: {exc}") from exc
     else:
         catalog = {
-            "schema_version": 5,
-            "source_wiki": "https://sol-rng.fandom.com/wiki/Auras",
-            "synced_at": datetime.now(timezone.utc).isoformat(),
+            "schema_version": 7,
+            "local_only": True,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
             "aura_count": 0,
             "image_count": 0,
             "auras": [],
         }
 
+    catalog.pop("source_wiki", None)
+    catalog.pop("star_source_page", None)
+    catalog.pop("star_reference_count", None)
+    catalog["schema_version"] = 7
+    catalog["local_only"] = True
     catalog.setdefault("auras", [])
     return catalog
 
@@ -283,6 +258,7 @@ def save_reference_images(
             "timestamp_ms": timestamp_ms,
             "star_points": hit.get("points"),
             "star_hue": hit.get("hue"),
+            "center_hsv": hit.get("center_hsv"),
             "mask_mode": hit.get("mask_mode"),
         })
         saved += 1
@@ -318,6 +294,7 @@ def save_reference_images(
                 "timestamp_ms": timestamp_ms,
                 "star_points": hit.get("points"),
                 "star_hue": hit.get("hue"),
+                "center_hsv": hit.get("center_hsv"),
                 "mask_mode": hit.get("mask_mode"),
             })
             saved += 1
@@ -336,7 +313,6 @@ def atomic_write_json(path: Path, payload: dict) -> None:
 
 def import_videos(video_paths: list[Path], library_dir: Path) -> dict:
     library_dir.mkdir(parents=True, exist_ok=True)
-    known_metadata = load_known_video_metadata(library_dir)
     catalog = ensure_catalog(library_dir)
 
     results = []
@@ -352,7 +328,7 @@ def import_videos(video_paths: list[Path], library_dir: Path) -> dict:
             results.append({"file": str(video_path), "error": "Unsupported format"})
             continue
 
-        metadata = resolve_aura(video_path, known_metadata)
+        metadata = resolve_aura(video_path)
         print(f"Reading {video_path.name} as {metadata['name']}…", flush=True)
         try:
             hits = scan_video(video_path)
@@ -406,7 +382,10 @@ def import_videos(video_paths: list[Path], library_dir: Path) -> dict:
                 "error": str(exc),
             })
 
-    catalog["synced_at"] = datetime.now(timezone.utc).isoformat()
+    catalog["updated_at"] = datetime.now(timezone.utc).isoformat()
+    catalog["local_only"] = True
+    catalog.pop("source_wiki", None)
+    catalog.pop("star_source_page", None)
     catalog["aura_count"] = len(catalog.get("auras", []))
     catalog["image_count"] = sum(
         len(aura.get("images", [])) for aura in catalog.get("auras", [])
