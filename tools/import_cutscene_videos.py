@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""Import locally selected Sol's RNG cutscene videos into Jane's image library.
+
+Videos are read in place and are not copied into the repository. For each
+recognized star, this tool stores:
+- a full cutscene frame (background + star);
+- a padded crop centered on the detected star.
+
+Only the extracted reference images and their local provenance metadata remain.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+try:
+    from .extract_star_references import detect_star
+except ImportError:  # Running as a standalone script from the tools directory.
+    from extract_star_references import detect_star
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_LIBRARY = ROOT / "assets" / "aura_library"
+VIDEO_EXTENSIONS = {".mp4", ".webm", ".mkv", ".avi", ".mov"}
+SCAN_START_SECONDS = 1.5
+SCAN_END_SECONDS = 14.0
+SAMPLE_INTERVAL_SECONDS = 0.20
+MIN_DETECTION_SCORE = 0.48
+MIN_HIT_GAP_MS = 450
+MAX_REFERENCE_FRAMES = 3
+MAX_FRAME_SIDE = 1280
+
+
+def safe_slug(value: str) -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
+    return normalized or "unknown-aura"
+
+
+def clean_aura_name(file_stem: str) -> str:
+    """Turn an unrecognized video filename into a readable fallback name."""
+    value = re.sub(r"[_-]+", " ", file_stem).strip()
+    value = re.sub(r"\\s+", " ", value)
+    return value or "Unknown Aura"
+
+
+def load_known_video_metadata(library_dir: Path) -> dict[str, dict]:
+    """Map known EXALTED video filenames to their curated aura metadata."""
+    path = library_dir / "stars" / "exalted_star_data.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+    lookup = {}
+    for entry in payload.get("entries", []):
+        video_name = entry.get("video_file") or entry.get("file_name")
+        aura_name = entry.get("aura")
+        if video_name and aura_name:
+            lookup[Path(str(video_name)).name.casefold()] = entry
+    return lookup
+
+
+def resolve_aura(video_path: Path, known_metadata: dict[str, dict]) -> dict:
+    """Resolve aura name, tier and rarity from the known filename where possible."""
+    matched = known_metadata.get(video_path.name.casefold())
+    if matched:
+        rarity = (matched.get("rarity") or {}).get("denominator")
+        return {
+            "name": matched.get("aura") or clean_aura_name(video_path.stem),
+            "slug": safe_slug(matched.get("aura") or video_path.stem),
+            "tier": matched.get("tier"),
+            "rarity": rarity,
+        }
+
+    return {
+        "name": clean_aura_name(video_path.stem),
+        "slug": safe_slug(video_path.stem),
+        "tier": None,
+        "rarity": None,
+    }
+
+
+def choose_spaced_hits(
+    hits: list[dict],
+    limit: int = MAX_REFERENCE_FRAMES,
+    min_gap_ms: int = MIN_HIT_GAP_MS,
+) -> list[dict]:
+    """Keep high-quality examples that do not come from adjacent video frames."""
+    selected = []
+    for hit in sorted(
+        hits,
+        key=lambda item: float(item["score"]),
+        reverse=True,
+    ):
+        timestamp = int(hit["timestamp_ms"])
+        if all(
+            abs(timestamp - int(other["timestamp_ms"])) >= min_gap_ms
+            for other in selected
+        ):
+            selected.append(hit)
+        if len(selected) >= limit:
+            break
+    return sorted(selected, key=lambda item: int(item["timestamp_ms"]))
+
+
+def scan_video(video_path: Path) -> list[dict]:
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        capture.release()
+        raise RuntimeError("OpenCV could not open this video.")
+
+    fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+    frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if fps <= 0 or frame_count < 2:
+        capture.release()
+        raise RuntimeError("The video has no readable frame rate or frame count.")
+
+    duration = frame_count / fps
+    scan_end = min(duration, SCAN_END_SECONDS)
+    if scan_end <= SCAN_START_SECONDS:
+        capture.release()
+        raise RuntimeError("The video is too short to contain the expected reveal.")
+
+    hits = []
+    timestamp = SCAN_START_SECONDS
+    while timestamp <= scan_end:
+        capture.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000.0)
+        ok, frame = capture.read()
+        if ok and frame is not None and frame.size:
+            detection = detect_star(frame)
+            if (
+                detection is not None
+                and float(detection.get("score") or 0.0) >= MIN_DETECTION_SCORE
+            ):
+                hits.append({
+                    "timestamp_ms": int(timestamp * 1000),
+                    "frame": frame.copy(),
+                    "score": float(detection["score"]),
+                    "bbox": detection["bbox"],
+                    "padded_bbox": detection["padded_bbox"],
+                    "points": detection.get("point_count"),
+                    "hue": detection.get("hue"),
+                    "mask_mode": detection.get("mask_mode"),
+                })
+        timestamp += SAMPLE_INTERVAL_SECONDS
+
+    capture.release()
+    return choose_spaced_hits(hits)
+
+
+def ensure_catalog(library_dir: Path) -> dict:
+    catalog_path = library_dir / "catalog.json"
+    if catalog_path.exists():
+        try:
+            catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Could not read the existing aura catalog: {exc}") from exc
+    else:
+        catalog = {
+            "schema_version": 5,
+            "source_wiki": "https://sol-rng.fandom.com/wiki/Auras",
+            "synced_at": datetime.now(timezone.utc).isoformat(),
+            "aura_count": 0,
+            "image_count": 0,
+            "auras": [],
+        }
+
+    catalog.setdefault("auras", [])
+    return catalog
+
+
+def get_or_create_aura(catalog: dict, metadata: dict) -> dict:
+    slug = metadata["slug"]
+    for aura in catalog["auras"]:
+        if (
+            str(aura.get("slug") or "").casefold() == slug.casefold()
+            or str(aura.get("name") or "").casefold() == metadata["name"].casefold()
+        ):
+            aura.setdefault("images", [])
+            aura.setdefault("cutscenes", [])
+            if metadata.get("tier") and not aura.get("tier"):
+                aura["tier"] = metadata["tier"]
+            return aura
+
+    aura = {
+        "name": metadata["name"],
+        "slug": slug,
+        "tier": metadata.get("tier"),
+        "images": [],
+        "cutscenes": [],
+    }
+    catalog["auras"].append(aura)
+    return aura
+
+
+def save_reference_images(
+    library_dir: Path,
+    aura: dict,
+    video_path: Path,
+    hits: list[dict],
+) -> int:
+    if not hits:
+        return 0
+
+    output_dir = library_dir / "images" / "imported_cutscenes"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # A stable prefix makes repeat imports replace the old records rather than
+    # creating a new set of duplicate references every time.
+    source_slug = safe_slug(video_path.stem)
+    source_name = video_path.name
+
+    # Remove prior catalog references produced from this same source file.
+    aura["images"] = [
+        item for item in aura.get("images", [])
+        if item.get("source_video_name") != source_name
+    ]
+
+    saved = 0
+    for number, hit in enumerate(hits, start=1):
+        frame = hit["frame"]
+        timestamp_ms = int(hit["timestamp_ms"])
+        stem = f"{source_slug}_{timestamp_ms:06d}_{number:02d}"
+
+        height, width = frame.shape[:2]
+        scale = min(1.0, MAX_FRAME_SIDE / max(width, height))
+        if scale < 1.0:
+            preview = cv2.resize(
+                frame,
+                (max(1, round(width * scale)), max(1, round(height * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+        else:
+            preview = frame
+
+        frame_relative = Path("images") / "imported_cutscenes" / f"{stem}_frame.jpg"
+        frame_path = library_dir / frame_relative
+        if not cv2.imwrite(
+            str(frame_path),
+            preview,
+            [cv2.IMWRITE_JPEG_QUALITY, 94],
+        ):
+            raise RuntimeError(f"Could not save cutscene frame: {frame_path.name}")
+
+        aura["images"].append({
+            "file": frame_relative.as_posix(),
+            "kind": "imported cutscene frame with background",
+            "source_video_name": source_name,
+            "timestamp_ms": timestamp_ms,
+            "star_points": hit.get("points"),
+            "star_hue": hit.get("hue"),
+            "mask_mode": hit.get("mask_mode"),
+        })
+        saved += 1
+
+        crop_x, crop_y, crop_w, crop_h = [
+            int(value) for value in hit["padded_bbox"]
+        ]
+        crop = frame[
+            max(0, crop_y):min(height, crop_y + crop_h),
+            max(0, crop_x):min(width, crop_x + crop_w),
+        ]
+        if crop.size:
+            crop_relative = (
+                Path("images") / "imported_cutscenes" / f"{stem}_star.jpg"
+            )
+            crop_path = library_dir / crop_relative
+            if not cv2.imwrite(
+                str(crop_path),
+                crop,
+                [cv2.IMWRITE_JPEG_QUALITY, 96],
+            ):
+                raise RuntimeError(f"Could not save star crop: {crop_path.name}")
+
+            aura["images"].append({
+                "file": crop_relative.as_posix(),
+                "kind": "imported cutscene star crop",
+                "source_video_name": source_name,
+                "timestamp_ms": timestamp_ms,
+                "star_points": hit.get("points"),
+                "star_hue": hit.get("hue"),
+                "mask_mode": hit.get("mask_mode"),
+            })
+            saved += 1
+
+    return saved
+
+
+def atomic_write_json(path: Path, payload: dict) -> None:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def import_videos(video_paths: list[Path], library_dir: Path) -> dict:
+    library_dir.mkdir(parents=True, exist_ok=True)
+    known_metadata = load_known_video_metadata(library_dir)
+    catalog = ensure_catalog(library_dir)
+
+    results = []
+    for video_path in video_paths:
+        if not video_path.is_file():
+            message = f"Skipped: file not found · {video_path}"
+            print(message, flush=True)
+            results.append({"file": str(video_path), "error": "File not found"})
+            continue
+        if video_path.suffix.casefold() not in VIDEO_EXTENSIONS:
+            message = f"Skipped: unsupported video format · {video_path.name}"
+            print(message, flush=True)
+            results.append({"file": str(video_path), "error": "Unsupported format"})
+            continue
+
+        metadata = resolve_aura(video_path, known_metadata)
+        print(f"Reading {video_path.name} as {metadata['name']}…", flush=True)
+        try:
+            hits = scan_video(video_path)
+            if not hits:
+                print(
+                    f"No star candidate found in {video_path.name}. "
+                    "No reference images were added.",
+                    flush=True,
+                )
+                results.append({
+                    "file": str(video_path),
+                    "aura": metadata["name"],
+                    "star_frames": 0,
+                    "images_saved": 0,
+                })
+                continue
+
+            aura = get_or_create_aura(catalog, metadata)
+            images_saved = save_reference_images(
+                library_dir, aura, video_path, hits
+            )
+            print(
+                f"{metadata['name']}: {len(hits)} star frames · "
+                f"{images_saved} reference images saved.",
+                flush=True,
+            )
+            results.append({
+                "file": str(video_path),
+                "aura": metadata["name"],
+                "star_frames": len(hits),
+                "images_saved": images_saved,
+            })
+        except Exception as exc:
+            print(f"Could not import {video_path.name}: {exc}", flush=True)
+            results.append({
+                "file": str(video_path),
+                "aura": metadata["name"],
+                "error": str(exc),
+            })
+
+    catalog["synced_at"] = datetime.now(timezone.utc).isoformat()
+    catalog["aura_count"] = len(catalog.get("auras", []))
+    catalog["image_count"] = sum(
+        len(aura.get("images", [])) for aura in catalog.get("auras", [])
+    )
+    atomic_write_json(library_dir / "catalog.json", catalog)
+
+    total_frames = sum(int(item.get("star_frames", 0)) for item in results)
+    total_images = sum(int(item.get("images_saved", 0)) for item in results)
+    errors = sum(1 for item in results if item.get("error"))
+    print(
+        f"Import finished · {total_frames} star frames · "
+        f"{total_images} images saved · {errors} errors.",
+        flush=True,
+    )
+    return {
+        "videos": len(video_paths),
+        "star_frames": total_frames,
+        "images_saved": total_images,
+        "errors": errors,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("videos", nargs="+", type=Path)
+    parser.add_argument(
+        "--library-dir",
+        type=Path,
+        default=DEFAULT_LIBRARY,
+    )
+    args = parser.parse_args()
+
+    try:
+        result = import_videos(args.videos, args.library_dir)
+    except Exception as exc:
+        print(f"Cutscene import failed: {exc}", file=sys.stderr, flush=True)
+        return 1
+
+    return 0 if result["images_saved"] > 0 else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
