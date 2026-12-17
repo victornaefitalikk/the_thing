@@ -427,6 +427,10 @@ def detect_chromatic_star(
     for variant_name, variant_crop in template_images:
         if not isinstance(variant_crop, np.ndarray) or variant_crop.size == 0:
             continue
+        if variant_crop.ndim == 3:
+            variant_crop = _extract_star_crop(variant_crop)
+            if variant_crop is None:
+                continue
         template_variants.append({
             "name": variant_name,
             "crop": variant_crop,
