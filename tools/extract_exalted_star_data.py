@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from extract_star_references import (
     CUTSCENE_PAGE,
@@ -49,8 +50,147 @@ EXALTED_CUTSCENES = [
     ("Blizzard", "BlizzardOpening.mp4"),
 ]
 
+# Cross-checked against the current EXALTED section of the aura list.
+# The display spelling is kept separate from the video filename.
+AURA_LIST_VERIFICATION = {
+    "Starscourge": "STARSCOURGE",
+    "Sailor": "Sailor",
+    "Hurricane": "Hurricane",
+    "Sirius": "Sirius",
+    "Arcane: Legacy": "A r c a n e : Legacy",
+    "Lullaby": "Lullaby",
+    "Chromatic": "CHROMATIC",
+    "Aviator": "★ AVIATOR ★",
+    "Blizzard": "Blizzard",
+}
 
-def sample_at_second(video_path: Path, second: float) -> dict:
+
+def detect_black_star_motion(
+    video_path: Path,
+    frame_index: int,
+    fps: float,
+    frame_shape: tuple[int, ...],
+) -> dict | None:
+    """Find Lullaby's low-contrast black star from motion around the target time.
+
+    The Wiki describes it as a spinning black 8-pointed star. Ordinary
+    brightness/saturation thresholds are unsuitable because the silhouette
+    nearly disappears into the dark background. This fallback measures
+    temporal pixel variation in a constrained central region. The 8-point
+    value is sourced from the Wiki description, not guessed from contours.
+    """
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        capture.release()
+        return None
+
+    height, width = frame_shape[:2]
+    offsets = (-0.30, -0.225, -0.15, -0.075, 0.0, 0.075, 0.15, 0.225, 0.30)
+    gray_frames = []
+
+    for offset in offsets:
+        sample_index = int(round(frame_index + offset * fps))
+        sample_index = max(0, sample_index)
+        capture.set(cv2.CAP_PROP_POS_FRAMES, sample_index)
+        ok, sample = capture.read()
+        if not ok or sample is None or sample.size == 0:
+            continue
+        if sample.shape[:2] != (height, width):
+            sample = cv2.resize(sample, (width, height), interpolation=cv2.INTER_AREA)
+        gray_frames.append(cv2.cvtColor(sample, cv2.COLOR_BGR2GRAY))
+
+    capture.release()
+    if len(gray_frames) < 5:
+        return None
+
+    stack = np.stack(gray_frames, axis=0).astype(np.uint8)
+    # A rotating dark silhouette changes position while most of the dark
+    # background remains stationary. The temporal range highlights that motion.
+    variation = (
+        np.percentile(stack, 90, axis=0)
+        - np.percentile(stack, 10, axis=0)
+    ).astype(np.uint8)
+
+    x0, x1 = int(width * 0.38), int(width * 0.62)
+    y0, y1 = int(height * 0.30), int(height * 0.70)
+    roi = variation[y0:y1, x0:x1]
+    if roi.size == 0:
+        return None
+
+    smoothed = cv2.GaussianBlur(roi, (0, 0), 1.25)
+    percentile_95 = float(np.percentile(smoothed, 95))
+    threshold = max(3.0, min(10.0, percentile_95 * 0.45))
+    mask = (smoothed >= threshold).astype(np.uint8) * 255
+    kernel = np.ones((3, 3), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    mask = cv2.dilate(mask, kernel, iterations=1)
+
+    count, labels, stats, centroids = cv2.connectedComponentsWithStats(
+        mask, connectivity=8
+    )
+    roi_height, roi_width = roi.shape[:2]
+    roi_center = (roi_width / 2.0, roi_height / 2.0)
+    relevant = []
+
+    for component in range(1, count):
+        x, y, box_w, box_h, area = stats[component]
+        if area < 3:
+            continue
+        cx, cy = centroids[component]
+        distance = math.hypot(
+            (cx - roi_center[0]) / roi_width,
+            (cy - roi_center[1]) / roi_height,
+        )
+        if distance > 0.34:
+            continue
+        relevant.append((x, y, box_w, box_h, area, cx, cy))
+
+    if not relevant:
+        return None
+
+    left = min(item[0] for item in relevant)
+    top = min(item[1] for item in relevant)
+    right = max(item[0] + item[2] for item in relevant)
+    bottom = max(item[1] + item[3] for item in relevant)
+    box_w = right - left
+    box_h = bottom - top
+    if box_w < width * 0.025 or box_h < height * 0.035:
+        return None
+    if box_w > width * 0.20 or box_h > height * 0.25:
+        return None
+
+    center_x = x0 + (left + right) / 2.0
+    center_y = y0 + (top + bottom) / 2.0
+    center_distance = math.hypot(
+        (center_x - width / 2.0) / width,
+        (center_y - height / 2.0) / height,
+    )
+    if center_distance > 0.055:
+        return None
+
+    aspect = box_w / max(1.0, float(box_h))
+    aspect_score = max(0.0, 1.0 - abs(math.log(max(0.01, aspect))) / 1.1)
+    center_score = max(0.0, 1.0 - center_distance / 0.055)
+    contrast_score = min(1.0, percentile_95 / 24.0)
+    score = min(
+        0.72,
+        0.46 + 0.10 * center_score + 0.09 * aspect_score + 0.07 * contrast_score,
+    )
+
+    return {
+        "point_count": 8,
+        "point_count_basis": "wiki_description",
+        "hue": None,
+        "bbox": [int(x0 + left), int(y0 + top), int(box_w), int(box_h)],
+        "score": float(score),
+        "solidity": None,
+        "mask_mode": "dark_temporal_motion",
+        "color": "black",
+        "detection_method": "central temporal-motion fallback",
+    }
+
+
+def sample_at_second(video_path: Path, second: float, aura_name: str) -> dict:
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
         capture.release()
@@ -89,6 +229,11 @@ def sample_at_second(video_path: Path, second: float) -> dict:
 
     sampled_height, sampled_width = frame.shape[:2]
     detection = detect_star(frame)
+    if detection is None and aura_name == "Lullaby":
+        detection = detect_black_star_motion(
+            video_path, frame_index, fps, frame.shape
+        )
+
     result = {
         "ok": True,
         "requested_second": second,
@@ -101,12 +246,19 @@ def sample_at_second(video_path: Path, second: float) -> dict:
     }
 
     if detection is None or float(detection.get("score", 0.0)) < 0.48:
-        result["reason"] = "No star-shaped candidate passed the visual threshold."
+        result["reason"] = (
+            "No black-star motion candidate passed the visual threshold."
+            if aura_name == "Lullaby"
+            else "No star-shaped candidate passed the visual threshold."
+        )
         return result
 
     x, y, box_width, box_height = detection["bbox"]
     result["detection"] = {
         "points_estimate": int(detection["point_count"]),
+        "points_basis": detection.get("point_count_basis", "visual_estimate"),
+        "color": detection.get("color", "unknown"),
+        "detection_method": detection.get("detection_method", "shape segmentation"),
         "hue_hsv": detection.get("hue"),
         "bbox_px": [int(x), int(y), int(box_width), int(box_height)],
         "bbox_normalized": [
@@ -120,7 +272,11 @@ def sample_at_second(video_path: Path, second: float) -> dict:
             round((y + box_height / 2) / sampled_height, 6),
         ],
         "score": round(float(detection["score"]), 4),
-        "solidity": round(float(detection["solidity"]), 4),
+        "solidity": (
+            round(float(detection["solidity"]), 4)
+            if detection.get("solidity") is not None
+            else None
+        ),
         "mask_mode": detection["mask_mode"],
     }
     return result
@@ -135,6 +291,9 @@ def inspect_aura(
     row = {
         "aura": aura_name,
         "tier": "EXALTED",
+        "aura_name_verified": aura_name in AURA_LIST_VERIFICATION,
+        "aura_list_display_name": AURA_LIST_VERIFICATION.get(aura_name),
+        "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
         "video_file": file_name,
         "wiki_file_page": file_page,
         "status": "not_scanned",
@@ -178,7 +337,7 @@ def inspect_aura(
 
         row["video_bytes_analyzed"] = downloaded_bytes
         for second in SAMPLE_SECONDS:
-            sample = sample_at_second(video_path, second)
+            sample = sample_at_second(video_path, second, aura_name)
             row["attempts"].append(sample)
             found = sample.get("detection")
             if found:
@@ -204,16 +363,17 @@ def format_report(entries: list[dict], total_bytes: int) -> str:
         "",
         "Sampling rule: inspect 2.0 seconds first; inspect 4.0 seconds only if no star candidate passes at 2.0 seconds.",
         "",
-        "| Aura | Video | Sample | Points estimate | Center (x, y) normalized | Score | Status |",
-        "|---|---|---:|---:|---|---:|---|",
+        "| Aura | Listed in EXALTED | Video | Sample | Points | Center (x, y) | Score | Status |",
+        "|---|---|---|---:|---:|---|---:|---|",
     ]
     for entry in entries:
         star = entry.get("star") or {}
         center = star.get("center_normalized") or ["—", "—"]
         sample = entry.get("selected_sample")
         lines.append(
-            "| {aura} | {video} | {sample} | {points} | ({x}, {y}) | {score} | {status} |".format(
+            "| {aura} | {verified} | {video} | {sample} | {points} | ({x}, {y}) | {score} | {status} |".format(
                 aura=entry["aura"],
+                verified="yes" if entry.get("aura_name_verified") else "no",
                 video=entry["video_file"],
                 sample=f"{sample:.1f}s" if sample is not None else "—",
                 points=star.get("points_estimate", "—"),
@@ -294,6 +454,19 @@ def build(total_mb: int) -> dict:
             "first_choice_seconds": 2.0,
             "fallback_seconds": 4.0,
             "fallback_only_when_first_has_no_candidate": True,
+            "lullaby_dark_star_fallback": "temporal motion detection in central region",
+        },
+        "aura_name_validation": {
+            "source": "https://solsrngwiki.com/wiki/auras/",
+            "validated_count": sum(1 for item in entries if item.get("aura_name_verified")),
+            "names": [
+                {
+                    "name": item["aura"],
+                    "display_name": item.get("aura_list_display_name"),
+                    "verified": bool(item.get("aura_name_verified")),
+                }
+                for item in entries
+            ],
         },
         "videos_listed": len(entries),
         "videos_with_star_candidate": detected,
