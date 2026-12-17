@@ -225,11 +225,113 @@ def _background_signature(frame: np.ndarray) -> tuple[float, float]:
     )
 
 
+def _recognize_cutscene_metadata(frames: list[np.ndarray], entries: list[dict]) -> dict | None:
+    """Rank cutscene candidates using the star geometry/color metadata.
+
+    This metadata contains no source pixels, so it can only produce a candidate,
+    never a confirmed aura identity. Black stars and RGB-changing stars need
+    dedicated temporal/color references and are intentionally not guessed here.
+    """
+    usable = []
+    for entry in entries:
+        star = entry.get("star") or {}
+        hue = star.get("hue_hsv")
+        if entry.get("status") != "star_candidate_found" or hue is None:
+            continue
+        try:
+            usable.append({
+                "name": entry.get("aura") or "Unknown",
+                "rarity": (entry.get("rarity") or {}).get("denominator"),
+                "points": star.get("points_estimate"),
+                "hue": float(hue),
+                "color_profile": entry.get("color_profile"),
+            })
+        except (TypeError, ValueError):
+            continue
+
+    if not usable:
+        return None
+
+    observations = []
+    for frame in frames:
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            continue
+        points, hue = _detect_star_geometry(frame)
+        if hue is None:
+            continue
+        scored = []
+        for candidate in usable:
+            delta = abs(float(hue) - candidate["hue"])
+            delta = min(delta, 180.0 - delta)
+            hue_score = max(0.0, 1.0 - delta / 45.0)
+            point_score = (
+                1.0 if points == candidate["points"] else 0.0
+            ) if points is not None and candidate["points"] is not None else 0.5
+            # Hue is the stronger signal; point estimates in the dataset are
+            # approximate and therefore deliberately receive little weight.
+            score = 0.88 * hue_score + 0.12 * point_score
+            scored.append((score, candidate))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        if scored:
+            observations.append(scored)
+
+    if len(observations) < 4:
+        return None
+
+    votes: dict[str, int] = {}
+    winning_scores: dict[str, list[float]] = {}
+    margins: dict[str, list[float]] = {}
+    metadata_by_name = {item["name"]: item for item in usable}
+    for ranked in observations:
+        score, candidate = ranked[0]
+        name = candidate["name"]
+        votes[name] = votes.get(name, 0) + 1
+        winning_scores.setdefault(name, []).append(score)
+        margins.setdefault(name, []).append(
+            score - (ranked[1][0] if len(ranked) > 1 else 0.0)
+        )
+
+    ranked_names = sorted(
+        votes,
+        key=lambda name: (
+            votes[name] / len(observations),
+            float(np.mean(winning_scores[name])),
+        ),
+        reverse=True,
+    )
+    if not ranked_names:
+        return None
+
+    name = ranked_names[0]
+    stability = votes[name] / len(observations)
+    mean_score = float(np.mean(winning_scores[name]))
+    margin = float(np.mean(margins[name]))
+    if votes[name] < 3 or stability < 0.50 or mean_score < 0.62:
+        return None
+
+    candidate = metadata_by_name[name]
+    return {
+        "name": name,
+        "tier": "EXALTED",
+        "confidence": 0.70 * mean_score + 0.30 * stability,
+        "visual_score": mean_score,
+        "stability": stability,
+        "margin": margin,
+        "rarity": candidate.get("rarity"),
+        "votes": votes[name],
+        "samples": len(observations),
+        "star_points": candidate.get("points"),
+        "recognition_basis": "cutscene_metadata",
+    }
+
+
 class AuraReferenceLibrary:
     def __init__(self, library_dir: str | Path):
         self.library_dir = Path(library_dir)
         self.catalog_path = self.library_dir / "catalog.json"
-        self.auras: list[dict] = []
+        self.cutscene_path = self.library_dir / "stars" / "exalted_star_data.json"
+        self.cutscene_entries: list[dict] = []
+        self.auras: list[dict] =
         self.reference_count = 0
         self.error: str | None = None
         self._orb = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
@@ -237,11 +339,24 @@ class AuraReferenceLibrary:
 
     @property
     def ready(self) -> bool:
-        return bool(self.auras and self.reference_count)
+        return bool((self.auras and self.reference_count) or self.cutscene_entries)
 
     def _load(self) -> None:
+        if self.cutscene_path.exists():
+            try:
+                payload = json.loads(self.cutscene_path.read_text(encoding="utf-8"))
+                self.cutscene_entries = [
+                    item for item in payload.get("entries", [])
+                    if isinstance(item, dict)
+                ]
+            except (OSError, json.JSONDecodeError, TypeError):
+                self.cutscene_entries = []
+
         if not self.catalog_path.exists():
-            self.error = "Aura library not synced"
+            self.error = (
+                "Cutscene metadata loaded; exact image references are not synced"
+                if self.cutscene_entries else "Aura library not synced"
+            )
             return
         try:
             catalog = json.loads(self.catalog_path.read_text(encoding="utf-8"))
@@ -462,8 +577,10 @@ class AuraReferenceLibrary:
         return float(np.clip(visual_score, 0.0, 1.0))
 
     def recognize(self, frames: list[np.ndarray]) -> dict | None:
-        if not self.ready or len(frames) < 4:
+        if len(frames) < 4:
             return None
+        if not (self.auras and self.reference_count):
+            return _recognize_cutscene_metadata(frames, self.cutscene_entries)
 
         signatures = [
             self._frame_signature(frame)
@@ -568,6 +685,7 @@ class AuraReferenceLibrary:
         return {
             "name": aura["name"],
             "tier": aura.get("tier"),
+            "recognition_basis": "image_references",
             "confidence": confidence,
             "visual_score": mean_score,
             "stability": stability,
