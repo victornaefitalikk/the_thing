@@ -1,24 +1,7 @@
 # Custom aura references
 
-Put user-supplied reveal screenshots or frame images in this folder.
+Jane's **Settings → Add aura reference** feature stores each star image in this folder automatically.
 
-Add an entry for each aura in `assets/aura_library/aura_names.json`, for example:
+You can also place your own reveal screenshots or star crops here and add their relative paths to the matching entry in `assets/aura_library/catalog.json`. Use local image files only. A clean, centered star crop gives the detector the clearest view of its point geometry and center color.
 
-```json
-{
-  "name": "Example Aura",
-  "slug": "example-aura",
-  "tier": "Legendary",
-  "rarity": 100000,
-  "aliases": [],
-  "video_file": "Example Aura Opening.mp4",
-  "reference_images": [
-    "custom/references/example_aura_01.png",
-    "custom/references/example_aura_02.png"
-  ]
-}
-```
-
-Use full reveal frames, not only Collection artwork, whenever possible. Multiple moments from the same opening help Jane compare the star, color, and background. Paths in `reference_images` are relative to `assets/aura_library/`.
-
-Names and rarity values are metadata only. Jane still requires actual reference images and a strong multi-frame visual match before showing an exact aura name.
+Names and rarity values are labels/metadata. Jane compares the actual image evidence across multiple Roblox reveal frames before confirming an aura name.
