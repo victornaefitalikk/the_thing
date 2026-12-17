@@ -412,7 +412,45 @@ class AuraReferenceLibrary:
             except (OSError, json.JSONDecodeError, TypeError):
                 names_items = []
 
-        catalog_entries = list(catalog.get("auras", []))
+        catalog_entries = []
+        for entry in catalog.get("auras", []):
+            if not isinstance(entry, dict):
+                continue
+            local_images = [
+                image for image in entry.get("images", [])
+                if isinstance(image, dict)
+                and "wiki" not in str(image.get("kind", "")).casefold()
+                and not any(
+                    image.get(key)
+                    for key in (
+                        "source_page", "wiki_file_page", "image_url",
+                        "media_url", "source_video_url",
+                    )
+                )
+            ]
+            if local_images:
+                entry["images"] = local_images
+                entry.pop("cutscenes", None)
+                catalog_entries.append(entry)
+
+        local_names = {
+            str(entry.get("name") or entry.get("slug", "")).casefold()
+            for entry in catalog_entries
+        }
+        names_items = [
+            item for item in names_items
+            if item.get("source") == "user supplied"
+            or str(item.get("name") or "").casefold() in local_names
+            or item.get("reference_images")
+        ]
+        name_metadata = {}
+        for item in names_items:
+            keys = [item.get("name"), item.get("slug")]
+            keys.extend(item.get("aliases", []))
+            for key in keys:
+                if isinstance(key, str) and key.strip():
+                    name_metadata[key.strip().casefold()] = item
+
         existing_names = {
             str(item.get("name") or item.get("slug", "")).casefold()
             for item in catalog_entries
@@ -444,6 +482,18 @@ class AuraReferenceLibrary:
                         "file": relative,
                         "kind": "custom aura reference",
                     })
+            image_entries = [
+                image_entry for image_entry in image_entries
+                if isinstance(image_entry, dict)
+                and "wiki" not in str(image_entry.get("kind", "")).casefold()
+                and not any(
+                    image_entry.get(key)
+                    for key in (
+                        "source_page", "wiki_file_page", "image_url",
+                        "media_url", "source_video_url",
+                    )
+                )
+            ]
             for image_entry in image_entries:
                 relative = image_entry.get("file")
                 if not relative:
@@ -498,8 +548,7 @@ class AuraReferenceLibrary:
                     "background_luma": background_luma,
                     "background_saturation": background_saturation,
                     "dominant_hue": dominant_hue,
-                    "source_page": image_entry.get("source_page"),
-                    "image_url": image_entry.get("image_url"),
+                    "center_hsv": reference_center_hsv,
                 })
 
             if references:
