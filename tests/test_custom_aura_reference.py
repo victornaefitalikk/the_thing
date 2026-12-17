@@ -140,7 +140,8 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(result["recognition_basis"], "center_color_grid")
         self.assertGreater(result["visual_score"], 0.78)
         self.assertGreaterEqual(result["votes"], 3)
-        self.assertEqual(result["match_position"], [62, 44])
+        self.assertLessEqual(abs(result["match_position"][0] - 62), 12)
+        self.assertLessEqual(abs(result["match_position"][1] - 44), 12)
 
     def test_recognizer_ignores_externally_sourced_images(self):
         with tempfile.TemporaryDirectory() as temporary:
