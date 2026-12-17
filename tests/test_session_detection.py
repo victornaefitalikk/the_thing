@@ -5,6 +5,7 @@ import numpy as np
 
 from tools.session_detection import (
     analyze_star_color_gradient,
+    detect_matrix_overdrive,
     detect_reveal_transition,
     detect_star_cutscene,
 )
@@ -88,6 +89,74 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(gradient["detected"], gradient)
         self.assertTrue(gradient["has_white_core"])
         self.assertTrue(gradient["has_colored_rays"])
+
+    def test_star_silhouette_check_rejects_a_round_glow(self):
+        from tools.session_detection import _star_silhouette_check
+
+        size = 180
+        template = np.zeros((size, size), dtype=np.uint8)
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 76 if index % 2 == 0 else 24
+            points.append([
+                round(size / 2 + radius * np.cos(angle)),
+                round(size / 2 + radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(template, [np.asarray(points, dtype=np.int32)], 245)
+
+        frame = np.zeros((240, 320), dtype=np.uint8)
+        star = np.zeros((size, size), dtype=np.uint8)
+        cv2.fillPoly(star, [np.asarray(points, dtype=np.int32)], 245)
+        frame[30:210, 70:250] = star
+        accepted = _star_silhouette_check(frame, (70, 30, 180, 180), template)
+        self.assertTrue(accepted["valid"], accepted)
+
+        round_frame = np.zeros((240, 320), dtype=np.uint8)
+        cv2.circle(round_frame, (160, 120), 74, 245, thickness=-1)
+        rejected = _star_silhouette_check(
+            round_frame, (70, 30, 180, 180), template
+        )
+        self.assertFalse(rejected["valid"], rejected)
+
+    @staticmethod
+    def _solid_rgb_frame(hue, saturation=220, value=220):
+        hsv = np.uint8([[[hue, saturation, value]]])
+        rgb = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)[0, 0]
+        frame = np.empty((120, 160, 3), dtype=np.uint8)
+        frame[:] = rgb
+        return frame
+
+    def test_matrix_overdrive_detects_delayed_red_at_same_saturation(self):
+        baseline = [60, 220, 210]  # Matrix's earlier green/yellow phase.
+        frames = [
+            self._solid_rgb_frame(60),
+            self._solid_rgb_frame(58),
+            self._solid_rgb_frame(2),
+            self._solid_rgb_frame(1),
+            self._solid_rgb_frame(178),
+            self._solid_rgb_frame(3),
+        ]
+        result = detect_matrix_overdrive(frames, baseline, (50, 50))
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["red_samples"], 3)
+        self.assertLessEqual(result["saturation_delta"], 16)
+
+    def test_matrix_overdrive_rejects_red_with_different_saturation(self):
+        baseline = [60, 220, 210]
+        frames = [
+            self._solid_rgb_frame(2, saturation=70),
+            self._solid_rgb_frame(1, saturation=70),
+            self._solid_rgb_frame(178, saturation=70),
+            self._solid_rgb_frame(3, saturation=70),
+        ]
+        result = detect_matrix_overdrive(frames, baseline, (50, 50))
+        self.assertFalse(result["detected"], result)
+
+    def test_matrix_overdrive_rejects_already_red_baseline(self):
+        frames = [self._solid_rgb_frame(2) for _ in range(5)]
+        result = detect_matrix_overdrive(frames, [2, 220, 210], (50, 50))
+        self.assertFalse(result["detected"], result)
 
     def test_flat_colored_star_is_not_misreported_as_gradient(self):
         frame = np.zeros((240, 240, 3), dtype=np.uint8)
