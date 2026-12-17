@@ -8,6 +8,7 @@ import numpy as np
 
 from tools.chromatic_detection import (
     _extract_star_crop,
+    _load_chromatic_star_template,
     detect_chromatic_star,
 )
 
@@ -92,6 +93,11 @@ class ChromaticDetectionTests(unittest.TestCase):
         star_center_y = float(ys.mean())
         self.assertLess(abs(star_center_x - crop.shape[1] / 2), crop.shape[1] * 0.12)
         self.assertLess(abs(star_center_y - crop.shape[0] / 2), crop.shape[0] * 0.12)
+
+    def test_user_chromatic_star_reference_loads(self):
+        reference = _load_chromatic_star_template()
+        self.assertIsNotNone(reference)
+        self.assertEqual(reference.shape, (96, 96))
 
     def test_detects_star_with_rgb_color_changes(self):
         frames = make_frames([
