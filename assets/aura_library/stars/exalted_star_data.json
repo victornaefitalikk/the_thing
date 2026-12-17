@@ -1,18 +1,29 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "tier": "EXALTED",
-  "source_tier_page": "https://sol-rng.fandom.com/wiki/Auras#EXALTED",
+  "source_tier_page": "https://solsrngwiki.com/wiki/auras/",
   "source_cutscene_page": "https://sol-rng.fandom.com/wiki/Opening_Cutscenes",
-  "built_at": "2026-12-17T00:34:43.815902+00:00",
+  "built_at": "2026-12-17T00:44:26.020493+00:00",
   "sampling_policy": {
-    "first_choice_seconds": 2.0,
-    "fallback_seconds": 4.0,
-    "fallback_only_when_first_has_no_candidate": true,
-    "lullaby_dark_star_fallback": "temporal motion detection in central region"
+    "primary_seconds": [
+      2.0,
+      3.0,
+      4.0
+    ],
+    "fallback_seconds": [
+      5.0,
+      6.0,
+      7.0
+    ],
+    "fallback_only_when_no_primary_candidate": true,
+    "arcane_dark_late_purple_check": true,
+    "chromatic_color_observations": "RGB hue observations across sampled frames"
   },
+  "rarity_source": "https://solsrngwiki.com/wiki/auras/",
+  "rarity_semantics": "Base rarity denominators from the Wiki; biome-modified odds are stored separately in source articles and are not substituted here.",
   "aura_name_validation": {
     "source": "https://solsrngwiki.com/wiki/auras/",
-    "validated_count": 9,
+    "validated_count": 22,
     "names": [
       {
         "name": "Starscourge",
@@ -58,21 +69,94 @@
         "name": "Blizzard",
         "display_name": "Blizzard",
         "verified": true
+      },
+      {
+        "name": "Arcane: Dark",
+        "display_name": "ARCANE : DARK",
+        "verified": true
+      },
+      {
+        "name": "Ethereal",
+        "display_name": "Ethereal",
+        "verified": true
+      },
+      {
+        "name": "Virtual: Fatal Error",
+        "display_name": "FATAL ERROR",
+        "verified": true
+      },
+      {
+        "name": "Juxtaposition",
+        "display_name": "{J u x t a p o s i t i o n}",
+        "verified": true
+      },
+      {
+        "name": "Overseer",
+        "display_name": "OVERSEER",
+        "verified": true
+      },
+      {
+        "name": "Exotic: Apex",
+        "display_name": "Exotic : APEX",
+        "verified": true
+      },
+      {
+        "name": "Matrix",
+        "display_name": "Matrix",
+        "verified": true
+      },
+      {
+        "name": "Runic",
+        "display_name": "Runic",
+        "verified": true
+      },
+      {
+        "name": "Sentinel",
+        "display_name": "[ S E N T I N E L ]",
+        "verified": true
+      },
+      {
+        "name": "Twilight: Iridescent Memory",
+        "display_name": "Twilight : Iridescent Memory",
+        "verified": true
+      },
+      {
+        "name": "Sailor: Flying Dutchman",
+        "display_name": "Sailor : Flying Dutchman",
+        "verified": true
+      },
+      {
+        "name": "Carriage",
+        "display_name": "Carriage",
+        "verified": true
+      },
+      {
+        "name": "Harnessed: Elements",
+        "display_name": "HARNESSED : ELEMENTS",
+        "verified": true
       }
     ]
   },
-  "videos_listed": 9,
-  "videos_with_star_candidate": 9,
-  "temporary_video_bytes_analyzed": 44546939,
+  "videos_listed": 22,
+  "videos_with_star_candidate": 20,
+  "temporary_video_bytes_analyzed": 106327300,
   "entries": [
     {
       "aura": "Starscourge",
+      "display_name": "STARSCOURGE",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "STARSCOURGE",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 10000000,
+        "display": "1 in 10,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "StarscourgeOpeningEon1.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:StarscourgeOpeningEon1.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/1/10/StarscourgeOpeningEon1.mp4/revision/latest?cb=20250801223127",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -93,6 +177,7 @@
             "points_estimate": 7,
             "points_basis": "visual_estimate",
             "color": "unknown",
+            "marker_kind": "star_candidate",
             "detection_method": "shape segmentation",
             "hue_hsv": 0.0,
             "bbox_px": [
@@ -115,6 +200,90 @@
             "solidity": 0.4264,
             "mask_mode": "bright"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 2992,
+          "frame_index": 97,
+          "frame_size": [
+            900,
+            562
+          ],
+          "original_frame_size": [
+            1152,
+            720
+          ],
+          "duration_seconds": 12.647,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 1.0,
+            "bbox_px": [
+              411,
+              243,
+              76,
+              76
+            ],
+            "bbox_normalized": [
+              0.456667,
+              0.432384,
+              0.084444,
+              0.135231
+            ],
+            "center_normalized": [
+              0.498889,
+              0.5
+            ],
+            "score": 0.8527,
+            "solidity": 0.5207,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4010,
+          "frame_index": 130,
+          "frame_size": [
+            900,
+            562
+          ],
+          "original_frame_size": [
+            1152,
+            720
+          ],
+          "duration_seconds": 12.647,
+          "detection": {
+            "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 0.0,
+            "bbox_px": [
+              413,
+              243,
+              72,
+              73
+            ],
+            "bbox_normalized": [
+              0.458889,
+              0.432384,
+              0.08,
+              0.129893
+            ],
+            "center_normalized": [
+              0.498889,
+              0.497331
+            ],
+            "score": 0.8249,
+            "solidity": 0.4196,
+            "mask_mode": "bright"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -122,6 +291,7 @@
         "points_estimate": 7,
         "points_basis": "visual_estimate",
         "color": "unknown",
+        "marker_kind": "star_candidate",
         "detection_method": "shape segmentation",
         "hue_hsv": 0.0,
         "bbox_px": [
@@ -144,21 +314,30 @@
         "solidity": 0.4264,
         "mask_mode": "bright"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/1/10/StarscourgeOpeningEon1.mp4/revision/latest?cb=20250801223127",
+      "color_profile": null,
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 2334044
+      "video_bytes_analyzed": 2334044,
+      "selected_timestamp_ms": 2005
     },
     {
       "aura": "Sailor",
+      "display_name": "Sailor",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "Sailor",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 12000000,
+        "display": "1 in 12,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "SailorEon1Cs.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:SailorEon1Cs.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/3/32/SailorEon1Cs.mp4/revision/latest?cb=20241112091016",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -179,6 +358,7 @@
             "points_estimate": 4,
             "points_basis": "visual_estimate",
             "color": "unknown",
+            "marker_kind": "star_candidate",
             "detection_method": "shape segmentation",
             "hue_hsv": 111.0,
             "bbox_px": [
@@ -201,6 +381,90 @@
             "solidity": 0.4121,
             "mask_mode": "bright"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.0,
+          "detection": {
+            "points_estimate": 6,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 111.0,
+            "bbox_px": [
+              396,
+              208,
+              62,
+              61
+            ],
+            "bbox_normalized": [
+              0.4637,
+              0.433333,
+              0.0726,
+              0.127083
+            ],
+            "center_normalized": [
+              0.5,
+              0.496875
+            ],
+            "score": 0.8219,
+            "solidity": 0.3863,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.0,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 111.0,
+            "bbox_px": [
+              392,
+              204,
+              72,
+              72
+            ],
+            "bbox_normalized": [
+              0.459016,
+              0.425,
+              0.084309,
+              0.15
+            ],
+            "center_normalized": [
+              0.501171,
+              0.5
+            ],
+            "score": 0.8477,
+            "solidity": 0.5026,
+            "mask_mode": "saturated"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -208,6 +472,7 @@
         "points_estimate": 4,
         "points_basis": "visual_estimate",
         "color": "unknown",
+        "marker_kind": "star_candidate",
         "detection_method": "shape segmentation",
         "hue_hsv": 111.0,
         "bbox_px": [
@@ -230,21 +495,30 @@
         "solidity": 0.4121,
         "mask_mode": "bright"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/3/32/SailorEon1Cs.mp4/revision/latest?cb=20241112091016",
+      "color_profile": null,
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 4682739
+      "video_bytes_analyzed": 4682739,
+      "selected_timestamp_ms": 2000
     },
     {
       "aura": "Hurricane",
+      "display_name": "Hurricane",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "Hurricane",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 13500000,
+        "display": "1 in 13,500,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "HurricaneEon1Cs.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:HurricaneEon1Cs.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/3/3a/HurricaneEon1Cs.mp4/revision/latest?cb=20241112095107",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -265,6 +539,7 @@
             "points_estimate": 5,
             "points_basis": "visual_estimate",
             "color": "unknown",
+            "marker_kind": "star_candidate",
             "detection_method": "shape segmentation",
             "hue_hsv": null,
             "bbox_px": [
@@ -287,6 +562,90 @@
             "solidity": 0.2494,
             "mask_mode": "bright"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.267,
+          "detection": {
+            "points_estimate": 6,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": null,
+            "bbox_px": [
+              402,
+              219,
+              34,
+              43
+            ],
+            "bbox_normalized": [
+              0.470726,
+              0.45625,
+              0.039813,
+              0.089583
+            ],
+            "center_normalized": [
+              0.490632,
+              0.501042
+            ],
+            "score": 0.7558,
+            "solidity": 0.2123,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.267,
+          "detection": {
+            "points_estimate": 6,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": null,
+            "bbox_px": [
+              413,
+              214,
+              31,
+              30
+            ],
+            "bbox_normalized": [
+              0.483607,
+              0.445833,
+              0.0363,
+              0.0625
+            ],
+            "center_normalized": [
+              0.501756,
+              0.477083
+            ],
+            "score": 0.745,
+            "solidity": 0.291,
+            "mask_mode": "bright"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -294,6 +653,7 @@
         "points_estimate": 5,
         "points_basis": "visual_estimate",
         "color": "unknown",
+        "marker_kind": "star_candidate",
         "detection_method": "shape segmentation",
         "hue_hsv": null,
         "bbox_px": [
@@ -316,21 +676,30 @@
         "solidity": 0.2494,
         "mask_mode": "bright"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/3/3a/HurricaneEon1Cs.mp4/revision/latest?cb=20241112095107",
+      "color_profile": null,
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 4852427
+      "video_bytes_analyzed": 4852427,
+      "selected_timestamp_ms": 2000
     },
     {
       "aura": "Sirius",
+      "display_name": "Sirius",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "Sirius",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 14000000,
+        "display": "1 in 14,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "SiriusOpening.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:SiriusOpening.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9c/SiriusOpening.mp4/revision/latest?cb=20241110190140",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -351,6 +720,7 @@
             "points_estimate": 4,
             "points_basis": "visual_estimate",
             "color": "unknown",
+            "marker_kind": "star_candidate",
             "detection_method": "shape segmentation",
             "hue_hsv": 14.0,
             "bbox_px": [
@@ -373,6 +743,90 @@
             "solidity": 0.5159,
             "mask_mode": "saturated"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 12.067,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 14.0,
+            "bbox_px": [
+              408,
+              211,
+              84,
+              84
+            ],
+            "bbox_normalized": [
+              0.453333,
+              0.416996,
+              0.093333,
+              0.166008
+            ],
+            "center_normalized": [
+              0.5,
+              0.5
+            ],
+            "score": 0.8516,
+            "solidity": 0.5168,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 12.067,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 14.0,
+            "bbox_px": [
+              423,
+              226,
+              55,
+              55
+            ],
+            "bbox_normalized": [
+              0.47,
+              0.44664,
+              0.061111,
+              0.108696
+            ],
+            "center_normalized": [
+              0.500556,
+              0.500988
+            ],
+            "score": 0.8268,
+            "solidity": 0.406,
+            "mask_mode": "bright"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -380,6 +834,7 @@
         "points_estimate": 4,
         "points_basis": "visual_estimate",
         "color": "unknown",
+        "marker_kind": "star_candidate",
         "detection_method": "shape segmentation",
         "hue_hsv": 14.0,
         "bbox_px": [
@@ -402,21 +857,30 @@
         "solidity": 0.5159,
         "mask_mode": "saturated"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9c/SiriusOpening.mp4/revision/latest?cb=20241110190140",
+      "color_profile": null,
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 4808621
+      "video_bytes_analyzed": 4808621,
+      "selected_timestamp_ms": 2000
     },
     {
       "aura": "Arcane: Legacy",
+      "display_name": "A r c a n e : Legacy",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "A r c a n e : Legacy",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 15000000,
+        "display": "1 in 15,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "LarcaneEon1Cs.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:LarcaneEon1Cs.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a2/LarcaneEon1Cs.mp4/revision/latest?cb=20241112090457",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -437,6 +901,7 @@
             "points_estimate": 4,
             "points_basis": "visual_estimate",
             "color": "unknown",
+            "marker_kind": "star_candidate",
             "detection_method": "shape segmentation",
             "hue_hsv": 115.0,
             "bbox_px": [
@@ -459,6 +924,90 @@
             "solidity": 0.5077,
             "mask_mode": "saturated"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.333,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 115.0,
+            "bbox_px": [
+              391,
+              204,
+              70,
+              72
+            ],
+            "bbox_normalized": [
+              0.457845,
+              0.425,
+              0.081967,
+              0.15
+            ],
+            "center_normalized": [
+              0.498829,
+              0.5
+            ],
+            "score": 0.8092,
+            "solidity": 0.4877,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.333,
+          "detection": {
+            "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 115.0,
+            "bbox_px": [
+              396,
+              208,
+              60,
+              62
+            ],
+            "bbox_normalized": [
+              0.4637,
+              0.433333,
+              0.070258,
+              0.129167
+            ],
+            "center_normalized": [
+              0.498829,
+              0.497917
+            ],
+            "score": 0.8215,
+            "solidity": 0.3987,
+            "mask_mode": "bright"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -466,6 +1015,7 @@
         "points_estimate": 4,
         "points_basis": "visual_estimate",
         "color": "unknown",
+        "marker_kind": "star_candidate",
         "detection_method": "shape segmentation",
         "hue_hsv": 115.0,
         "bbox_px": [
@@ -488,21 +1038,30 @@
         "solidity": 0.5077,
         "mask_mode": "saturated"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a2/LarcaneEon1Cs.mp4/revision/latest?cb=20241112090457",
+      "color_profile": null,
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 5059985
+      "video_bytes_analyzed": 5059985,
+      "selected_timestamp_ms": 2000
     },
     {
       "aura": "Lullaby",
+      "display_name": "Lullaby",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "Lullaby",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 17000000,
+        "display": "1 in 17,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "Lullaby_Cutscene.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Lullaby_Cutscene.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/6/68/Lullaby_Cutscene.mp4/revision/latest?cb=20250727174357",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -523,6 +1082,7 @@
             "points_estimate": 8,
             "points_basis": "wiki_description",
             "color": "black",
+            "marker_kind": "star_candidate",
             "detection_method": "central temporal-motion fallback",
             "hue_hsv": null,
             "bbox_px": [
@@ -545,6 +1105,90 @@
             "solidity": null,
             "mask_mode": "dark_temporal_motion"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 297,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 10.172,
+          "detection": {
+            "points_estimate": 8,
+            "points_basis": "wiki_description",
+            "color": "black",
+            "marker_kind": "star_candidate",
+            "detection_method": "central temporal-motion fallback",
+            "hue_hsv": null,
+            "bbox_px": [
+              416,
+              227,
+              81,
+              34
+            ],
+            "bbox_normalized": [
+              0.462222,
+              0.448617,
+              0.09,
+              0.067194
+            ],
+            "center_normalized": [
+              0.507222,
+              0.482213
+            ],
+            "score": 0.547,
+            "solidity": null,
+            "mask_mode": "dark_temporal_motion"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 396,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 10.172,
+          "detection": {
+            "points_estimate": 8,
+            "points_basis": "wiki_description",
+            "color": "black",
+            "marker_kind": "star_candidate",
+            "detection_method": "central temporal-motion fallback",
+            "hue_hsv": null,
+            "bbox_px": [
+              423,
+              220,
+              62,
+              69
+            ],
+            "bbox_normalized": [
+              0.47,
+              0.434783,
+              0.068889,
+              0.136364
+            ],
+            "center_normalized": [
+              0.504444,
+              0.502964
+            ],
+            "score": 0.6345,
+            "solidity": null,
+            "mask_mode": "dark_temporal_motion"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -552,6 +1196,7 @@
         "points_estimate": 8,
         "points_basis": "wiki_description",
         "color": "black",
+        "marker_kind": "star_candidate",
         "detection_method": "central temporal-motion fallback",
         "hue_hsv": null,
         "bbox_px": [
@@ -574,21 +1219,30 @@
         "solidity": null,
         "mask_mode": "dark_temporal_motion"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/6/68/Lullaby_Cutscene.mp4/revision/latest?cb=20250727174357",
+      "color_profile": "black",
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 9336284
+      "video_bytes_analyzed": 9336284,
+      "selected_timestamp_ms": 2000
     },
     {
       "aura": "Chromatic",
+      "display_name": "CHROMATIC",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "CHROMATIC",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 20000000,
+        "display": "1 in 20,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "Chromatic_eon_1.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Chromatic_eon_1.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/Chromatic_eon_1.mp4/revision/latest?cb=20241111215024",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -609,6 +1263,7 @@
             "points_estimate": 4,
             "points_basis": "visual_estimate",
             "color": "unknown",
+            "marker_kind": "star_candidate",
             "detection_method": "shape segmentation",
             "hue_hsv": 152.0,
             "bbox_px": [
@@ -631,6 +1286,90 @@
             "solidity": 0.5276,
             "mask_mode": "saturated"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 9.567,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 151.0,
+            "bbox_px": [
+              422,
+              223,
+              58,
+              59
+            ],
+            "bbox_normalized": [
+              0.468889,
+              0.440711,
+              0.064444,
+              0.116601
+            ],
+            "center_normalized": [
+              0.501111,
+              0.499012
+            ],
+            "score": 0.8268,
+            "solidity": 0.4352,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 9.567,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 152.0,
+            "bbox_px": [
+              408,
+              212,
+              86,
+              84
+            ],
+            "bbox_normalized": [
+              0.453333,
+              0.418972,
+              0.095556,
+              0.166008
+            ],
+            "center_normalized": [
+              0.501111,
+              0.501976
+            ],
+            "score": 0.8479,
+            "solidity": 0.5318,
+            "mask_mode": "saturated"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -638,6 +1377,7 @@
         "points_estimate": 4,
         "points_basis": "visual_estimate",
         "color": "unknown",
+        "marker_kind": "star_candidate",
         "detection_method": "shape segmentation",
         "hue_hsv": 152.0,
         "bbox_px": [
@@ -660,21 +1400,56 @@
         "solidity": 0.5276,
         "mask_mode": "saturated"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/Chromatic_eon_1.mp4/revision/latest?cb=20241111215024",
+      "color_profile": "RGB",
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 7938485
+      "video_bytes_analyzed": 7938485,
+      "selected_timestamp_ms": 2000,
+      "color_observations": [
+        {
+          "second": 2.0,
+          "hue_hsv": 152.0,
+          "center_normalized": [
+            0.500556,
+            0.5
+          ]
+        },
+        {
+          "second": 3.0,
+          "hue_hsv": 151.0,
+          "center_normalized": [
+            0.501111,
+            0.499012
+          ]
+        },
+        {
+          "second": 4.0,
+          "hue_hsv": 152.0,
+          "center_normalized": [
+            0.501111,
+            0.501976
+          ]
+        }
+      ]
     },
     {
       "aura": "Aviator",
+      "display_name": "★ AVIATOR ★",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "★ AVIATOR ★",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 24000000,
+        "display": "1 in 24,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "AviatorCs.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:AviatorCs.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/5/55/AviatorCs.mp4/revision/latest?cb=20241112095726",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -695,6 +1470,7 @@
             "points_estimate": 5,
             "points_basis": "visual_estimate",
             "color": "unknown",
+            "marker_kind": "star_candidate",
             "detection_method": "shape segmentation",
             "hue_hsv": 16.0,
             "bbox_px": [
@@ -717,6 +1493,90 @@
             "solidity": 0.5608,
             "mask_mode": "saturated"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.567,
+          "detection": {
+            "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 15.0,
+            "bbox_px": [
+              410,
+              204,
+              54,
+              74
+            ],
+            "bbox_normalized": [
+              0.480094,
+              0.425,
+              0.063232,
+              0.154167
+            ],
+            "center_normalized": [
+              0.51171,
+              0.502083
+            ],
+            "score": 0.788,
+            "solidity": 0.5385,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.567,
+          "detection": {
+            "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 15.0,
+            "bbox_px": [
+              404,
+              208,
+              53,
+              65
+            ],
+            "bbox_normalized": [
+              0.473068,
+              0.433333,
+              0.062061,
+              0.135417
+            ],
+            "center_normalized": [
+              0.504098,
+              0.501042
+            ],
+            "score": 0.7879,
+            "solidity": 0.5458,
+            "mask_mode": "saturated"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -724,6 +1584,7 @@
         "points_estimate": 5,
         "points_basis": "visual_estimate",
         "color": "unknown",
+        "marker_kind": "star_candidate",
         "detection_method": "shape segmentation",
         "hue_hsv": 16.0,
         "bbox_px": [
@@ -746,21 +1607,30 @@
         "solidity": 0.5608,
         "mask_mode": "saturated"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/5/55/AviatorCs.mp4/revision/latest?cb=20241112095726",
+      "color_profile": null,
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 4837664
+      "video_bytes_analyzed": 4837664,
+      "selected_timestamp_ms": 2000
     },
     {
       "aura": "Blizzard",
+      "display_name": "Blizzard",
       "tier": "EXALTED",
       "aura_name_verified": true,
       "aura_list_display_name": "Blizzard",
       "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 27315000,
+        "display": "1 in 27,315,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
       "video_file": "BlizzardOpening.mp4",
       "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:BlizzardOpening.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4f/BlizzardOpening.mp4/revision/latest?cb=20250502183613",
       "status": "star_candidate_found",
       "attempts": [
         {
@@ -781,6 +1651,7 @@
             "points_estimate": 5,
             "points_basis": "visual_estimate",
             "color": "unknown",
+            "marker_kind": "star_candidate",
             "detection_method": "shape segmentation",
             "hue_hsv": 102.0,
             "bbox_px": [
@@ -803,6 +1674,90 @@
             "solidity": 0.4569,
             "mask_mode": "saturated"
           }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 180,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 8.95,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 102.0,
+            "bbox_px": [
+              417,
+              225,
+              64,
+              59
+            ],
+            "bbox_normalized": [
+              0.463333,
+              0.444664,
+              0.071111,
+              0.116601
+            ],
+            "center_normalized": [
+              0.498889,
+              0.502964
+            ],
+            "score": 0.8284,
+            "solidity": 0.4682,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 240,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 8.95,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 102.0,
+            "bbox_px": [
+              412,
+              220,
+              72,
+              67
+            ],
+            "bbox_normalized": [
+              0.457778,
+              0.434783,
+              0.08,
+              0.132411
+            ],
+            "center_normalized": [
+              0.497778,
+              0.500988
+            ],
+            "score": 0.8303,
+            "solidity": 0.4611,
+            "mask_mode": "saturated"
+          }
         }
       ],
       "selected_sample": 2.0,
@@ -810,6 +1765,7 @@
         "points_estimate": 5,
         "points_basis": "visual_estimate",
         "color": "unknown",
+        "marker_kind": "star_candidate",
         "detection_method": "shape segmentation",
         "hue_hsv": 102.0,
         "bbox_px": [
@@ -832,12 +1788,2266 @@
         "solidity": 0.4569,
         "mask_mode": "saturated"
       },
-      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4f/BlizzardOpening.mp4/revision/latest?cb=20250502183613",
+      "color_profile": null,
       "media_license_reported": null,
       "media_license_url": null,
       "artist": null,
       "credit": null,
-      "video_bytes_analyzed": 696690
+      "video_bytes_analyzed": 696690,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Arcane: Dark",
+      "display_name": "ARCANE : DARK",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "ARCANE : DARK",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 30000000,
+        "display": "1 in 30,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "DarcaneEon1Cs.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:DarcaneEon1Cs.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b3/DarcaneEon1Cs.mp4/revision/latest?cb=20241112090255",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.967,
+          "detection": {
+            "points_estimate": null,
+            "points_basis": "not_estimated",
+            "color": "black_with_purple_accent",
+            "marker_kind": "purple_accent",
+            "detection_method": "purple accent segmentation",
+            "hue_hsv": null,
+            "bbox_px": [
+              475,
+              253,
+              3,
+              4
+            ],
+            "bbox_normalized": [
+              0.556206,
+              0.527083,
+              0.003513,
+              0.008333
+            ],
+            "center_normalized": [
+              0.557963,
+              0.53125
+            ],
+            "score": 0.6542,
+            "solidity": null,
+            "mask_mode": "purple_accent"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.967,
+          "detection": {
+            "points_estimate": null,
+            "points_basis": "not_estimated",
+            "color": "black_with_purple_accent",
+            "marker_kind": "purple_accent",
+            "detection_method": "purple accent segmentation",
+            "hue_hsv": null,
+            "bbox_px": [
+              511,
+              253,
+              4,
+              4
+            ],
+            "bbox_normalized": [
+              0.598361,
+              0.527083,
+              0.004684,
+              0.008333
+            ],
+            "center_normalized": [
+              0.600703,
+              0.53125
+            ],
+            "score": 0.6146,
+            "solidity": null,
+            "mask_mode": "purple_accent"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.967,
+          "detection": {
+            "points_estimate": null,
+            "points_basis": "not_estimated",
+            "color": "black_with_purple_accent",
+            "marker_kind": "purple_accent",
+            "detection_method": "purple accent segmentation",
+            "hue_hsv": null,
+            "bbox_px": [
+              373,
+              255,
+              8,
+              4
+            ],
+            "bbox_normalized": [
+              0.436768,
+              0.53125,
+              0.009368,
+              0.008333
+            ],
+            "center_normalized": [
+              0.441452,
+              0.535417
+            ],
+            "score": 0.6516,
+            "solidity": null,
+            "mask_mode": "purple_accent"
+          }
+        }
+      ],
+      "selected_sample": 4.0,
+      "star": {
+        "points_estimate": null,
+        "points_basis": "not_estimated",
+        "color": "black_with_purple_accent",
+        "marker_kind": "purple_accent",
+        "detection_method": "purple accent segmentation",
+        "hue_hsv": null,
+        "bbox_px": [
+          373,
+          255,
+          8,
+          4
+        ],
+        "bbox_normalized": [
+          0.436768,
+          0.53125,
+          0.009368,
+          0.008333
+        ],
+        "center_normalized": [
+          0.441452,
+          0.535417
+        ],
+        "score": 0.6516,
+        "solidity": null,
+        "mask_mode": "purple_accent"
+      },
+      "color_profile": "black with a small purple accent",
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 4871904,
+      "selected_timestamp_ms": 4000
+    },
+    {
+      "aura": "Ethereal",
+      "display_name": "Ethereal",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Ethereal",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 35000000,
+        "display": "1 in 35,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "EtherealOpeningEon1.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:EtherealOpeningEon1.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e1/EtherealOpeningEon1.mp4/revision/latest?cb=20250801223431",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 69,
+          "frame_size": [
+            900,
+            562
+          ],
+          "original_frame_size": [
+            1152,
+            720
+          ],
+          "duration_seconds": 12.841,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 128.0,
+            "bbox_px": [
+              420,
+              249,
+              63,
+              63
+            ],
+            "bbox_normalized": [
+              0.466667,
+              0.44306,
+              0.07,
+              0.1121
+            ],
+            "center_normalized": [
+              0.501667,
+              0.49911
+            ],
+            "score": 0.8299,
+            "solidity": 0.426,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 2986,
+          "frame_index": 103,
+          "frame_size": [
+            900,
+            562
+          ],
+          "original_frame_size": [
+            1152,
+            720
+          ],
+          "duration_seconds": 12.841,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 128.0,
+            "bbox_px": [
+              415,
+              246,
+              73,
+              73
+            ],
+            "bbox_normalized": [
+              0.461111,
+              0.437722,
+              0.081111,
+              0.129893
+            ],
+            "center_normalized": [
+              0.501667,
+              0.502669
+            ],
+            "score": 0.8277,
+            "solidity": 0.4241,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 138,
+          "frame_size": [
+            900,
+            562
+          ],
+          "original_frame_size": [
+            1152,
+            720
+          ],
+          "duration_seconds": 12.841,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 127.0,
+            "bbox_px": [
+              422,
+              255,
+              56,
+              55
+            ],
+            "bbox_normalized": [
+              0.468889,
+              0.453737,
+              0.062222,
+              0.097865
+            ],
+            "center_normalized": [
+              0.5,
+              0.502669
+            ],
+            "score": 0.8255,
+            "solidity": 0.4348,
+            "mask_mode": "bright"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 128.0,
+        "bbox_px": [
+          420,
+          249,
+          63,
+          63
+        ],
+        "bbox_normalized": [
+          0.466667,
+          0.44306,
+          0.07,
+          0.1121
+        ],
+        "center_normalized": [
+          0.501667,
+          0.49911
+        ],
+        "score": 0.8299,
+        "solidity": 0.426,
+        "mask_mode": "bright"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 2516254,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Virtual: Fatal Error",
+      "display_name": "FATAL ERROR",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "FATAL ERROR",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 40413000,
+        "display": "1 in 40,413,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "Virtual_-_Fatal_Error_Cutscenes.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Virtual_-_Fatal_Error_Cutscenes.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/9/96/Virtual_-_Fatal_Error_Cutscenes.mp4/revision/latest?cb=20250505023858",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 200,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 13.56,
+          "detection": {
+            "points_estimate": 8,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": null,
+            "bbox_px": [
+              421,
+              225,
+              58,
+              58
+            ],
+            "bbox_normalized": [
+              0.467778,
+              0.444664,
+              0.064444,
+              0.114625
+            ],
+            "center_normalized": [
+              0.5,
+              0.501976
+            ],
+            "score": 0.8231,
+            "solidity": 0.4121,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 300,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 13.56,
+          "detection": {
+            "points_estimate": 7,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": null,
+            "bbox_px": [
+              421,
+              225,
+              56,
+              56
+            ],
+            "bbox_normalized": [
+              0.467778,
+              0.444664,
+              0.062222,
+              0.110672
+            ],
+            "center_normalized": [
+              0.498889,
+              0.5
+            ],
+            "score": 0.8219,
+            "solidity": 0.4208,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 400,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 13.56,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 116.0,
+            "bbox_px": [
+              423,
+              226,
+              53,
+              51
+            ],
+            "bbox_normalized": [
+              0.47,
+              0.44664,
+              0.058889,
+              0.100791
+            ],
+            "center_normalized": [
+              0.499444,
+              0.497036
+            ],
+            "score": 0.8174,
+            "solidity": 0.44,
+            "mask_mode": "bright"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 8,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": null,
+        "bbox_px": [
+          421,
+          225,
+          58,
+          58
+        ],
+        "bbox_normalized": [
+          0.467778,
+          0.444664,
+          0.064444,
+          0.114625
+        ],
+        "center_normalized": [
+          0.5,
+          0.501976
+        ],
+        "score": 0.8231,
+        "solidity": 0.4121,
+        "mask_mode": "bright"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 9370571,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Juxtaposition",
+      "display_name": "{J u x t a p o s i t i o n}",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "{J u x t a p o s i t i o n}",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 40440400,
+        "display": "1 in 40,440,400",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "JuxtapositionOpening.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:JuxtapositionOpening.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e4/JuxtapositionOpening.mp4/revision/latest?cb=20250621130725",
+      "status": "no_star_candidate_2s_to_7s",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 1975,
+          "frame_index": 36,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 13.935,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3017,
+          "frame_index": 55,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 13.935,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4005,
+          "frame_index": 73,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 13.935,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 5.0,
+          "actual_timestamp_ms": 4992,
+          "frame_index": 91,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 13.935,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 6.0,
+          "actual_timestamp_ms": 5980,
+          "frame_index": 109,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 13.935,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 7.0,
+          "actual_timestamp_ms": 7022,
+          "frame_index": 128,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1280,
+            720
+          ],
+          "duration_seconds": 13.935,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        }
+      ],
+      "selected_sample": null,
+      "star": null,
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 2038018,
+      "reason": "No candidate passed at 2s, 3s, 4s, 5s, 6s or 7s."
+    },
+    {
+      "aura": "Overseer",
+      "display_name": "OVERSEER",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "OVERSEER",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 45000000,
+        "display": "1 in 45,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "OverseerEon1Cs.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:OverseerEon1Cs.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/a/af/OverseerEon1Cs.mp4/revision/latest?cb=20241112091637",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.633,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 110.0,
+            "bbox_px": [
+              394,
+              208,
+              67,
+              67
+            ],
+            "bbox_normalized": [
+              0.461358,
+              0.433333,
+              0.078454,
+              0.139583
+            ],
+            "center_normalized": [
+              0.500585,
+              0.503125
+            ],
+            "score": 0.8487,
+            "solidity": 0.5406,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.633,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 110.0,
+            "bbox_px": [
+              384,
+              200,
+              85,
+              83
+            ],
+            "bbox_normalized": [
+              0.449649,
+              0.416667,
+              0.099532,
+              0.172917
+            ],
+            "center_normalized": [
+              0.499415,
+              0.503125
+            ],
+            "score": 0.8486,
+            "solidity": 0.4969,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.633,
+          "detection": {
+            "points_estimate": 8,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 110.0,
+            "bbox_px": [
+              402,
+              217,
+              47,
+              47
+            ],
+            "bbox_normalized": [
+              0.470726,
+              0.452083,
+              0.055035,
+              0.097917
+            ],
+            "center_normalized": [
+              0.498244,
+              0.501042
+            ],
+            "score": 0.824,
+            "solidity": 0.3774,
+            "mask_mode": "bright"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 110.0,
+        "bbox_px": [
+          394,
+          208,
+          67,
+          67
+        ],
+        "bbox_normalized": [
+          0.461358,
+          0.433333,
+          0.078454,
+          0.139583
+        ],
+        "center_normalized": [
+          0.500585,
+          0.503125
+        ],
+        "score": 0.8487,
+        "solidity": 0.5406,
+        "mask_mode": "saturated"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 5288689,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Exotic: Apex",
+      "display_name": "Exotic : APEX",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Exotic : APEX",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 49999500,
+        "display": "1 in 49,999,500",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "ApexEon1Cutscene.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:ApexEon1Cutscene.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/8/8d/ApexEon1Cutscene.mp4/revision/latest?cb=20241110120252",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.133,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 74.0,
+            "bbox_px": [
+              399,
+              212,
+              55,
+              54
+            ],
+            "bbox_normalized": [
+              0.467213,
+              0.441667,
+              0.064403,
+              0.1125
+            ],
+            "center_normalized": [
+              0.499415,
+              0.497917
+            ],
+            "score": 0.8221,
+            "solidity": 0.3821,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.133,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 74.0,
+            "bbox_px": [
+              396,
+              208,
+              65,
+              64
+            ],
+            "bbox_normalized": [
+              0.4637,
+              0.433333,
+              0.076112,
+              0.133333
+            ],
+            "center_normalized": [
+              0.501756,
+              0.5
+            ],
+            "score": 0.8228,
+            "solidity": 0.3713,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.133,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 74.0,
+            "bbox_px": [
+              398,
+              209,
+              62,
+              62
+            ],
+            "bbox_normalized": [
+              0.466042,
+              0.435417,
+              0.0726,
+              0.129167
+            ],
+            "center_normalized": [
+              0.502342,
+              0.5
+            ],
+            "score": 0.8477,
+            "solidity": 0.48,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 74.0,
+        "bbox_px": [
+          399,
+          212,
+          55,
+          54
+        ],
+        "bbox_normalized": [
+          0.467213,
+          0.441667,
+          0.064403,
+          0.1125
+        ],
+        "center_normalized": [
+          0.499415,
+          0.497917
+        ],
+        "score": 0.8221,
+        "solidity": 0.3821,
+        "mask_mode": "bright"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 4887255,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Matrix",
+      "display_name": "Matrix",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Matrix",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 50000000,
+        "display": "1 in 50,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "MatrixEon1Cs.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:MatrixEon1Cs.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/0/00/MatrixEon1Cs.mp4/revision/latest?cb=20241112091402",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.233,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 76.0,
+            "bbox_px": [
+              386,
+              200,
+              82,
+              83
+            ],
+            "bbox_normalized": [
+              0.451991,
+              0.416667,
+              0.096019,
+              0.172917
+            ],
+            "center_normalized": [
+              0.5,
+              0.503125
+            ],
+            "score": 0.8472,
+            "solidity": 0.4859,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.233,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 76.0,
+            "bbox_px": [
+              387,
+              203,
+              79,
+              78
+            ],
+            "bbox_normalized": [
+              0.453162,
+              0.422917,
+              0.092506,
+              0.1625
+            ],
+            "center_normalized": [
+              0.499415,
+              0.504167
+            ],
+            "score": 0.8474,
+            "solidity": 0.4745,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.233,
+          "detection": {
+            "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 76.0,
+            "bbox_px": [
+              396,
+              211,
+              60,
+              59
+            ],
+            "bbox_normalized": [
+              0.4637,
+              0.439583,
+              0.070258,
+              0.122917
+            ],
+            "center_normalized": [
+              0.498829,
+              0.501042
+            ],
+            "score": 0.8253,
+            "solidity": 0.3763,
+            "mask_mode": "bright"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 76.0,
+        "bbox_px": [
+          386,
+          200,
+          82,
+          83
+        ],
+        "bbox_normalized": [
+          0.451991,
+          0.416667,
+          0.096019,
+          0.172917
+        ],
+        "center_normalized": [
+          0.5,
+          0.503125
+        ],
+        "score": 0.8472,
+        "solidity": 0.4859,
+        "mask_mode": "saturated"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 5248593,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Runic",
+      "display_name": "Runic",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Runic",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 50000000,
+        "display": "1 in 50,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "Roblox-2025-06-15T16_10_36.618Z.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Roblox-2025-06-15T16_10_36.618Z.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/9/91/Roblox-2025-06-15T16_10_36.618Z.mp4/revision/latest?cb=20250615221549",
+      "status": "no_star_candidate_2s_to_7s",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2004,
+          "frame_index": 54,
+          "frame_size": [
+            900,
+            380
+          ],
+          "original_frame_size": [
+            1280,
+            540
+          ],
+          "duration_seconds": 10.875,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3006,
+          "frame_index": 81,
+          "frame_size": [
+            900,
+            380
+          ],
+          "original_frame_size": [
+            1280,
+            540
+          ],
+          "duration_seconds": 10.875,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4009,
+          "frame_index": 108,
+          "frame_size": [
+            900,
+            380
+          ],
+          "original_frame_size": [
+            1280,
+            540
+          ],
+          "duration_seconds": 10.875,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 5.0,
+          "actual_timestamp_ms": 5011,
+          "frame_index": 135,
+          "frame_size": [
+            900,
+            380
+          ],
+          "original_frame_size": [
+            1280,
+            540
+          ],
+          "duration_seconds": 10.875,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 6.0,
+          "actual_timestamp_ms": 6013,
+          "frame_index": 162,
+          "frame_size": [
+            900,
+            380
+          ],
+          "original_frame_size": [
+            1280,
+            540
+          ],
+          "duration_seconds": 10.875,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        },
+        {
+          "ok": true,
+          "requested_second": 7.0,
+          "actual_timestamp_ms": 7015,
+          "frame_index": 189,
+          "frame_size": [
+            900,
+            380
+          ],
+          "original_frame_size": [
+            1280,
+            540
+          ],
+          "duration_seconds": 10.875,
+          "detection": null,
+          "reason": "No star/accent candidate passed the visual threshold."
+        }
+      ],
+      "selected_sample": null,
+      "star": null,
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 1716031,
+      "reason": "No candidate passed at 2s, 3s, 4s, 5s, 6s or 7s."
+    },
+    {
+      "aura": "Sentinel",
+      "display_name": "[ S E N T I N E L ]",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "[ S E N T I N E L ]",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 60000000,
+        "display": "1 in 60,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "Sentinel_cutscene.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Sentinel_cutscene.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/0/04/Sentinel_cutscene.mp4/revision/latest?cb=20250815003752",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            900,
+            458
+          ],
+          "original_frame_size": [
+            1920,
+            976
+          ],
+          "duration_seconds": 15.967,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 114.0,
+            "bbox_px": [
+              303,
+              153,
+              361,
+              137
+            ],
+            "bbox_normalized": [
+              0.336667,
+              0.334061,
+              0.401111,
+              0.299127
+            ],
+            "center_normalized": [
+              0.537222,
+              0.483624
+            ],
+            "score": 0.9678,
+            "solidity": 0.5873,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            900,
+            458
+          ],
+          "original_frame_size": [
+            1920,
+            976
+          ],
+          "duration_seconds": 15.967,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 114.0,
+            "bbox_px": [
+              296,
+              139,
+              346,
+              155
+            ],
+            "bbox_normalized": [
+              0.328889,
+              0.303493,
+              0.384444,
+              0.338428
+            ],
+            "center_normalized": [
+              0.521111,
+              0.472707
+            ],
+            "score": 0.9448,
+            "solidity": 0.5651,
+            "mask_mode": "bright"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            900,
+            458
+          ],
+          "original_frame_size": [
+            1920,
+            976
+          ],
+          "duration_seconds": 15.967,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 114.0,
+            "bbox_px": [
+              277,
+              136,
+              390,
+              164
+            ],
+            "bbox_normalized": [
+              0.307778,
+              0.296943,
+              0.433333,
+              0.358079
+            ],
+            "center_normalized": [
+              0.524444,
+              0.475983
+            ],
+            "score": 0.9254,
+            "solidity": 0.5465,
+            "mask_mode": "bright"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 114.0,
+        "bbox_px": [
+          303,
+          153,
+          361,
+          137
+        ],
+        "bbox_normalized": [
+          0.336667,
+          0.334061,
+          0.401111,
+          0.299127
+        ],
+        "center_normalized": [
+          0.537222,
+          0.483624
+        ],
+        "score": 0.9678,
+        "solidity": 0.5873,
+        "mask_mode": "bright"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 2890206,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Twilight: Iridescent Memory",
+      "display_name": "Twilight : Iridescent Memory",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Twilight : Iridescent Memory",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 60000000,
+        "display": "1 in 60,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "IridescentEon1Cs.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:IridescentEon1Cs.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/1/1e/IridescentEon1Cs.mp4/revision/latest?cb=20241112094646",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 60,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.733,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 125.0,
+            "bbox_px": [
+              402,
+              213,
+              51,
+              51
+            ],
+            "bbox_normalized": [
+              0.470726,
+              0.44375,
+              0.059719,
+              0.10625
+            ],
+            "center_normalized": [
+              0.500585,
+              0.496875
+            ],
+            "score": 0.824,
+            "solidity": 0.4497,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 90,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.733,
+          "detection": {
+            "points_estimate": 5,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 125.0,
+            "bbox_px": [
+              395,
+              206,
+              69,
+              68
+            ],
+            "bbox_normalized": [
+              0.462529,
+              0.429167,
+              0.080796,
+              0.141667
+            ],
+            "center_normalized": [
+              0.502927,
+              0.5
+            ],
+            "score": 0.8281,
+            "solidity": 0.4578,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 11.733,
+          "detection": {
+            "points_estimate": 6,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 125.0,
+            "bbox_px": [
+              400,
+              214,
+              57,
+              56
+            ],
+            "bbox_normalized": [
+              0.468384,
+              0.445833,
+              0.066745,
+              0.116667
+            ],
+            "center_normalized": [
+              0.501756,
+              0.504167
+            ],
+            "score": 0.7903,
+            "solidity": 0.4461,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 125.0,
+        "bbox_px": [
+          402,
+          213,
+          51,
+          51
+        ],
+        "bbox_normalized": [
+          0.470726,
+          0.44375,
+          0.059719,
+          0.10625
+        ],
+        "center_normalized": [
+          0.500585,
+          0.496875
+        ],
+        "score": 0.824,
+        "solidity": 0.4497,
+        "mask_mode": "saturated"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 4798117,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Sailor: Flying Dutchman",
+      "display_name": "Sailor : Flying Dutchman",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Sailor : Flying Dutchman",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 80000000,
+        "display": "1 in 80,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "DutchmanCutsceneEon1.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:DutchmanCutsceneEon1.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a0/DutchmanCutsceneEon1.mp4/revision/latest?cb=20241111094226",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 120,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.033,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 66.0,
+            "bbox_px": [
+              402,
+              214,
+              45,
+              51
+            ],
+            "bbox_normalized": [
+              0.470726,
+              0.445833,
+              0.052693,
+              0.10625
+            ],
+            "center_normalized": [
+              0.497073,
+              0.498958
+            ],
+            "score": 0.8242,
+            "solidity": 0.4305,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 180,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.033,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 65.0,
+            "bbox_px": [
+              398,
+              208,
+              55,
+              64
+            ],
+            "bbox_normalized": [
+              0.466042,
+              0.433333,
+              0.064403,
+              0.133333
+            ],
+            "center_normalized": [
+              0.498244,
+              0.5
+            ],
+            "score": 0.8216,
+            "solidity": 0.4126,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 240,
+          "frame_size": [
+            854,
+            480
+          ],
+          "original_frame_size": [
+            854,
+            480
+          ],
+          "duration_seconds": 12.033,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 65.0,
+            "bbox_px": [
+              399,
+              213,
+              58,
+              49
+            ],
+            "bbox_normalized": [
+              0.467213,
+              0.44375,
+              0.067916,
+              0.102083
+            ],
+            "center_normalized": [
+              0.501171,
+              0.494792
+            ],
+            "score": 0.8213,
+            "solidity": 0.4339,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 66.0,
+        "bbox_px": [
+          402,
+          214,
+          45,
+          51
+        ],
+        "bbox_normalized": [
+          0.470726,
+          0.445833,
+          0.052693,
+          0.10625
+        ],
+        "center_normalized": [
+          0.497073,
+          0.498958
+        ],
+        "score": 0.8242,
+        "solidity": 0.4305,
+        "mask_mode": "saturated"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 7149564,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Carriage",
+      "display_name": "Carriage",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "Carriage",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 80000000,
+        "display": "1 in 80,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "Carriage_Cutscene_Intro.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Carriage_Cutscene_Intro.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a5/Carriage_Cutscene_Intro.mp4/revision/latest?cb=20250616232539",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 2000,
+          "frame_index": 120,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 11.25,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 16.0,
+            "bbox_px": [
+              416,
+              217,
+              69,
+              72
+            ],
+            "bbox_normalized": [
+              0.462222,
+              0.428854,
+              0.076667,
+              0.142292
+            ],
+            "center_normalized": [
+              0.500556,
+              0.5
+            ],
+            "score": 0.8505,
+            "solidity": 0.5411,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3000,
+          "frame_index": 180,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 11.25,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 16.0,
+            "bbox_px": [
+              408,
+              211,
+              86,
+              84
+            ],
+            "bbox_normalized": [
+              0.453333,
+              0.416996,
+              0.095556,
+              0.166008
+            ],
+            "center_normalized": [
+              0.501111,
+              0.5
+            ],
+            "score": 0.8487,
+            "solidity": 0.5401,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 4000,
+          "frame_index": 240,
+          "frame_size": [
+            900,
+            506
+          ],
+          "original_frame_size": [
+            1920,
+            1080
+          ],
+          "duration_seconds": 11.25,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 16.0,
+            "bbox_px": [
+              419,
+              223,
+              63,
+              62
+            ],
+            "bbox_normalized": [
+              0.465556,
+              0.440711,
+              0.07,
+              0.12253
+            ],
+            "center_normalized": [
+              0.500556,
+              0.501976
+            ],
+            "score": 0.8468,
+            "solidity": 0.5381,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 16.0,
+        "bbox_px": [
+          416,
+          217,
+          69,
+          72
+        ],
+        "bbox_normalized": [
+          0.462222,
+          0.428854,
+          0.076667,
+          0.142292
+        ],
+        "center_normalized": [
+          0.500556,
+          0.5
+        ],
+        "score": 0.8505,
+        "solidity": 0.5411,
+        "mask_mode": "saturated"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 6062039,
+      "selected_timestamp_ms": 2000
+    },
+    {
+      "aura": "Harnessed: Elements",
+      "display_name": "HARNESSED : ELEMENTS",
+      "tier": "EXALTED",
+      "aura_name_verified": true,
+      "aura_list_display_name": "HARNESSED : ELEMENTS",
+      "aura_list_source": "https://solsrngwiki.com/wiki/auras/",
+      "rarity": {
+        "denominator": 85000000,
+        "display": "1 in 85,000,000",
+        "kind": "base rarity; biome-modified odds are separate",
+        "source": "https://solsrngwiki.com/wiki/auras/"
+      },
+      "video_file": "Harnessed-Elements-Cutscene.mp4",
+      "wiki_file_page": "https://sol-rng.fandom.com/wiki/File:Harnessed-Elements-Cutscene.mp4",
+      "source_video_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b5/Harnessed-Elements-Cutscene.mp4/revision/latest?cb=20250817200604",
+      "status": "star_candidate_found",
+      "attempts": [
+        {
+          "ok": true,
+          "requested_second": 2.0,
+          "actual_timestamp_ms": 1994,
+          "frame_index": 53,
+          "frame_size": [
+            900,
+            462
+          ],
+          "original_frame_size": [
+            1902,
+            976
+          ],
+          "duration_seconds": 14.939,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 111.0,
+            "bbox_px": [
+              318,
+              216,
+              252,
+              108
+            ],
+            "bbox_normalized": [
+              0.353333,
+              0.467532,
+              0.28,
+              0.233766
+            ],
+            "center_normalized": [
+              0.493333,
+              0.584416
+            ],
+            "score": 0.7308,
+            "solidity": 0.6739,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 3.0,
+          "actual_timestamp_ms": 3010,
+          "frame_index": 80,
+          "frame_size": [
+            900,
+            462
+          ],
+          "original_frame_size": [
+            1902,
+            976
+          ],
+          "duration_seconds": 14.939,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 111.0,
+            "bbox_px": [
+              318,
+              216,
+              252,
+              108
+            ],
+            "bbox_normalized": [
+              0.353333,
+              0.467532,
+              0.28,
+              0.233766
+            ],
+            "center_normalized": [
+              0.493333,
+              0.584416
+            ],
+            "score": 0.7306,
+            "solidity": 0.6738,
+            "mask_mode": "saturated"
+          }
+        },
+        {
+          "ok": true,
+          "requested_second": 4.0,
+          "actual_timestamp_ms": 3989,
+          "frame_index": 106,
+          "frame_size": [
+            900,
+            462
+          ],
+          "original_frame_size": [
+            1902,
+            976
+          ],
+          "duration_seconds": 14.939,
+          "detection": {
+            "points_estimate": 4,
+            "points_basis": "visual_estimate",
+            "color": "unknown",
+            "marker_kind": "star_candidate",
+            "detection_method": "shape segmentation",
+            "hue_hsv": 111.0,
+            "bbox_px": [
+              318,
+              216,
+              252,
+              108
+            ],
+            "bbox_normalized": [
+              0.353333,
+              0.467532,
+              0.28,
+              0.233766
+            ],
+            "center_normalized": [
+              0.493333,
+              0.584416
+            ],
+            "score": 0.7674,
+            "solidity": 0.6717,
+            "mask_mode": "saturated"
+          }
+        }
+      ],
+      "selected_sample": 2.0,
+      "star": {
+        "points_estimate": 4,
+        "points_basis": "visual_estimate",
+        "color": "unknown",
+        "marker_kind": "star_candidate",
+        "detection_method": "shape segmentation",
+        "hue_hsv": 111.0,
+        "bbox_px": [
+          318,
+          216,
+          252,
+          108
+        ],
+        "bbox_normalized": [
+          0.353333,
+          0.467532,
+          0.28,
+          0.233766
+        ],
+        "center_normalized": [
+          0.493333,
+          0.584416
+        ],
+        "score": 0.7308,
+        "solidity": 0.6739,
+        "mask_mode": "saturated"
+      },
+      "color_profile": null,
+      "media_license_reported": null,
+      "media_license_url": null,
+      "artist": null,
+      "credit": null,
+      "video_bytes_analyzed": 4943120,
+      "selected_timestamp_ms": 1994
     }
   ]
 }
