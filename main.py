@@ -1316,12 +1316,9 @@ class JaneWindow(QMainWindow):
             self._roll_match_hits += 1
             self._roll_match_misses = 0
             if not self._roll_button_visible and self._roll_match_hits >= 2:
-                # If the control returns during sampling, finish the reveal early
-                # only after a reasonable minimum sample window.
-                if self._aura_reveal_pending:
-                    elapsed = time.monotonic() - self._aura_reveal_started_at
-                    if elapsed >= 1.25 and len(self._aura_reveal_frames) >= 4:
-                        self.finish_aura_reveal()
+                # Keep the capture running for the full reveal window. Some
+                # Exalted stars do not appear until several seconds after the
+                # Roll button returns, so ending here would miss the star.
 
                 self._roll_button_visible = True
                 self._roll_button_was_seen = True
