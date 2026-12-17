@@ -1,10 +1,10 @@
 # EXALTED opening-star references
 
-Built: 2026-12-17T00:44:26.024942+00:00
+Built: 2026-12-17T00:54:09.046662+00:00
 
 Rarity source: https://solsrngwiki.com/wiki/auras/
 
-Sampling rule: inspect 2s, 3s and 4s; if no suitable star is found, inspect 5s, 6s and 7s. Arcane: Dark also checks the late samples for its small purple accent.
+Sampling rule: inspect 2.0s–4.0s in 0.5s steps; if no star is found, inspect 5.0s–7.0s in 0.5s steps; if still empty, inspect 8s–12s. Arcane: Dark's purple accent is recorded separately from its star.
 
 | Aura | Base rarity | Video | Sample | Points | Color | Center (x, y) | Status |
 |---|---:|---|---:|---:|---|---|---|
@@ -17,7 +17,7 @@ Sampling rule: inspect 2s, 3s and 4s; if no suitable star is found, inspect 5s, 
 | Chromatic | 1 in 20,000,000 | Chromatic_eon_1.mp4 | 2.0s | 4 | RGB | (0.500556, 0.5) | star_candidate_found |
 | Aviator | 1 in 24,000,000 | AviatorCs.mp4 | 2.0s | 5 | unknown | (0.500585, 0.484375) | star_candidate_found |
 | Blizzard | 1 in 27,315,000 | BlizzardOpening.mp4 | 2.0s | 5 | unknown | (0.502222, 0.503953) | star_candidate_found |
-| Arcane: Dark | 1 in 30,000,000 | DarcaneEon1Cs.mp4 | 4.0s | None | black with a small purple accent | (0.441452, 0.535417) | star_candidate_found |
+| Arcane: Dark | 1 in 30,000,000 | DarcaneEon1Cs.mp4 | 7.0s | 4 | black with a small purple accent | (0.498829, 0.5) | star_candidate_found |
 | Ethereal | 1 in 35,000,000 | EtherealOpeningEon1.mp4 | 2.0s | 4 | unknown | (0.501667, 0.49911) | star_candidate_found |
 | Virtual: Fatal Error | 1 in 40,413,000 | Virtual_-_Fatal_Error_Cutscenes.mp4 | 2.0s | 8 | unknown | (0.5, 0.501976) | star_candidate_found |
 | Juxtaposition | 1 in 40,440,400 | JuxtapositionOpening.mp4 | — | — | — | (—, —) | no_star_candidate_2s_to_7s |
@@ -34,5 +34,5 @@ Sampling rule: inspect 2s, 3s and 4s; if no suitable star is found, inspect 5s, 
 Videos with a star candidate: 20/22
 Temporary video bytes analyzed: 101.4 MB
 
-Star locations and ordinary point counts are heuristic computer-vision estimates. Lullaby's 8-point count comes from the Wiki description; Arcane: Dark's purple-accent record marks the accent, not a complete star outline. Rarities are base denominators; biome modifiers are not included.
+Star locations and ordinary point counts are heuristic computer-vision estimates. Lullaby's 8-point count comes from the Wiki description. Arcane: Dark's purple accent is stored separately and is never counted as a star. Chromatic RGB observations are sampled from the detected star crop. Rarities are base denominators; biome modifiers are not included.
 No video or extracted still image is stored in this report.
