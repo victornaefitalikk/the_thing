@@ -765,7 +765,7 @@ class JaneWindow(QMainWindow):
         self._roll_button_was_seen = False
         # Independent rolling scan: rare reveal detection must not depend on
         # the Roll-button template matching a particular Roblox UI scale.
-        self._live_star_frames = deque(maxlen=10)
+        self._live_star_frames = deque(maxlen=5)
         self._last_live_star_alert_at = 0.0
         self._live_capture_count = 0
         self._live_capture_failures = 0
