@@ -274,28 +274,37 @@ def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
     if len(observations) < 2:
         return None
 
+    # The animated silhouette can rotate or glow between samples. Its
+    # contour approximation may fluctuate by one point even for the same star,
+    # so group neighboring estimates instead of requiring an exact count.
     counts = {
         point_count: sum(
-            1 for item in observations if item["points"] == point_count
+            1 for item in observations
+            if abs(item["points"] - point_count) <= 1
         )
         for point_count in range(4, 13)
     }
     winning_points = max(counts, key=counts.get)
-    votes = counts[winning_points]
+    winning_observations = [
+        item for item in observations
+        if abs(item["points"] - winning_points) <= 1
+    ]
+    votes = len(winning_observations)
 
     # A reveal star may only be visible for a small part of the full capture.
-    # Require repeated observations, but do not require hits in 16% of every
-    # frame collected across the entire 7.2-second window.
     minimum_votes = max(
-        2, int(math.ceil(min(len(valid_frames), 15) * 0.20))
+        2, int(math.ceil(min(len(valid_frames), 10) * 0.20))
     )
     stability = votes / len(observations)
     if votes < minimum_votes or stability < 0.55:
         return None
 
+    winning_points = int(round(float(np.median([
+        item["points"] for item in winning_observations
+    ]))))
     hues = [
-        item["hue"] for item in observations
-        if item["points"] == winning_points and item["hue"] is not None
+        item["hue"] for item in winning_observations
+        if item["hue"] is not None
     ]
     median_hue = None
     if hues:
