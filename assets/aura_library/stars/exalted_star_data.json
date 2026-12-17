@@ -3,7 +3,7 @@
   "tier": "EXALTED",
   "source_tier_page": "https://sol-rng.fandom.com/wiki/Auras#EXALTED",
   "source_cutscene_page": "https://sol-rng.fandom.com/wiki/Opening_Cutscenes",
-  "built_at": "2026-12-17T00:29:21.952064+00:00",
+  "built_at": "2026-12-17T00:30:35.678685+00:00",
   "sampling_policy": {
     "first_choice_seconds": 2.0,
     "fallback_seconds": 4.0,

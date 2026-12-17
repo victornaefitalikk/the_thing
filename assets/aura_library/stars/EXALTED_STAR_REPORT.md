@@ -1,6 +1,6 @@
 # EXALTED opening-star sampling
 
-Built: 2026-12-17T00:29:21.952976+00:00
+Built: 2026-12-17T00:30:35.679880+00:00
 
 Tier source: https://sol-rng.fandom.com/wiki/Auras#EXALTED
 Cutscene source: https://sol-rng.fandom.com/wiki/Opening_Cutscenes
