@@ -254,7 +254,11 @@ def detect_chromatic_star(
     boxes = np.asarray([item["box"] for item in observations], dtype=np.float32)
     centers = boxes[:, :2] + boxes[:, 2:] / 2.0
     median_center = np.median(centers, axis=0)
-    frame_height, frame_width = frames[0].shape[:2]
+    reference_frame = next(
+        frame for frame in frames
+        if isinstance(frame, np.ndarray) and frame.size and frame.ndim >= 2
+    )
+    frame_height, frame_width = reference_frame.shape[:2]
     location_limit = max(8.0, min(frame_width, frame_height) * 0.10)
     stable = [
         item for item, center in zip(observations, centers)
