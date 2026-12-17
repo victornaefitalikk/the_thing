@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QFrame,
+    QFileDialog,
     QGridLayout,
     QGraphicsDropShadowEffect,
     QHBoxLayout,
@@ -779,6 +780,7 @@ class JaneWindow(QMainWindow):
         self._aura_recognition_worker = None
         self.thread_pool = QThreadPool.globalInstance()
         self.aura_sync_process = None
+        self.cutscene_import_process = None
         self._registered_hotkeys = []
         self._hotkey_user32 = None
         self._hotkey_message_type = None
@@ -1526,6 +1528,84 @@ class JaneWindow(QMainWindow):
         self._set_aura_library_status("Wiki references downloaded · loading images…")
         self.load_aura_library_async()
 
+    def start_cutscene_import(self):
+        """Let the user import local cutscene videos as visual references."""
+        if self.cutscene_import_process is not None and (
+            self.cutscene_import_process.state()
+            != QProcess.ProcessState.NotRunning
+        ):
+            self._set_aura_library_status("Cutscene import is already running…")
+            return
+
+        video_paths, _selected_filter = QFileDialog.getOpenFileNames(
+            self,
+            "Select Sol's RNG cutscene videos",
+            str(Path.home()),
+            (
+                "Video files (*.mp4 *.webm *.mkv *.avi *.mov);;"
+                "All files (*)"
+            ),
+        )
+        if not video_paths:
+            return
+
+        script_path = BASE_DIR / "tools" / "import_cutscene_videos.py"
+        if not script_path.exists():
+            self._set_aura_library_status("Cutscene import tool was not found.")
+            return
+
+        process = QProcess(self)
+        self.cutscene_import_process = process
+        process.setWorkingDirectory(str(BASE_DIR))
+        process.readyReadStandardOutput.connect(self.on_cutscene_import_output)
+        process.readyReadStandardError.connect(self.on_cutscene_import_error_output)
+        process.finished.connect(self.on_cutscene_import_finished)
+        process.errorOccurred.connect(self.on_cutscene_import_process_error)
+        self._set_aura_library_status(
+            f"Importing {len(video_paths)} cutscene video(s)…"
+        )
+        process.start(
+            sys.executable,
+            ["-u", str(script_path), *video_paths],
+        )
+
+    def on_cutscene_import_output(self):
+        if self.cutscene_import_process is None:
+            return
+        output = bytes(
+            self.cutscene_import_process.readAllStandardOutput()
+        ).decode("utf-8", errors="replace").strip()
+        if output:
+            self._set_aura_library_status(output.splitlines()[-1][:220])
+
+    def on_cutscene_import_error_output(self):
+        if self.cutscene_import_process is None:
+            return
+        output = bytes(
+            self.cutscene_import_process.readAllStandardError()
+        ).decode("utf-8", errors="replace").strip()
+        if output:
+            self._set_aura_library_status(output.splitlines()[-1][:220])
+
+    def on_cutscene_import_process_error(self, error):
+        process = self.cutscene_import_process
+        detail = process.errorString() if process is not None else str(error)
+        self._set_aura_library_status(
+            f"Cutscene import could not start: {detail}"
+        )
+
+    def on_cutscene_import_finished(self, exit_code, exit_status):
+        self.cutscene_import_process = None
+        if exit_code != 0:
+            self._set_aura_library_status(
+                "Cutscene import encountered an error. Check its last status message."
+            )
+            return
+        self._set_aura_library_status(
+            "Cutscene images saved locally · reloading aura references…"
+        )
+        self.load_aura_library_async()
+
     def begin_aura_reveal_capture(self):
         if self._aura_reveal_pending:
             return
@@ -2103,6 +2183,20 @@ class JaneWindow(QMainWindow):
         sync_aura_button.setFixedWidth(250)
         sync_aura_button.clicked.connect(self.start_aura_library_sync)
 
+        import_cutscene_button = MotionButton("Import cutscene videos")
+        import_cutscene_button.setObjectName("SecondaryButton")
+        import_cutscene_button.set_motion_icon_size(16)
+        import_cutscene_button.setFixedWidth(250)
+        import_cutscene_button.clicked.connect(self.start_cutscene_import)
+
+        import_cutscene_note = QLabel(
+            "Choose saved MP4/WebM/MKV clips. Jane extracts star crops and "
+            "full-frame background screenshots into its local aura library. "
+            "The original videos stay where they are."
+        )
+        import_cutscene_note.setObjectName("SmallMuted")
+        import_cutscene_note.setWordWrap(True)
+
         self.settings_saved_note = QLabel(
             "Configuration saved."
             if self.user_settings.value("macro/configured", False, type=bool)
@@ -2123,6 +2217,8 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(self.notify_aura_checkbox)
         card_layout.addSpacing(4)
         card_layout.addWidget(sync_aura_button, 0, Qt.AlignLeft)
+        card_layout.addWidget(import_cutscene_button, 0, Qt.AlignLeft)
+        card_layout.addWidget(import_cutscene_note)
         card_layout.addWidget(self.aura_sync_status_label)
         card_layout.addWidget(save_button, 0, Qt.AlignLeft)
         card_layout.addWidget(self.settings_saved_note)
@@ -2138,6 +2234,14 @@ class JaneWindow(QMainWindow):
                 self.aura_sync_process.terminate()
                 if not self.aura_sync_process.waitForFinished(1500):
                     self.aura_sync_process.kill()
+        if self.cutscene_import_process is not None:
+            if (
+                self.cutscene_import_process.state()
+                != QProcess.ProcessState.NotRunning
+            ):
+                self.cutscene_import_process.terminate()
+                if not self.cutscene_import_process.waitForFinished(1500):
+                    self.cutscene_import_process.kill()
         if self._roblox_parked:
             self.restore_roblox_window(show_feedback=False)
         if hasattr(self, "hotkey_poll_timer"):
