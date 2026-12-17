@@ -41,6 +41,23 @@ def atomic_write_json(path: Path, payload: dict) -> None:
     temporary.replace(path)
 
 
+def parse_rarity_denominator(value: str) -> int:
+    """Accept 45000000 or the common display form '1 in 45,000,000'."""
+    normalized = str(value).strip().casefold()
+    normalized = normalized.replace(",", "").replace("_", "")
+    normalized = re.sub(r"\\s+", "", normalized)
+    if normalized.startswith("1in"):
+        normalized = normalized[3:]
+    if not re.fullmatch(r"\\d+", normalized):
+        raise ValueError(
+            "Enter a denominator such as 45000000 or '1 in 45,000,000'."
+        )
+    rarity = int(normalized)
+    if rarity <= 0:
+        raise ValueError("Rarity must be greater than zero.")
+    return rarity
+
+
 def add_reference(
     image_path: str | Path,
     aura_name: str,
@@ -54,12 +71,7 @@ def add_reference(
         raise ValueError("Aura name cannot be empty.")
     if not source.is_file():
         raise FileNotFoundError(f"Image file was not found: {source}")
-    try:
-        rarity = int(rarity_denominator)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Rarity must be a positive whole-number denominator.") from exc
-    if rarity <= 0:
-        raise ValueError("Rarity must be greater than zero.")
+    rarity = parse_rarity_denominator(str(rarity_denominator))
 
     image = cv2.imread(str(source), cv2.IMREAD_COLOR)
     if image is None or image.size == 0:
