@@ -222,6 +222,71 @@ def _circular_hue_span(hues: list[float]) -> float:
     return max(0.0, 180.0 - max(gaps))
 
 
+
+def inspect_star_frame(
+    frame: np.ndarray,
+    template_path: str | Path | None = None,
+) -> dict:
+    """Inspect one live frame and return the best star candidate for the UI."""
+    result = {
+        "detected": False, "reason": "No usable frame",
+        "template_score": 0.0, "box": None, "rgb": None,
+        "hue": None, "saturation": None, "annotated": None, "crop": None,
+    }
+    if not isinstance(frame, np.ndarray) or frame.size == 0:
+        return result
+    path = Path(template_path) if template_path else _default_template_path()
+    if path is None or not path.is_file():
+        result["reason"] = "Star template file not found"
+        return result
+    template_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if template_image is None:
+        result["reason"] = "Star template could not be loaded"
+        return result
+    template_crop = _extract_star_crop(template_image)
+    if template_crop is None:
+        result["reason"] = "Could not crop the star from the template"
+        return result
+
+    match = _match_star(frame, template_crop)
+    annotated = frame.copy()
+    result["annotated"] = annotated
+    if match is None:
+        result["reason"] = "No star candidate found"
+        return result
+
+    score, box = match
+    x, y, width, height = box
+    crop = frame[y:y + height, x:x + width].copy()
+    result.update({
+        "detected": score >= 0.20,
+        "reason": ("Candidate found" if score >= 0.20 else
+                   "Best candidate is below the 20% match threshold"),
+        "template_score": float(score),
+        "box": tuple(int(value) for value in box),
+        "crop": crop,
+    })
+    cv2.rectangle(
+        annotated, (x, y), (x + width, y + height),
+        (70, 235, 145), max(2, round(min(frame.shape[:2]) / 300)),
+    )
+    cv2.putText(
+        annotated, f"STAR {score:.1%}", (x, max(22, y - 10)),
+        cv2.FONT_HERSHEY_SIMPLEX, max(0.55, min(frame.shape[:2]) / 1000.0),
+        (70, 235, 145), 2, cv2.LINE_AA,
+    )
+    sample = _sample_star_rgb(frame, box, _make_star_mask(template_crop))
+    if sample is not None:
+        result.update({
+            "rgb": [int(round(value)) for value in sample[0]],
+            "hue": float(sample[1]),
+            "saturation": float(sample[2]),
+        })
+    else:
+        result["reason"] += " · color sample unavailable"
+    return result
+
+
 def detect_chromatic_star(
     frames: list[np.ndarray],
     template_path: str | Path | None = None,
