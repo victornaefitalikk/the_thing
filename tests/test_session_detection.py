@@ -8,6 +8,7 @@ from tools.session_detection import (
     detect_matrix_overdrive,
     detect_reveal_transition,
     detect_star_cutscene,
+    detect_virtual_fatal_error,
 )
 
 
@@ -156,6 +157,87 @@ class RevealTransitionTests(unittest.TestCase):
     def test_matrix_overdrive_rejects_already_red_baseline(self):
         frames = [self._solid_rgb_frame(2) for _ in range(5)]
         result = detect_matrix_overdrive(frames, [2, 220, 210], (50, 50))
+        self.assertFalse(result["detected"], result)
+
+    @staticmethod
+    def _virtual_fatal_frames():
+        size = 160
+        template = np.zeros((size, size), dtype=np.uint8)
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 67 if index % 2 == 0 else 22
+            points.append([
+                round(size / 2 + radius * np.cos(angle)),
+                round(size / 2 + radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(template, [np.asarray(points, dtype=np.int32)], 255)
+
+        palette = {
+            "white": (255, 255, 255),
+            "red": (204, 61, 61),
+            "blue": (61, 75, 204),
+            "green": (61, 204, 75),
+            "dark": (12, 12, 12),
+        }
+        sequence = [
+            ("white", "dark"),
+            ("white", "dark"),
+            ("red", "dark"),
+            ("blue", "dark"),
+            ("red", "dark"),
+            ("blue", "dark"),
+            ("blue", "green"),
+            ("blue", "blue"),
+            ("red", "green"),
+            ("blue", "blue"),
+            ("green", "blue"),
+            ("green", "blue"),
+        ]
+        frames = []
+        for star_name, background_name in sequence:
+            frame = np.empty((360, 640, 3), dtype=np.uint8)
+            frame[:] = palette[background_name]
+            star = np.zeros((160, 160, 3), dtype=np.uint8)
+            cv2.fillPoly(
+                star,
+                [np.asarray(points, dtype=np.int32)],
+                palette[star_name],
+            )
+            frame[100:260, 240:400] = star
+            frames.append(frame)
+        return frames, template
+
+    def test_virtual_fatal_error_requires_complete_ordered_sequence(self):
+        frames, template = self._virtual_fatal_frames()
+        result = detect_virtual_fatal_error(
+            frames,
+            template_images=[("test", template)],
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["reason"], "Virtual: Fatal Error color sequence confirmed")
+        self.assertGreaterEqual(result["star_red_blue_switches"], 2)
+        self.assertGreaterEqual(result["background_green_blue_switches"], 1)
+        self.assertTrue(result["final_green_star"])
+
+    def test_virtual_fatal_error_candidate_is_held_before_background_phase(self):
+        frames, template = self._virtual_fatal_frames()
+        result = detect_virtual_fatal_error(
+            frames[:6],
+            template_images=[("test", template)],
+        )
+        self.assertFalse(result["detected"], result)
+        self.assertTrue(result["candidate"], result)
+        self.assertTrue(result["white_start"])
+
+    def test_virtual_fatal_error_rejects_wrong_phase_order(self):
+        frames, template = self._virtual_fatal_frames()
+        # The green star appears before the required background sequence.
+        wrong_order = frames[:6] + frames[-2:] + frames[6:10]
+        result = detect_virtual_fatal_error(
+            wrong_order,
+            template_images=[("test", template)],
+        )
         self.assertFalse(result["detected"], result)
 
     def test_flat_colored_star_is_not_misreported_as_gradient(self):
