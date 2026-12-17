@@ -6,6 +6,7 @@ region is sampled for RGB changes across the captured reveal frames.
 """
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 
 import cv2
@@ -14,6 +15,12 @@ import numpy as np
 
 # Minimum normalized edge-template correlation for accepting a star candidate.
 MINIMUM_STAR_TEMPLATE_SCORE = 0.42
+
+# User-provided Chromatic swatch: RGB(179, 65, 154).
+# The hue is a broad phase anchor, never an exact RGB requirement.
+CHROMATIC_BASE_RGB = (179, 65, 154)
+CHROMATIC_BASE_HUE = 156.0
+CHROMATIC_BASE_HUE_TOLERANCE = 32.0
 
 
 def _default_template_path() -> Path | None:
@@ -26,6 +33,22 @@ def _default_template_path() -> Path | None:
         root / "assets" / "star_template.png",
     )
     return next((path for path in candidates if path.is_file()), None)
+
+
+def _load_chromatic_star_template() -> np.ndarray | None:
+    """Load the user-provided Chromatic star crop stored as a text asset."""
+    path = Path(__file__).resolve().parents[1] / "assets" / "chromatic_star_template.png.b64"
+    try:
+        encoded = path.read_text(encoding="ascii").strip()
+        image_bytes = base64.b64decode(encoded, validate=True)
+        image = cv2.imdecode(
+            np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE
+        )
+        if image is None or image.size == 0:
+            return None
+        return image
+    except (OSError, ValueError, cv2.error):
+        return None
 
 
 def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
