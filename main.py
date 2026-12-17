@@ -1656,9 +1656,9 @@ class JaneWindow(QMainWindow):
                 )
             self._aura_reveal_frames.append(color)
 
-        # Do not rescan the full library on every timer tick. Five captured
-        # frames are enough for one background recognition pass.
-        if len(self._aura_reveal_frames) >= 5:
+        # Capture a longer sample window so animated RGB effects have time
+        # to change between frames. Fifteen frames at 165 ms cover about 2.3 s.
+        if len(self._aura_reveal_frames) >= 15:
             self.finish_aura_reveal()
             return
 
@@ -1711,8 +1711,12 @@ class JaneWindow(QMainWindow):
         library = self.aura_library
 
         def recognize_reveal():
-            chromatic = detect_chromatic_star(frames)
-            if chromatic is not None:
+            chromatic = detect_chromatic_star(
+                frames,
+                minimum_template_score=0.20,
+                include_diagnostics=True,
+            )
+            if chromatic.get("detected"):
                 if library is not None:
                     metadata = next(
                         (
@@ -1726,9 +1730,18 @@ class JaneWindow(QMainWindow):
                         chromatic["rarity"] = metadata.get("rarity")
                 return chromatic
 
+            # Retain the Chromatic diagnostics if ordinary aura matching also
+            # fails. This tells us whether the template or RGB stage needs tuning.
             if library is not None and library.ready:
-                return library.recognize(frames)
-            return None
+                ordinary = library.recognize(frames)
+                if ordinary is not None:
+                    ordinary["_chromatic_diagnostics"] = chromatic
+                    return ordinary
+
+            return {
+                "name": None,
+                "_chromatic_diagnostics": chromatic,
+            }
 
         worker = FunctionWorker(recognize_reveal)
         self._aura_recognition_worker = worker
@@ -1752,6 +1765,35 @@ class JaneWindow(QMainWindow):
                 "Aura not identified · no Chromatic RGB animation or reliable local color match."
             )
             self.set_monitor_status("Reveal checked · aura not identified")
+            return
+
+        chromatic_debug = result.get("_chromatic_diagnostics")
+        if not result.get("name"):
+            if chromatic_debug:
+                reason = chromatic_debug.get("reason", "Chromatic check failed")
+                template_score = round(
+                    float(chromatic_debug.get("template_score") or 0.0) * 100
+                )
+                matched = int(chromatic_debug.get("matched_frames") or 0)
+                color_frames = int(chromatic_debug.get("color_frames") or 0)
+                rgb_change = round(float(chromatic_debug.get("rgb_change") or 0.0))
+                hue_change = round(float(chromatic_debug.get("hue_change") or 0.0))
+                hist_change = round(
+                    float(chromatic_debug.get("hue_histogram_change") or 0.0) * 100
+                )
+                self.aura_result_label.setText(
+                    "Chromatic not confirmed · "
+                    f"{reason}\n"
+                    f"Template {template_score}% · matched {matched}/{samples} · "
+                    f"RGB shift {rgb_change} · hue shift {hue_change}° · "
+                    f"color distribution {hist_change}%"
+                )
+                self.set_monitor_status("Chromatic check · " + reason)
+            else:
+                self.aura_result_label.setText(
+                    "Aura not identified · no reliable local color match."
+                )
+                self.set_monitor_status("Reveal checked · aura not identified")
             return
 
         name = result["name"]
