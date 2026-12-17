@@ -1,4 +1,4 @@
-"""Detect a full reveal-screen transition relative to the normal Roblox HUD."""
+"""Detect a reveal transition after the Roll UI disappears."""
 from __future__ import annotations
 
 import cv2
@@ -6,12 +6,14 @@ import numpy as np
 
 
 def detect_reveal_transition(reference_gray, current_gray) -> dict:
-    """Compare Roblox frames and report whether the normal HUD/screen changed.
-
-    The perimeter is checked separately because ordinary game controls tend
-    to live around the edges. A meaningful whole-frame change is also required,
-    so a tiny button animation alone cannot start reveal sampling.
-    """
+    """Compare normal-UI and current frames using whole-screen, HUD and center changes."""
+    empty = {
+        "detected": False,
+        "changed_ratio": 0.0,
+        "hud_changed_ratio": 0.0,
+        "center_changed_ratio": 0.0,
+        "mean_difference": 0.0,
+    }
     if (
         reference_gray is None
         or current_gray is None
@@ -20,12 +22,7 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
         or reference_gray.size == 0
         or current_gray.size == 0
     ):
-        return {
-            "detected": False,
-            "changed_ratio": 0.0,
-            "hud_changed_ratio": 0.0,
-            "mean_difference": 0.0,
-        }
+        return empty
 
     reference = np.asarray(reference_gray)
     current = np.asarray(current_gray)
@@ -41,7 +38,7 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
     current = cv2.GaussianBlur(current, (5, 5), 0)
 
     difference = cv2.absdiff(reference, current)
-    changed = difference >= 22
+    changed = difference >= 18
     changed_ratio = float(np.mean(changed))
     mean_difference = float(np.mean(difference))
 
@@ -50,6 +47,7 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
     bottom = round(height * 0.80)
     left = round(width * 0.18)
     right = round(width * 0.82)
+
     hud_mask = np.zeros((height, width), dtype=bool)
     hud_mask[:top, :] = True
     hud_mask[bottom:, :] = True
@@ -57,14 +55,30 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
     hud_mask[top:bottom, right:] = True
     hud_changed_ratio = float(np.mean(changed[hud_mask]))
 
-    detected = (
-        changed_ratio >= 0.18
-        and hud_changed_ratio >= 0.14
-        and mean_difference >= 12.0
+    center_mask = np.zeros((height, width), dtype=bool)
+    center_mask[round(height * 0.20):round(height * 0.80),
+                round(width * 0.18):round(width * 0.82)] = True
+    center_changed_ratio = float(np.mean(changed[center_mask]))
+
+    # A reveal can change the center and hide some surrounding controls without
+    # replacing most of the entire screen. Keep the center-only case rejected.
+    broad_transition = (
+        changed_ratio >= 0.10
+        and hud_changed_ratio >= 0.06
+        and mean_difference >= 7.0
     )
+    overlay_transition = (
+        changed_ratio >= 0.14
+        and hud_changed_ratio >= 0.035
+        and center_changed_ratio >= 0.20
+        and mean_difference >= 9.0
+    )
+    detected = broad_transition or overlay_transition
+
     return {
         "detected": detected,
         "changed_ratio": changed_ratio,
         "hud_changed_ratio": hud_changed_ratio,
+        "center_changed_ratio": center_changed_ratio,
         "mean_difference": mean_difference,
     }
