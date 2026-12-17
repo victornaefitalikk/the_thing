@@ -1,4 +1,4 @@
-name: Check Jane Python syntax
+name: Check Jane Python and recognition tests
 
 on:
   push:
