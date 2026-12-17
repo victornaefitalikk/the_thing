@@ -497,7 +497,7 @@ def find_roll_button_match(screen_image, template):
     template_h, template_w = template.shape[:2]
     best_score = 0.0
 
-    for scale in (1.20, 1.35, 1.50, 1.65, 1.80, 1.90, 2.00, 2.10, 2.25, 2.40):
+    for scale in (0.75, 0.85, 0.95, 1.00, 1.05, 1.10, 1.20, 1.35, 1.50, 1.65, 1.80, 1.90, 2.00, 2.10, 2.25, 2.40):
         width = max(1, round(template_w * scale))
         height = max(1, round(template_h * scale))
         if width > frame_w or height > frame_h:
@@ -511,7 +511,7 @@ def find_roll_button_match(screen_image, template):
         _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(result)
         best_score = max(best_score, float(maximum))
 
-    return best_score >= 0.80, best_score
+    return best_score >= 0.76, best_score
 
 
 class Card(QFrame):
@@ -1323,7 +1323,7 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status(capture_source)
             return
 
-        matched, _confidence = find_roll_button_match(
+        matched, confidence = find_roll_button_match(
             screenshot, self.roll_template
         )
         if matched:
@@ -1333,18 +1333,33 @@ class JaneWindow(QMainWindow):
             if not self._roll_button_visible and self._roll_match_hits >= 2:
                 self._roll_button_visible = True
                 self._roll_button_was_seen = True
-                self.set_monitor_status("Normal Roll UI detected")
+                self.set_monitor_status(
+                    f"Normal Roll UI detected · {round(confidence * 100)}% match"
+                )
+                self.aura_result_label.setText(
+                    f"Monitoring Roblox · Roll button visible · {round(confidence * 100)}% template match"
+                )
                 self.notify_roll_button_detected()
             elif self._aura_reveal_pending:
                 self.set_monitor_status("Reveal capture · waiting for result")
             else:
-                self.set_monitor_status("Normal Roll UI visible")
+                self.set_monitor_status(
+                    f"Normal Roll UI visible · {round(confidence * 100)}% match"
+                )
+                self.aura_result_label.setText(
+                    f"Monitoring Roblox · Roll button visible · {round(confidence * 100)}% template match"
+                )
             return
 
         self._roll_match_hits = 0
         self._roll_match_misses += 1
         if self._roll_match_misses < 2:
-            self.set_monitor_status("Checking Roll UI…")
+            self.set_monitor_status(
+                f"Roll button not matched · confirming disappearance · best score {round(confidence * 100)}%"
+            )
+            self.aura_result_label.setText(
+                f"Roll button not matched · best template score {round(confidence * 100)}% · confirming…"
+            )
             return
 
         self._roll_button_visible = False
@@ -1365,13 +1380,25 @@ class JaneWindow(QMainWindow):
 
             changed = round(transition["changed_ratio"] * 100)
             hud_changed = round(transition["hud_changed_ratio"] * 100)
-            self.set_monitor_status(
-                "Roll UI hidden · waiting for reveal transition "
-                f"(screen {changed}% / HUD {hud_changed}%)"
+            center_changed = round(transition["center_changed_ratio"] * 100)
+            message = (
+                f"Roll UI hidden · screen {changed}% · HUD {hud_changed}% · "
+                f"center {center_changed}% · Roll score {round(confidence * 100)}%"
+            )
+            self.set_monitor_status(message)
+            self.aura_result_label.setText(
+                "Roll button disappeared, but reveal transition is not confirmed.\n"
+                + message
             )
         else:
-            self.set_monitor_status(
-                f"Waiting for normal Roll UI · {window_title or 'Roblox'}"
+            message = (
+                f"Waiting for normal Roll UI · {window_title or 'Roblox'} · "
+                f"best Roll template score {round(confidence * 100)}%"
+            )
+            self.set_monitor_status(message)
+            self.aura_result_label.setText(
+                "Jane is monitoring Roblox but has not learned the normal Roll UI yet.\n"
+                + message
             )
 
     def _set_aura_library_status(self, message):
