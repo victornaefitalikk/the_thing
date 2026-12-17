@@ -45,10 +45,10 @@ def parse_rarity_denominator(value: str) -> int:
     """Accept 45000000 or the common display form '1 in 45,000,000'."""
     normalized = str(value).strip().casefold()
     normalized = normalized.replace(",", "").replace("_", "")
-    normalized = re.sub(r"\\s+", "", normalized)
+    normalized = re.sub(r"\s+", "", normalized)
     if normalized.startswith("1in"):
         normalized = normalized[3:]
-    if not re.fullmatch(r"\\d+", normalized):
+    if not re.fullmatch(r"\d+", normalized):
         raise ValueError(
             "Enter a denominator such as 45000000 or '1 in 45,000,000'."
         )
