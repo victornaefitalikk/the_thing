@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from tools.session_detection import detect_reveal_transition
+from tools.session_detection import detect_reveal_transition, detect_star_cutscene
 
 
 class RevealTransitionTests(unittest.TestCase):
@@ -38,6 +38,27 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(result["detected"])
         self.assertGreater(result["center_changed_ratio"], 0.20)
         self.assertGreater(result["hud_changed_ratio"], 0.06)
+
+    def test_repository_cutscene_screenshot_triggers_without_roll_button(self):
+        import cv2
+        from pathlib import Path
+
+        screenshot_path = (
+            Path(__file__).resolve().parents[1]
+            / "Captura de tela 2026-12-17 200052.png"
+        )
+        frame = cv2.imread(str(screenshot_path), cv2.IMREAD_GRAYSCALE)
+        self.assertIsNotNone(frame)
+        result = detect_star_cutscene(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["template_score"], 0.42)
+        self.assertGreaterEqual(result["dark_ratio"], 0.58)
+        self.assertLessEqual(result["background_edge_ratio"], 0.10)
+
+    def test_dark_screen_without_star_does_not_trigger(self):
+        frame = np.full((720, 1280), 12, dtype=np.uint8)
+        result = detect_star_cutscene(frame)
+        self.assertFalse(result["detected"])
 
     def test_missing_frames_are_safe(self):
         result = detect_reveal_transition(None, None)
