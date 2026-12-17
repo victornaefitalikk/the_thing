@@ -1367,7 +1367,7 @@ class JaneWindow(QMainWindow):
                 now = time.monotonic()
                 if (
                     live_match is not None
-                    and float(live_match.get("visual_score") or 0.0) >= 0.90
+                    and float(live_match.get("visual_score") or 0.0) >= 0.84
                     and int(live_match.get("votes") or 0) >= 2
                     and float(live_match.get("stability") or 0.0) >= 0.50
                     and now - self._last_live_star_alert_at >= 25.0
@@ -1705,7 +1705,7 @@ class JaneWindow(QMainWindow):
             )
             if (
                 quick_match is not None
-                and float(quick_match.get("visual_score") or 0.0) >= 0.88
+                and float(quick_match.get("visual_score") or 0.0) >= 0.84
                 and int(quick_match.get("votes") or 0) >= 2
             ):
                 self.finish_aura_reveal(recognition_result=quick_match)
