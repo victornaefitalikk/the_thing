@@ -1375,10 +1375,13 @@ class JaneWindow(QMainWindow):
             )
 
     def _set_aura_library_status(self, message):
-        if hasattr(self, "aura_library_status_label"):
-            self.aura_library_status_label.setText(message)
-        if hasattr(self, "aura_library_status_label"):
-            self.aura_library_status_label.setText(message)
+        for label_name in (
+            "aura_library_status_label",
+            "overview_aura_library_status_label",
+        ):
+            label = getattr(self, label_name, None)
+            if label is not None:
+                label.setText(message)
 
     def load_aura_library_async(self):
         if self._aura_library_loading:
@@ -1599,6 +1602,7 @@ class JaneWindow(QMainWindow):
         )
 
     def capture_aura_reveal_frame(self):
+        """Collect a small fixed batch, then compare against the library once."""
         if not self._aura_reveal_pending:
             self.aura_capture_timer.stop()
             return
@@ -1618,28 +1622,17 @@ class JaneWindow(QMainWindow):
             if scale < 1.0:
                 color = cv2.resize(
                     color,
-                    (max(1, round(width * scale)), max(1, round(height * scale))),
+                    (max(1, round(width * scale)),
+                     max(1, round(height * scale))),
                     interpolation=cv2.INTER_AREA,
                 )
             self._aura_reveal_frames.append(color)
 
-        # Aura matching stays inactive until the Roll UI/HUD transition gate.
-        if (
-            len(self._aura_reveal_frames) >= 3
-            and self.aura_library is not None
-            and self.aura_library.ready
-        ):
-            quick_match = self.aura_library.recognize(
-                self._aura_reveal_frames[-5:]
-            )
-            if (
-                quick_match is not None
-                and float(quick_match.get("visual_score") or 0.0) >= 0.84
-                and int(quick_match.get("votes") or 0) >= 2
-                and float(quick_match.get("stability") or 0.0) >= 0.50
-            ):
-                self.finish_aura_reveal(recognition_result=quick_match)
-                return
+        # Do not rescan the full library on every timer tick. Five captured
+        # frames are enough for one background recognition pass.
+        if len(self._aura_reveal_frames) >= 5:
+            self.finish_aura_reveal()
+            return
 
         elapsed = time.monotonic() - self._aura_reveal_started_at
         if elapsed >= 4.0 or self._aura_reveal_attempts >= 25:
@@ -1648,9 +1641,14 @@ class JaneWindow(QMainWindow):
     def finish_aura_reveal(self, reason=None, recognition_result=None):
         if not self._aura_reveal_pending:
             return
+
         self.aura_capture_timer.stop()
         self._aura_reveal_pending = False
-        frames = list(self._aura_reveal_frames)
+        frames = [
+            frame.copy()
+            for frame in self._aura_reveal_frames
+            if isinstance(frame, np.ndarray) and frame.size
+        ]
         self._aura_reveal_frames = []
 
         if reason:
@@ -1658,36 +1656,60 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status(reason)
             return
 
-        if recognition_result is None:
-            if self.aura_library is None or not self.aura_library.ready:
-                message = (
-                    "Reveal detected, but the local aura library is empty. "
-                    "Add a star reference in Settings."
-                )
-                self.aura_result_label.setText(message)
-                self.set_monitor_status("Reveal checked · no local aura references")
-                return
-            if len(frames) < 3:
-                message = "Reveal detected, but not enough fresh frames were captured."
-                self.aura_result_label.setText(message)
-                self.set_monitor_status("Reveal checked · insufficient frames")
-                return
-            recognition_result = self.aura_library.recognize(frames)
+        if recognition_result is not None:
+            self.on_aura_recognition_finished(recognition_result)
+            return
 
-        if (
-            recognition_result is None
-            or float(recognition_result.get("visual_score") or 0.0) < 0.84
-            or int(recognition_result.get("votes") or 0) < 2
-            or float(recognition_result.get("stability") or 0.0) < 0.50
-        ):
+        if self._aura_library_loading:
             message = (
-                "Reveal detected · no aura matched the local references "
-                "strongly enough. Add a clearer star image if needed."
+                "Reveal detected, but the local aura library is still loading. "
+                "This reveal was not counted."
             )
             self.aura_result_label.setText(message)
-            self.set_monitor_status("Reveal checked · aura not identified")
+            self.set_monitor_status("Reveal checked · library still loading")
             return
-        self.on_aura_recognition_finished(recognition_result)
+
+        if self.aura_library is None or not self.aura_library.ready:
+            message = (
+                "Reveal detected, but the local aura library is empty. "
+                "Add a star reference in Settings."
+            )
+            self.aura_result_label.setText(message)
+            self.set_monitor_status("Reveal checked · no local aura references")
+            return
+
+        if len(frames) < 3:
+            message = (
+                "Reveal detected, but not enough fresh frames were captured."
+            )
+            self.aura_result_label.setText(message)
+            self.set_monitor_status("Reveal checked · insufficient frames")
+            return
+
+        if self._aura_recognition_worker is not None:
+            message = (
+                "The previous aura check is still running. "
+                "This reveal was skipped."
+            )
+            self.aura_result_label.setText(message)
+            self.set_monitor_status("Reveal checked · previous check still running")
+            return
+
+        # Capture the library object and immutable frame copies for this one
+        # pass. Recognition happens off the UI thread and is never repeated
+        # for the same reveal.
+        library = self.aura_library
+        worker = FunctionWorker(
+            lambda: library.recognize(frames)
+        )
+        self._aura_recognition_worker = worker
+        worker.signals.finished.connect(self.on_aura_recognition_finished)
+        worker.signals.failed.connect(self.on_aura_recognition_failed)
+        self.aura_result_label.setText(
+            f"Reveal captured · checking {len(library.auras)} local auras once…"
+        )
+        self.set_monitor_status("Checking local aura library · one pass")
+        self.thread_pool.start(worker)
 
     def on_aura_recognition_finished(self, result):
         self._aura_recognition_worker = None
@@ -2019,14 +2041,14 @@ class JaneWindow(QMainWindow):
         self.aura_result_label = QLabel("No aura reveals analyzed yet")
         self.aura_result_label.setObjectName("EmptyState")
         self.aura_result_label.setWordWrap(True)
-        self.aura_library_status_label = QLabel("Aura reference library: checking…")
-        self.aura_library_status_label.setObjectName("SmallMuted")
-        self.aura_library_status_label.setWordWrap(True)
+        self.overview_aura_library_status_label = QLabel("Aura reference library: checking…")
+        self.overview_aura_library_status_label.setObjectName("SmallMuted")
+        self.overview_aura_library_status_label.setWordWrap(True)
 
         activity_layout.addWidget(activity_title)
         activity_layout.addWidget(activity_hint)
         activity_layout.addWidget(self.aura_result_label, 1)
-        activity_layout.addWidget(self.aura_library_status_label)
+        activity_layout.addWidget(self.overview_aura_library_status_label)
 
         shortcuts = Card()
         shortcuts_layout = QVBoxLayout(shortcuts)
