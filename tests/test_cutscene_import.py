@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +10,6 @@ from tools.import_cutscene_videos import (
     save_reference_images,
     choose_spaced_hits,
     clean_aura_name,
-    load_known_video_metadata,
     resolve_aura,
 )
 
@@ -23,31 +21,11 @@ class CutsceneImportTests(unittest.TestCase):
             "My Custom Cutscene",
         )
 
-    def test_known_exalted_video_maps_to_aura_name(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            library = Path(temporary)
-            stars = library / "stars"
-            stars.mkdir()
-            (stars / "exalted_star_data.json").write_text(
-                json.dumps({
-                    "entries": [{
-                        "aura": "Overseer",
-                        "tier": "EXALTED",
-                        "video_file": "OverseerEon1Cs.mp4",
-                        "rarity": {"denominator": 45000000},
-                    }]
-                }),
-                encoding="utf-8",
-            )
-            lookup = load_known_video_metadata(library)
-            metadata = resolve_aura(
-                Path("OverseerEon1Cs.mp4"),
-                lookup,
-            )
-
+    def test_local_video_filename_is_the_only_aura_label_source(self):
+        metadata = resolve_aura(Path("Overseer.mp4"))
         self.assertEqual(metadata["name"], "Overseer")
-        self.assertEqual(metadata["tier"], "EXALTED")
-        self.assertEqual(metadata["rarity"], 45000000)
+        self.assertEqual(metadata["tier"], None)
+        self.assertEqual(metadata["rarity"], None)
 
     def test_video_without_star_contour_still_yields_context_frames(self):
         class FakeCapture:
