@@ -579,8 +579,14 @@ class AuraReferenceLibrary:
     def recognize(self, frames: list[np.ndarray]) -> dict | None:
         if len(frames) < 4:
             return None
-        if not (self.auras and self.reference_count):
-            return _recognize_cutscene_metadata(frames, self.cutscene_entries)
+        image_result = self._recognize_image_references(frames)
+        if image_result is not None:
+            return image_result
+        return _recognize_cutscene_metadata(frames, self.cutscene_entries)
+
+    def _recognize_image_references(self, frames: list[np.ndarray]) -> dict | None:
+        if not (self.auras and self.reference_count) or len(frames) < 4:
+            return None
 
         signatures = [
             self._frame_signature(frame)
