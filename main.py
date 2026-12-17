@@ -1735,6 +1735,16 @@ class JaneWindow(QMainWindow):
             if library is not None and library.ready:
                 ordinary = library.recognize(frames)
                 if ordinary is not None:
+                    # The ordinary color matcher can confuse similar colors.
+                    # Never let it independently award the Chromatic name.
+                    if str(ordinary.get("name", "")).casefold() == "chromatic":
+                        chromatic["reason"] = (
+                            "ordinary color match is not enough to confirm Chromatic"
+                        )
+                        return {
+                            "name": None,
+                            "_chromatic_diagnostics": chromatic,
+                        }
                     ordinary["_chromatic_diagnostics"] = chromatic
                     return ordinary
 
