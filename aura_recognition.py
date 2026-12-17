@@ -548,7 +548,6 @@ class AuraReferenceLibrary:
                     "background_luma": background_luma,
                     "background_saturation": background_saturation,
                     "dominant_hue": dominant_hue,
-                    "center_hsv": reference_center_hsv,
                 })
 
             if references:
