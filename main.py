@@ -2,7 +2,6 @@ import base64
 import ctypes
 import sys
 import time
-from collections import deque
 
 import cv2
 import numpy as np
@@ -40,6 +39,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QScrollArea,
     QInputDialog,
     QPushButton,
     QStackedWidget,
@@ -49,11 +49,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from aura_recognition import AuraReferenceLibrary, detect_rare_roll
+from aura_recognition import AuraReferenceLibrary
 from tools.add_custom_aura_reference import (
     add_reference as save_custom_aura_reference,
     parse_rarity_denominator,
 )
+from tools.session_detection import detect_reveal_transition
 
 
 class WorkerSignals(QObject):
@@ -769,16 +770,15 @@ class JaneWindow(QMainWindow):
         self._roll_match_hits = 0
         self._roll_match_misses = 0
         self._roll_button_was_seen = False
-        # Independent rolling scan: rare reveal detection must not depend on
-        # the Roll-button template matching a particular Roblox UI scale.
-        self._live_star_frames = deque(maxlen=5)
-        self._last_live_star_alert_at = 0.0
-        self._live_capture_count = 0
-        self._live_capture_failures = 0
+        # Reveal sampling starts only after normal Roll UI disappears with a HUD transition.
+        self._last_roll_ui_frame = None
+        self._last_transition_metrics = {}
         self._aura_reveal_frames = []
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
         self._aura_reveal_pending = False
+        self._aura_session_counts = {}
+        self._aura_session_total = 0
         self._aura_library_loading = False
         self.aura_library = None
         self._aura_library_worker = None
@@ -900,12 +900,7 @@ class JaneWindow(QMainWindow):
         content.addLayout(topbar)
 
         self.pages.addWidget(self.build_overview())
-        self.pages.addWidget(
-            self.build_placeholder(
-                "Auras",
-                "Your tracked auras will appear here.",
-            )
-        )
+        self.pages.addWidget(self.build_auras_page())
         self.pages.addWidget(
             self.build_placeholder(
                 "Inventory",
@@ -1218,8 +1213,10 @@ class JaneWindow(QMainWindow):
             dialog.setText("Jane hasn't been configured yet.")
             dialog.setInformativeText(
                 "We recommend reviewing the macro settings first. For now, "
-                "Start only watches Roblox for the Roll button and sends a "
-                "Windows notification when it appears."
+                "Start watches for the normal Roll UI, then waits for the "
+                "Roll button and HUD to disappear during a reveal before "
+                "matching the aura against your local references. Jane does "
+                "not press buttons or automate gameplay."
             )
             configure_button = dialog.addButton(
                 "Configure first", QMessageBox.ButtonRole.ActionRole
@@ -1242,24 +1239,19 @@ class JaneWindow(QMainWindow):
     def start_monitoring(self):
         if sys.platform != "win32":
             QMessageBox.warning(
-                self,
-                "Windows required",
+                self, "Windows required",
                 "Roblox window capture is currently supported on Windows.",
             )
             return
-
         self.monitoring_active = True
         self._roll_button_visible = False
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
-        self._live_star_frames.clear()
-        self._last_live_star_alert_at = 0.0
-        self._live_capture_count = 0
-        self._live_capture_failures = 0
+        self._last_roll_ui_frame = None
+        self._last_transition_metrics = {}
         self._aura_reveal_pending = False
         self._aura_reveal_frames = []
-        self._rare_roll_detection = None
         self.aura_capture_timer.stop()
         self.update_start_button()
         self.set_monitor_status("Looking for the Roblox window…")
@@ -1276,7 +1268,8 @@ class JaneWindow(QMainWindow):
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
-        self._live_star_frames.clear()
+        self._last_roll_ui_frame = None
+        self._last_transition_metrics = {}
         self.update_start_button()
         self.set_monitor_status("Detection stopped")
 
@@ -1308,142 +1301,78 @@ class JaneWindow(QMainWindow):
 
         window_handle, window_title = find_roblox_window()
         self.roblox_window_handle = window_handle
-
         if window_handle is None:
             self.aura_result_label.setText(
-                "Live scan: Roblox game window not found. "
-                "Keep the Roblox game window open and visible."
+                "Live scan: Roblox game window not found. Keep the game open."
             )
             self._roll_match_hits = 0
-            self._roll_match_misses += 1
-            if self._roll_match_misses >= 2:
-                was_visible = self._roll_button_visible
-                self._roll_button_visible = False
-                if was_visible and self._roll_button_was_seen:
-                    self._roll_button_was_seen = False
-                    self.begin_aura_reveal_capture()
+            self._roll_match_misses = 0
+            self._roll_button_visible = False
+            self._roll_button_was_seen = False
+            self._last_roll_ui_frame = None
             self.set_monitor_status("Waiting for the Roblox window…")
             return
 
-        screenshot, color, capture_source, _minimized = capture_window_frame(
+        screenshot, _color, capture_source, _minimized = capture_window_frame(
             window_handle
         )
         if screenshot is None:
-            self._live_capture_failures += 1
             self.aura_result_label.setText(
                 f"Live scan: window capture failed · {capture_source}"
             )
             self.set_monitor_status(capture_source)
             return
 
-        self._live_capture_count += 1
-        if color is not None:
-            frame_height, frame_width = color.shape[:2]
-            live_scale = min(1.0, 900.0 / max(frame_width, frame_height))
-            if live_scale < 1.0:
-                color = cv2.resize(
-                    color,
-                    (
-                        max(1, round(frame_width * live_scale)),
-                        max(1, round(frame_height * live_scale)),
-                    ),
-                    interpolation=cv2.INTER_AREA,
-                )
-            self._live_star_frames.append(color)
-
-            # Fast local color lookup runs independently of the Roll-button
-            # template and does not wait for the slower contour detector.
-            if (
-                not self._aura_reveal_pending
-                and self._aura_recognition_worker is None
-                and self.aura_library is not None
-                and self.aura_library.ready
-                and len(self._live_star_frames) >= 3
-                and self._live_capture_count % 2 == 0
-            ):
-                live_match = self.aura_library.recognize(
-                    list(self._live_star_frames)
-                )
-                now = time.monotonic()
-                if (
-                    live_match is not None
-                    and float(live_match.get("visual_score") or 0.0) >= 0.84
-                    and int(live_match.get("votes") or 0) >= 2
-                    and float(live_match.get("stability") or 0.0) >= 0.50
-                    and now - self._last_live_star_alert_at >= 25.0
-                ):
-                    self._last_live_star_alert_at = now
-                    self._rare_roll_detection = None
-                    self.on_aura_recognition_finished(live_match)
-            elif (
-                not self._aura_reveal_pending
-                and self._aura_recognition_worker is None
-                and (self.aura_library is None or not self.aura_library.ready)
-                and len(self._live_star_frames) >= 3
-            ):
-                live_detection = detect_rare_roll(list(self._live_star_frames))
-                now = time.monotonic()
-                if (
-                    live_detection is not None
-                    and now - self._last_live_star_alert_at >= 25.0
-                ):
-                    self._last_live_star_alert_at = now
-                    self._rare_roll_detection = live_detection
-                    self.show_rare_roll_detected(live_detection)
-        else:
-            self._live_capture_failures += 1
-            self.aura_result_label.setText(
-                f"Live scan: grayscale frame captured, but color is missing · "
-                f"{capture_source}"
-            )
-
-        if (
-            not self._aura_reveal_pending
-            and self._aura_recognition_worker is None
-            and time.monotonic() - self._last_live_star_alert_at >= 25.0
-        ):
-            self.aura_result_label.setText(
-                f"Live star scan active · {len(self._live_star_frames)} recent "
-                f"frames / {self._live_capture_count} total captures · "
-                f"{capture_source} · {window_title or 'Roblox window'} · "
-                "waiting for a centered reveal star."
-            )
-
-        matched, confidence = find_roll_button_match(
+        matched, _confidence = find_roll_button_match(
             screenshot, self.roll_template
         )
-
         if matched:
             self._roll_match_hits += 1
             self._roll_match_misses = 0
+            self._last_roll_ui_frame = screenshot.copy()
             if not self._roll_button_visible and self._roll_match_hits >= 2:
-                # Keep the capture running for the full reveal window. Some
-                # Some reveal stars appear several seconds after the roll begins.
-                # Roll button returns, so ending here would miss the star.
-
                 self._roll_button_visible = True
                 self._roll_button_was_seen = True
-                self.set_monitor_status("Roll button detected")
+                self.set_monitor_status("Normal Roll UI detected")
                 self.notify_roll_button_detected()
-            elif self._roll_button_visible:
-                self.set_monitor_status("Roll button detected")
+            elif self._aura_reveal_pending:
+                self.set_monitor_status("Reveal capture · waiting for result")
             else:
-                self.set_monitor_status("Checking Roll button…")
+                self.set_monitor_status("Normal Roll UI visible")
+            return
+
+        self._roll_match_hits = 0
+        self._roll_match_misses += 1
+        if self._roll_match_misses < 2:
+            self.set_monitor_status("Checking Roll UI…")
+            return
+
+        self._roll_button_visible = False
+        if self._aura_reveal_pending:
+            self.set_monitor_status("Reveal screen detected · sampling aura")
+            return
+
+        if self._roll_button_was_seen and self._last_roll_ui_frame is not None:
+            transition = detect_reveal_transition(
+                self._last_roll_ui_frame, screenshot
+            )
+            self._last_transition_metrics = transition
+            if transition["detected"]:
+                self._roll_button_was_seen = False
+                self._last_roll_ui_frame = None
+                self.begin_aura_reveal_capture()
+                return
+
+            changed = round(transition["changed_ratio"] * 100)
+            hud_changed = round(transition["hud_changed_ratio"] * 100)
+            self.set_monitor_status(
+                "Roll UI hidden · waiting for reveal transition "
+                f"(screen {changed}% / HUD {hud_changed}%)"
+            )
         else:
-            self._roll_match_hits = 0
-            self._roll_match_misses += 1
-            if self._roll_match_misses >= 2:
-                if self._roll_button_visible:
-                    self._roll_button_visible = False
-                    if self._roll_button_was_seen:
-                        self._roll_button_was_seen = False
-                        self.begin_aura_reveal_capture()
-                elif self._aura_reveal_pending:
-                    self.set_monitor_status("Aura reveal · checking frames…")
-                else:
-                    self.set_monitor_status(
-                        "Live star scan active · Roll-button template not matched"
-                    )
+            self.set_monitor_status(
+                f"Waiting for normal Roll UI · {window_title or 'Roblox'}"
+            )
 
     def _set_aura_library_status(self, message):
         if hasattr(self, "aura_library_status_label"):
@@ -1664,8 +1593,10 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = time.monotonic()
         self.aura_capture_timer.start()
-        self.set_monitor_status("Aura reveal detected · verifying visuals…")
-        self.aura_result_label.setText("Aura reveal detected · checking several frames…")
+        self.set_monitor_status("Reveal screen detected · reading aura")
+        self.aura_result_label.setText(
+            "Reveal screen detected · sampling frames for a local aura match…"
+        )
 
     def capture_aura_reveal_frame(self):
         if not self._aura_reveal_pending:
@@ -1692,9 +1623,7 @@ class JaneWindow(QMainWindow):
                 )
             self._aura_reveal_frames.append(color)
 
-        # As soon as a few frames agree on a strong local center-color match,
-        # stop capturing and show the closest aura instead of waiting out the
-        # entire reveal timer.
+        # Aura matching stays inactive until the Roll UI/HUD transition gate.
         if (
             len(self._aura_reveal_frames) >= 3
             and self.aura_library is not None
@@ -1707,50 +1636,20 @@ class JaneWindow(QMainWindow):
                 quick_match is not None
                 and float(quick_match.get("visual_score") or 0.0) >= 0.84
                 and int(quick_match.get("votes") or 0) >= 2
+                and float(quick_match.get("stability") or 0.0) >= 0.50
             ):
                 self.finish_aura_reveal(recognition_result=quick_match)
                 return
 
         elapsed = time.monotonic() - self._aura_reveal_started_at
-        # Keep a short fallback window for reveals where the center color
-        # appears a little later than the Roll-button transition.
-        if elapsed >= 4.0 or len(self._aura_reveal_frames) >= 25:
+        if elapsed >= 4.0 or self._aura_reveal_attempts >= 25:
             self.finish_aura_reveal()
-
-    def show_rare_roll_detected(self, detection):
-        signals = []
-        if int(detection.get("eight_point_votes") or 0) > 0:
-            signals.append("8-point shape")
-        if int(detection.get("center_color_votes") or 0) > 0:
-            signals.append("stable center color")
-        if not signals:
-            points = detection.get("star_points")
-            signals.append(f"{points}-point shape" if points else "star pattern")
-        evidence = " + ".join(signals)
-        message = (
-            f"Rare roll detected · {evidence}\n"
-            "Aura not identified yet · waiting for a strong local image match."
-        )
-        self.aura_result_label.setText(message)
-        self.set_monitor_status("Rare roll detected · aura identity unconfirmed")
-
-        notify = self.user_settings.value(
-            "macro/notify_aura", True, type=bool
-        )
-        if notify and self.tray_icon is not None:
-            self.tray_icon.showMessage(
-                "Rare roll detected",
-                f"{evidence} detected. Jane has not identified the aura yet.",
-                QSystemTrayIcon.MessageIcon.Information,
-                6500,
-            )
 
     def finish_aura_reveal(self, reason=None, recognition_result=None):
         if not self._aura_reveal_pending:
             return
         self.aura_capture_timer.stop()
         self._aura_reveal_pending = False
-
         frames = list(self._aura_reveal_frames)
         self._aura_reveal_frames = []
 
@@ -1759,157 +1658,87 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status(reason)
             return
 
-        if recognition_result is not None:
-            self._rare_roll_detection = None
-            self.on_aura_recognition_finished(recognition_result)
-            return
-
-        # First ask the lightweight local color matcher for the nearest aura.
-        # Only use the generic shape detector when no usable local library exists.
-        if self.aura_library is not None and self.aura_library.ready:
-            local_match = self.aura_library.recognize(frames)
-            if local_match is not None:
-                self._rare_roll_detection = None
-                self.on_aura_recognition_finished(local_match)
-                return
-
-        rare_detection = detect_rare_roll(frames)
-        self._rare_roll_detection = rare_detection
-
-        if len(frames) < 4:
-            if rare_detection:
-                self.show_rare_roll_detected(rare_detection)
-            else:
-                message = "Reveal captured, but not enough fresh frames were available."
-                self.aura_result_label.setText(message)
-                self.set_monitor_status("Aura verification incomplete · insufficient frames")
-            return
-
-        if self.aura_library is None or not self.aura_library.ready:
-            if rare_detection:
-                self.show_rare_roll_detected(rare_detection)
-            else:
+        if recognition_result is None:
+            if self.aura_library is None or not self.aura_library.ready:
                 message = (
-                    "Reveal captured · no reliable star pattern found. "
-                    "Add a local star reference to enable aura identification."
+                    "Reveal detected, but the local aura library is empty. "
+                    "Add a star reference in Settings."
                 )
                 self.aura_result_label.setText(message)
-                self.set_monitor_status("Reveal captured · aura library unavailable")
-            return
+                self.set_monitor_status("Reveal checked · no local aura references")
+                return
+            if len(frames) < 3:
+                message = "Reveal detected, but not enough fresh frames were captured."
+                self.aura_result_label.setText(message)
+                self.set_monitor_status("Reveal checked · insufficient frames")
+                return
+            recognition_result = self.aura_library.recognize(frames)
 
-        self.set_monitor_status(
-            f"Comparing {len(frames)} reveal frames with aura references…"
-        )
-        worker = FunctionWorker(
-            lambda library=self.aura_library, samples=frames: library.recognize(samples)
-        )
-        self._aura_recognition_worker = worker
-        worker.signals.finished.connect(self.on_aura_recognition_finished)
-        worker.signals.failed.connect(self.on_aura_recognition_failed)
-        self.thread_pool.start(worker)
+        if (
+            recognition_result is None
+            or float(recognition_result.get("visual_score") or 0.0) < 0.84
+            or int(recognition_result.get("votes") or 0) < 2
+            or float(recognition_result.get("stability") or 0.0) < 0.50
+        ):
+            message = (
+                "Reveal detected · no aura matched the local references "
+                "strongly enough. Add a clearer star image if needed."
+            )
+            self.aura_result_label.setText(message)
+            self.set_monitor_status("Reveal checked · aura not identified")
+            return
+        self.on_aura_recognition_finished(recognition_result)
 
     def on_aura_recognition_finished(self, result):
         self._aura_recognition_worker = None
-        rare_detection = getattr(self, "_rare_roll_detection", None)
-
         if result is None:
-            if rare_detection:
-                self.show_rare_roll_detected(rare_detection)
-            else:
-                message = "Aura not identified · visual evidence was not consistent enough."
-                self.aura_result_label.setText(message)
-                self.set_monitor_status("Reveal checked · no reliable aura match")
+            self.aura_result_label.setText(
+                "Aura not identified · no reliable local color match."
+            )
+            self.set_monitor_status("Reveal checked · aura not identified")
             return
 
         name = result["name"]
         tier = result.get("tier") or "Tier unavailable"
-        similarity = round(float(result["visual_score"]) * 100)
+        similarity = round(float(result.get("visual_score") or 0.0) * 100)
+        votes = int(result.get("votes") or 0)
+        samples = int(result.get("samples") or 0)
+        stability = float(result.get("stability") or 0.0)
 
-        if result.get("recognition_basis") == "center_color":
-            votes = int(result.get("votes") or 0)
-            samples = int(result.get("samples") or 0)
-            confidence_note = (
-                "Good center-color match"
-                if similarity >= 85
-                else "Closest color in the local database; check the image if uncertain"
+        if (
+            result.get("recognition_basis") == "center_color"
+            and (similarity < 84 or votes < 2 or stability < 0.50)
+        ):
+            self.aura_result_label.setText(
+                f"Reveal detected · closest candidate was {name}, "
+                "but the local match was too weak to count."
             )
-            rarity = result.get("rarity")
-            rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
-            message = (
-                f"Closest local match: {name} · {tier}{rarity_text}\n"
-                f"{confidence_note} · {similarity}% · "
-                f"{votes}/{samples} frames"
-            )
-            self.aura_result_label.setText(message)
-            self.set_monitor_status(f"Closest local color match · {name}")
-            notify = self.user_settings.value(
-                "macro/notify_aura", True, type=bool
-            )
-            if notify and self.tray_icon is not None:
-                self.tray_icon.showMessage(
-                    "Closest local aura match",
-                    f"{name} · center-color similarity {similarity}%",
-                    QSystemTrayIcon.MessageIcon.Information,
-                    6500,
-                )
-            return
-        stability = round(float(result["stability"]) * 100)
-        margin = float(result.get("margin") or 0.0)
-        points = result.get("star_points")
-        star_text = f" · {points}-point star" if points else ""
-
-        # Exact names require substantially stronger evidence than a broad
-        # candidate. These thresholds are conservative starting points and
-        # still need real in-game validation before being treated as certainty.
-        strongly_identified = (
-            result.get("recognition_basis") == "image_references"
-            and similarity >= 72
-            and stability >= 80
-            and margin >= 0.08
-            and int(result.get("votes") or 0) >= 5
-        )
-
-        if not strongly_identified:
-            if rare_detection:
-                self.show_rare_roll_detected(rare_detection)
-                return
-            basis_note = "Local image match is not strong enough to confirm."
-            message = (
-                f"Possible match: {name} · {tier}\n"
-                f"{basis_note} · similarity {similarity}% · "
-                f"frame agreement {stability}%{star_text}"
-            )
-            self.aura_result_label.setText(message)
-            self.set_monitor_status("Possible aura candidate · not confirmed")
+            self.set_monitor_status("Reveal checked · aura not identified")
             return
 
+        count = self.record_aura_found(result)
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
-        message = (
-            f"Aura identified: {name} · {tier}{rarity_text}\n"
-            f"Strong visual match {similarity}% · "
-            f"frame agreement {stability}%{star_text}"
+        self.aura_result_label.setText(
+            f"Aura found: {name} · {tier}{rarity_text}\n"
+            f"Local color match {similarity}% · {votes}/{samples} frames · "
+            f"session count x{count}"
         )
-        self.aura_result_label.setText(message)
-        self.set_monitor_status(f"Aura identified · {name}")
+        self.set_monitor_status(f"Aura found · {name} (x{count})")
 
         notify = self.user_settings.value(
             "macro/notify_aura", True, type=bool
         )
         if notify and self.tray_icon is not None:
             self.tray_icon.showMessage(
-                "Aura identified",
-                f"{name} · {tier}{rarity_text}",
+                "Aura found",
+                f"{name} · session count x{count}",
                 QSystemTrayIcon.MessageIcon.Information,
                 6500,
             )
 
     def on_aura_recognition_failed(self, message):
         self._aura_recognition_worker = None
-        rare_detection = getattr(self, "_rare_roll_detection", None)
-        if rare_detection:
-            self.show_rare_roll_detected(rare_detection)
-            return
         self.aura_result_label.setText(f"Aura verification failed: {message}")
         self.set_monitor_status("Aura verification failed")
 
@@ -2069,6 +1898,9 @@ class JaneWindow(QMainWindow):
         if label == "Roblox":
             self.session_metric_value = number
             self.session_metric_note = note
+        elif label == "Tracked auras":
+            self.tracked_auras_metric_value = number
+            self.tracked_auras_metric_note = note
 
         return card
 
@@ -2156,7 +1988,7 @@ class JaneWindow(QMainWindow):
         metrics = QGridLayout()
         metrics.setSpacing(12)
         metrics.addWidget(
-            self.metric_card("Tracked auras", "0", "No auras tracked yet"),
+            self.metric_card("Tracked auras", "0", "No aura rolls this session"),
             0,
             0,
         )
@@ -2226,6 +2058,133 @@ class JaneWindow(QMainWindow):
         lower.addWidget(shortcuts, 1)
         layout.addLayout(lower, 1)
         return page
+
+    def build_auras_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+
+        card = Card()
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(20, 18, 20, 18)
+        card_layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        title = QLabel("Aura session")
+        title.setObjectName("CardTitle")
+        header.addWidget(title)
+        header.addStretch()
+        clear_button = MotionButton("Clear session")
+        clear_button.setObjectName("SecondaryButton")
+        clear_button.setFixedWidth(132)
+        clear_button.clicked.connect(self.clear_aura_session)
+        header.addWidget(clear_button)
+
+        self.aura_session_summary = QLabel(
+            "0 rolls · 0 unique auras found this session"
+        )
+        self.aura_session_summary.setObjectName("Muted")
+        self.aura_session_empty = QLabel(
+            "No auras found this session yet. Start detection and Jane will "
+            "add each recognized reveal here."
+        )
+        self.aura_session_empty.setObjectName("EmptyState")
+        self.aura_session_empty.setWordWrap(True)
+        self.aura_session_empty.setAlignment(Qt.AlignCenter)
+
+        self.aura_session_rows = QVBoxLayout()
+        self.aura_session_rows.setContentsMargins(0, 4, 0, 0)
+        self.aura_session_rows.setSpacing(8)
+        self.aura_session_rows.addWidget(self.aura_session_empty)
+        self.aura_session_rows.addStretch(1)
+
+        rows_widget = QWidget()
+        rows_widget.setLayout(self.aura_session_rows)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(rows_widget)
+
+        card_layout.addLayout(header)
+        card_layout.addWidget(self.aura_session_summary)
+        card_layout.addWidget(scroll, 1)
+        layout.addWidget(card, 1)
+        return page
+
+    def record_aura_found(self, result):
+        name = str(result.get("name") or "Unknown aura").strip()
+        key = name.casefold()
+        entry = self._aura_session_counts.get(key)
+
+        if entry is None:
+            if self.aura_session_rows.indexOf(self.aura_session_empty) >= 0:
+                self.aura_session_rows.removeWidget(self.aura_session_empty)
+                self.aura_session_empty.hide()
+
+            row = QFrame()
+            row.setObjectName("AuraSessionRow")
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(14, 10, 14, 10)
+            row_layout.setSpacing(12)
+
+            name_label = QLabel(name)
+            name_label.setObjectName("AuraSessionName")
+            metadata_parts = []
+            if result.get("tier"):
+                metadata_parts.append(str(result["tier"]))
+            if result.get("rarity"):
+                metadata_parts.append(f"1 in {int(result['rarity']):,}")
+            metadata_label = QLabel(" · ".join(metadata_parts) or "Local match")
+            metadata_label.setObjectName("AuraSessionMeta")
+            count_label = QLabel("x1")
+            count_label.setObjectName("AuraSessionCount")
+            count_label.setAlignment(Qt.AlignCenter)
+
+            text_column = QVBoxLayout()
+            text_column.setSpacing(3)
+            text_column.addWidget(name_label)
+            text_column.addWidget(metadata_label)
+            row_layout.addLayout(text_column, 1)
+            row_layout.addWidget(count_label)
+
+            insert_at = max(0, self.aura_session_rows.count() - 1)
+            self.aura_session_rows.insertWidget(insert_at, row)
+            entry = {"count": 0, "row": row, "count_label": count_label}
+            self._aura_session_counts[key] = entry
+
+        entry["count"] += 1
+        self._aura_session_total += 1
+        entry["count_label"].setText(f"x{entry['count']}")
+
+        unique_count = len(self._aura_session_counts)
+        self.aura_session_summary.setText(
+            f"{self._aura_session_total} rolls · "
+            f"{unique_count} unique aura{'s' if unique_count != 1 else ''} found this session"
+        )
+        self.tracked_auras_metric_value.setText(str(unique_count))
+        self.tracked_auras_metric_note.setText(
+            f"{self._aura_session_total} total aura rolls this session"
+        )
+        return entry["count"]
+
+    def clear_aura_session(self):
+        while self.aura_session_rows.count():
+            item = self.aura_session_rows.takeAt(0)
+            widget = item.widget()
+            if widget is not None and widget is not self.aura_session_empty:
+                widget.deleteLater()
+        self._aura_session_counts.clear()
+        self._aura_session_total = 0
+        self.aura_session_empty.show()
+        self.aura_session_rows.addWidget(self.aura_session_empty)
+        self.aura_session_rows.addStretch(1)
+        self.aura_session_summary.setText(
+            "0 rolls · 0 unique auras found this session"
+        )
+        self.tracked_auras_metric_value.setText("0")
+        self.tracked_auras_metric_note.setText("No aura rolls this session")
 
     def build_placeholder(self, title_text, description_text):
         page = QWidget()
