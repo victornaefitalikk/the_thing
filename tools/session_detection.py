@@ -1,6 +1,8 @@
 """Detect a reveal transition after the Roll UI disappears."""
 from __future__ import annotations
 
+from functools import lru_cache
+
 import cv2
 import numpy as np
 
@@ -84,7 +86,7 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
     }
 
 
-@__import__("functools").lru_cache(maxsize=1)
+@lru_cache(maxsize=1)
 def _load_cutscene_star_templates():
     """Load and cache the star crops used by the low-cost cutscene trigger."""
     from tools.chromatic_detection import (
