@@ -24,7 +24,7 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QGuiApplication, QIcon, QImage, QLinearGradient,
+    QColor, QFont, QGuiApplication, QIcon, QImage, QPixmap, QLinearGradient,
     QPainter, QPen, QRadialGradient,
 )
 from PySide6.QtWidgets import (
@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QDialog,
     QMessageBox,
     QScrollArea,
     QInputDialog,
@@ -55,7 +56,7 @@ from tools.add_custom_aura_reference import (
     parse_rarity_denominator,
 )
 from tools.session_detection import detect_reveal_transition
-from tools.chromatic_detection import detect_chromatic_star
+from tools.chromatic_detection import detect_chromatic_star, inspect_star_frame
 
 
 class WorkerSignals(QObject):
@@ -1171,6 +1172,94 @@ class JaneWindow(QMainWindow):
     def set_monitor_status(self, message):
         self.monitor_status_label.setText(message)
 
+    def inspect_star_now(self):
+        """Capture one Roblox frame and show what the star matcher sees."""
+        window_handle, _title = find_roblox_window()
+        if not window_handle:
+            QMessageBox.information(
+                self, "Roblox not found",
+                "Open the Roblox game before inspecting the star.",
+            )
+            return
+
+        _gray, color, capture_source, _minimized = capture_window_frame(
+            window_handle, include_color=True
+        )
+        if color is None:
+            QMessageBox.warning(
+                self, "Capture failed",
+                f"Jane could not capture the Roblox window.\\n{capture_source}",
+            )
+            return
+
+        height, width = color.shape[:2]
+        scale = min(1.0, 960.0 / max(width, height))
+        if scale < 1.0:
+            color = cv2.resize(
+                color, (max(1, round(width * scale)), max(1, round(height * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        result = inspect_star_frame(color)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Jane · Star inspector")
+        dialog.resize(820, 690)
+        layout = QVBoxLayout(dialog)
+
+        heading = QLabel("Star inspection")
+        heading.setObjectName("CardTitle")
+        layout.addWidget(heading)
+
+        details = QLabel(
+            f"Result: {result['reason']}\\n"
+            f"Template match: {result['template_score']:.1%}\\n"
+            f"Position / size: {result['box'] or 'not found'}\\n"
+            f"Sample RGB: {result['rgb'] or 'unavailable'}\\n"
+            f"Hue: {result['hue'] if result['hue'] is not None else '—'}  ·  "
+            f"Saturation: {result['saturation'] if result['saturation'] is not None else '—'}"
+        )
+        details.setWordWrap(True)
+        details.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addWidget(details)
+
+        preview = QLabel()
+        preview.setAlignment(Qt.AlignCenter)
+        preview.setMinimumSize(720, 390)
+        preview.setStyleSheet(
+            "background:#0d121c;border:1px solid #343b50;border-radius:8px;"
+        )
+        shown = result.get("annotated") if result.get("annotated") is not None else color
+        image = QImage(
+            shown.data, shown.shape[1], shown.shape[0], shown.strides[0],
+            QImage.Format_RGB888,
+        ).copy()
+        preview.setPixmap(QPixmap.fromImage(image).scaled(
+            780, 430, Qt.KeepAspectRatio, Qt.SmoothTransformation
+        ))
+        layout.addWidget(preview, 1)
+
+        crop = result.get("crop")
+        if crop is not None and crop.size:
+            crop_label = QLabel("Matched star crop")
+            crop_label.setObjectName("Muted")
+            layout.addWidget(crop_label)
+            crop_preview = QLabel()
+            crop_preview.setAlignment(Qt.AlignCenter)
+            crop_image = QImage(
+                crop.data, crop.shape[1], crop.shape[0], crop.strides[0],
+                QImage.Format_RGB888,
+            ).copy()
+            crop_preview.setPixmap(QPixmap.fromImage(crop_image).scaled(
+                240, 180, Qt.KeepAspectRatio, Qt.SmoothTransformation
+            ))
+            layout.addWidget(crop_preview)
+
+        close_button = QPushButton("Close")
+        close_button.setObjectName("SecondaryButton")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button, 0, Qt.AlignRight)
+        dialog.exec()
+
     def update_start_button(self):
         if self.monitoring_active:
             self.start_button.setText("Stop monitoring")
@@ -2117,6 +2206,15 @@ class JaneWindow(QMainWindow):
         self.register_intro_button(settings_button)
         settings_button.clicked.connect(lambda: self.navigate(3))
         actions.addWidget(settings_button)
+
+        inspect_button = MotionButton("Inspect star")
+        inspect_button.setObjectName("SecondaryButton")
+        inspect_button.setIcon(icon("overview.svg"))
+        inspect_button.set_motion_icon_size(16)
+        inspect_button.setFixedWidth(142)
+        self.register_intro_button(inspect_button)
+        inspect_button.clicked.connect(self.inspect_star_now)
+        actions.addWidget(inspect_button)
 
         self.park_restore_button = MotionButton(
             "Bring Roblox back" if self._roblox_parked else "Park Roblox off-screen"
