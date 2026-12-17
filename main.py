@@ -56,7 +56,7 @@ from tools.add_custom_aura_reference import (
     add_reference as save_custom_aura_reference,
     parse_rarity_denominator,
 )
-from tools.session_detection import detect_reveal_transition
+from tools.session_detection import detect_star_cutscene
 from tools.chromatic_detection import detect_chromatic_star, inspect_star_frame
 
 
@@ -773,7 +773,10 @@ class JaneWindow(QMainWindow):
         self._roll_match_hits = 0
         self._roll_match_misses = 0
         self._roll_button_was_seen = False
-        # Reveal sampling starts only after normal Roll UI disappears with a HUD transition.
+        # Star-cutscene matching is the primary reveal trigger; Roll is optional.
+        self._star_cutscene_streak = 0
+        self._star_cutscene_misses = 0
+        self._star_cutscene_latched = False
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self._aura_reveal_frames = []
@@ -1309,11 +1312,10 @@ class JaneWindow(QMainWindow):
             dialog.setIcon(QMessageBox.Icon.Information)
             dialog.setText("Jane hasn't been configured yet.")
             dialog.setInformativeText(
-                "We recommend reviewing the macro settings first. For now, "
-                "Start watches for the normal Roll UI, then waits for the "
-                "Roll button and HUD to disappear during a reveal before "
-                "matching the aura against your local references. Jane does "
-                "not press buttons or automate gameplay."
+                "Start watches for the reveal cutscene itself: a matching "
+                "central star on the dark, mostly-obscured cutscene background. "
+                "The Roll button is optional and is not required to trigger "
+                "recognition. Jane does not press buttons or automate gameplay."
             )
             configure_button = dialog.addButton(
                 "Configure first", QMessageBox.ButtonRole.ActionRole
@@ -1346,6 +1348,9 @@ class JaneWindow(QMainWindow):
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
+        self._star_cutscene_streak = 0
+        self._star_cutscene_misses = 0
+        self._star_cutscene_latched = False
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
@@ -1367,6 +1372,9 @@ class JaneWindow(QMainWindow):
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
+        self._star_cutscene_streak = 0
+        self._star_cutscene_misses = 0
+        self._star_cutscene_latched = False
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self.update_start_button()
@@ -1446,27 +1454,20 @@ class JaneWindow(QMainWindow):
                 interpolation=cv2.INTER_AREA,
             )
 
-        previous_frame = (
-            self._last_roll_ui_frame.copy()
-            if isinstance(self._last_roll_ui_frame, np.ndarray)
-            else None
-        )
-        if previous_frame is not None and previous_frame.shape != screenshot.shape:
-            previous_frame = None
         generation = self._scan_generation
 
         def inspect_roll_ui():
             matched, confidence = find_roll_button_match(screenshot, template)
-            transition = None
-            if not matched and previous_frame is not None:
-                transition = detect_reveal_transition(previous_frame, screenshot)
+            # This is the primary trigger. It checks the star plus the dark,
+            # low-detail reveal backdrop and does not depend on Roll visibility.
+            star_cutscene = detect_star_cutscene(screenshot)
             return {
                 "generation": generation,
                 "window_title": window_title,
                 "screenshot": screenshot,
                 "matched": matched,
                 "confidence": confidence,
-                "transition": transition,
+                "star_cutscene": star_cutscene,
             }
 
         worker = FunctionWorker(inspect_roll_ui)
@@ -1487,7 +1488,43 @@ class JaneWindow(QMainWindow):
         matched = bool(result["matched"])
         confidence = float(result["confidence"])
         window_title = result.get("window_title") or "Roblox"
+        star = result.get("star_cutscene") or {}
 
+        # Confirm the star-cutscene conditions over consecutive scans to avoid
+        # reacting to a single accidental template correlation.
+        if star.get("detected"):
+            self._star_cutscene_streak += 1
+            self._star_cutscene_misses = 0
+            if (
+                self._star_cutscene_streak >= 2
+                and not self._star_cutscene_latched
+                and not self._aura_reveal_pending
+            ):
+                self._star_cutscene_latched = True
+                self._star_cutscene_streak = 0
+                self._roll_button_was_seen = False
+                self._last_roll_ui_frame = None
+                score = round(float(star.get("template_score") or 0.0) * 100)
+                dark = round(float(star.get("dark_ratio") or 0.0) * 100)
+                self.aura_result_label.setText(
+                    "Star cutscene detected · "
+                    f"{star.get('template', 'star')} template {score}% · "
+                    f"dark background {dark}% · Roll button not required"
+                )
+                self.set_monitor_status(
+                    "Reveal cutscene detected · sampling star/RGB frames"
+                )
+                self.begin_aura_reveal_capture()
+                return
+        else:
+            self._star_cutscene_streak = 0
+            self._star_cutscene_misses += 1
+            # Rearm only after the star has been absent for several scans.
+            if self._star_cutscene_misses >= 5:
+                self._star_cutscene_latched = False
+
+        # Roll-button detection remains useful as status/context only. It is
+        # deliberately not a prerequisite and never starts reveal sampling.
         if matched:
             self._roll_match_hits += 1
             self._roll_match_misses = 0
@@ -1496,7 +1533,7 @@ class JaneWindow(QMainWindow):
                 self._roll_button_visible = True
                 self._roll_button_was_seen = True
                 self.set_monitor_status(
-                    f"Normal Roll UI detected · {round(confidence * 100)}% match"
+                    f"Roll UI visible · {round(confidence * 100)}% match"
                 )
                 self.aura_result_label.setText(
                     f"Monitoring Roblox · Roll button visible · {round(confidence * 100)}% template match"
@@ -1506,64 +1543,27 @@ class JaneWindow(QMainWindow):
                 self.set_monitor_status("Reveal capture · waiting for result")
             else:
                 self.set_monitor_status(
-                    f"Normal Roll UI visible · {round(confidence * 100)}% match"
-                )
-                self.aura_result_label.setText(
-                    f"Monitoring Roblox · Roll button visible · {round(confidence * 100)}% template match"
+                    f"Waiting for star cutscene · Roll UI visible · {round(confidence * 100)}%"
                 )
             return
 
         self._roll_match_hits = 0
         self._roll_match_misses += 1
-        if self._roll_match_misses < 2:
-            self.set_monitor_status(
-                f"Roll button not matched · confirming disappearance · best score {round(confidence * 100)}%"
-            )
-            self.aura_result_label.setText(
-                f"Roll button not matched · best template score {round(confidence * 100)}% · confirming…"
-            )
-            return
-
         self._roll_button_visible = False
         if self._aura_reveal_pending:
-            self.set_monitor_status("Reveal screen detected · sampling aura")
+            self.set_monitor_status("Reveal cutscene detected · sampling aura")
             return
 
-        if self._roll_button_was_seen and self._last_roll_ui_frame is not None:
-            transition = result.get("transition")
-            if transition is None:
-                transition = detect_reveal_transition(
-                    self._last_roll_ui_frame, screenshot
-                )
-            self._last_transition_metrics = transition
-            if transition["detected"]:
-                self._roll_button_was_seen = False
-                self._last_roll_ui_frame = None
-                self.begin_aura_reveal_capture()
-                return
-
-            changed = round(transition["changed_ratio"] * 100)
-            hud_changed = round(transition["hud_changed_ratio"] * 100)
-            center_changed = round(transition["center_changed_ratio"] * 100)
-            message = (
-                f"Roll UI hidden · screen {changed}% · HUD {hud_changed}% · "
-                f"center {center_changed}% · Roll score {round(confidence * 100)}%"
-            )
-            self.set_monitor_status(message)
-            self.aura_result_label.setText(
-                "Roll button disappeared, but reveal transition is not confirmed.\\n"
-                + message
-            )
-        else:
-            message = (
-                f"Waiting for normal Roll UI · {window_title} · "
-                f"best Roll template score {round(confidence * 100)}%"
-            )
-            self.set_monitor_status(message)
-            self.aura_result_label.setText(
-                "Jane is monitoring Roblox but has not learned the normal Roll UI yet.\\n"
-                + message
-            )
+        star_reason = star.get("reason", "star not found")
+        score = round(float(star.get("template_score") or 0.0) * 100)
+        dark = round(float(star.get("dark_ratio") or 0.0) * 100)
+        self.set_monitor_status(
+            f"Waiting for star cutscene · {star_reason} · template {score}% · dark {dark}%"
+        )
+        self.aura_result_label.setText(
+            f"Monitoring {window_title} · looking for the star plus obscured cutscene background. "
+            "The Roll button is not required."
+        )
 
     def on_roll_scan_failed(self, message):
         self._roll_scan_worker = None
