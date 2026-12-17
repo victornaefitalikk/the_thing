@@ -2511,6 +2511,27 @@ class JaneWindow(QMainWindow):
                 font-size: 13pt;
                 font-weight: 700;
             }
+            #AuraSessionRow {
+                background: #171e2c;
+                border: 1px solid #293247;
+                border-radius: 9px;
+            }
+            #AuraSessionName {
+                color: #edf0fa;
+                font-weight: 650;
+            }
+            #AuraSessionMeta {
+                color: #8992a8;
+                font-size: 9pt;
+            }
+            #AuraSessionCount {
+                color: #d6caff;
+                background: #30264b;
+                border-radius: 7px;
+                padding: 5px 10px;
+                font-weight: 750;
+                min-width: 38px;
+            }
             #EmptyState { color: #727d94; font-size: 11pt; }
             #QuickButton {
                 background: #191f2d;
