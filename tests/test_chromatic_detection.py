@@ -1,11 +1,15 @@
 """Tests for Chromatic's star-template plus RGB-animation detector."""
 import math
+from pathlib import Path
 import unittest
 
 import cv2
 import numpy as np
 
-from tools.chromatic_detection import detect_chromatic_star
+from tools.chromatic_detection import (
+    _extract_star_crop,
+    detect_chromatic_star,
+)
 
 
 def make_star_image(
@@ -83,6 +87,115 @@ class ChromaticDetectionTests(unittest.TestCase):
         self.assertEqual(result["recognition_basis"], "chromatic_star_rgb")
         self.assertGreaterEqual(result["votes"], 3)
         self.assertGreater(result["rgb_change"], 48.0)
+
+    def test_detects_smooth_hue_sweep_with_small_adjacent_steps(self):
+        # A real RGB cycle can change smoothly. Every adjacent sample here
+        # moves only four OpenCV hue units, below the old seven-unit gate.
+        hues = range(0, 60, 4)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        result = detect_chromatic_star(
+            make_frames(colors),
+            template_image=self.template,
+            minimum_template_score=0.20,
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Chromatic")
+        self.assertGreaterEqual(result["hue_motion"], 36.0)
+        self.assertGreaterEqual(result["sequential_hue_steps"], 4)
+
+    def test_repository_template_detects_smooth_rgb_sweep(self):
+        # Exercise the exact startemplate.png committed by the user, rather
+        # than only a synthetic template with a different star silhouette.
+        template_path = Path(__file__).resolve().parents[1] / "star)template.png"
+        template = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(template)
+        crop = _extract_star_crop(template)
+        self.assertIsNotNone(crop)
+
+        frames = []
+        frame_height = 640
+        target_height = round(frame_height * 0.42)
+        scale = target_height / float(crop.shape[0])
+        target_width = max(24, round(crop.shape[1] * scale))
+        top = (frame_height - target_height) // 2
+        left = (frame_height - target_width) // 2
+        gray = crop.astype(np.float32) / 255.0
+
+        for hue in range(0, 60, 4):
+            color = cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0].astype(np.float32)
+            colored_crop = np.clip(
+                gray[:, :, None] * color[None, None, :],
+                0,
+                255,
+            ).astype(np.uint8)
+            resized = cv2.resize(
+                colored_crop,
+                (target_width, target_height),
+                interpolation=cv2.INTER_AREA,
+            )
+            frame = np.full((frame_height, frame_height, 3), 12, dtype=np.uint8)
+            frame[top:top + target_height, left:left + target_width] = resized
+            frames.append(frame)
+
+        result = detect_chromatic_star(
+            frames,
+            template_path=template_path,
+            minimum_template_score=0.20,
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Chromatic")
+        self.assertGreaterEqual(result["votes"], 4)
+
+    def test_repository_template_rejects_green_brightness_flicker(self):
+        template_path = Path(__file__).resolve().parents[1] / "star)template.png"
+        template = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(template)
+        crop = _extract_star_crop(template)
+        self.assertIsNotNone(crop)
+
+        frames = []
+        frame_height = 640
+        target_height = round(frame_height * 0.42)
+        scale = target_height / float(crop.shape[0])
+        target_width = max(24, round(crop.shape[1] * scale))
+        top = (frame_height - target_height) // 2
+        left = (frame_height - target_width) // 2
+        gray = crop.astype(np.float32) / 255.0
+
+        for value in (110, 220, 150, 255, 125, 190, 90, 230):
+            color = cv2.cvtColor(
+                np.uint8([[[60, 255, value]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0].astype(np.float32)
+            colored_crop = np.clip(
+                gray[:, :, None] * color[None, None, :],
+                0,
+                255,
+            ).astype(np.uint8)
+            resized = cv2.resize(
+                colored_crop,
+                (target_width, target_height),
+                interpolation=cv2.INTER_AREA,
+            )
+            frame = np.full((frame_height, frame_height, 3), 12, dtype=np.uint8)
+            frame[top:top + target_height, left:left + target_width] = resized
+            frames.append(frame)
+
+        result = detect_chromatic_star(
+            frames,
+            template_path=template_path,
+            minimum_template_score=0.20,
+        )
+        self.assertIsNone(result)
 
     def test_static_colorful_star_is_not_chromatic(self):
         frames = make_frames([(35, 190, 255)] * 5)
