@@ -105,10 +105,12 @@ class CutsceneImportTests(unittest.TestCase):
                 hits,
             )
             image_path = library / aura["images"][0]["file"]
+            image_exists = image_path.is_file()
+            image_count = len(aura["images"])
 
         self.assertEqual(saved, 1)
-        self.assertTrue(image_path.is_file())
-        self.assertEqual(len(aura["images"]), 1)
+        self.assertTrue(image_exists)
+        self.assertEqual(image_count, 1)
 
     def test_choose_spaced_hits_keeps_best_non_adjacent_frames(self):
         hits = [
