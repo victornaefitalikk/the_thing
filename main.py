@@ -1481,6 +1481,14 @@ class JaneWindow(QMainWindow):
         self._set_aura_library_status(f"Could not load aura library: {message}")
 
     def start_aura_library_sync(self):
+        if self.cutscene_import_process is not None and (
+            self.cutscene_import_process.state()
+            != QProcess.ProcessState.NotRunning
+        ):
+            self._set_aura_library_status(
+                "Finish the local cutscene import before starting Wiki sync."
+            )
+            return
         if self.aura_sync_process is not None and (
             self.aura_sync_process.state() != QProcess.ProcessState.NotRunning
         ):
@@ -1538,6 +1546,13 @@ class JaneWindow(QMainWindow):
 
     def start_cutscene_import(self):
         """Let the user import local cutscene videos as visual references."""
+        if self.aura_sync_process is not None and (
+            self.aura_sync_process.state() != QProcess.ProcessState.NotRunning
+        ):
+            self._set_aura_library_status(
+                "Finish Wiki sync before importing local cutscene videos."
+            )
+            return
         if self.cutscene_import_process is not None and (
             self.cutscene_import_process.state()
             != QProcess.ProcessState.NotRunning
@@ -1548,7 +1563,11 @@ class JaneWindow(QMainWindow):
         video_paths, _selected_filter = QFileDialog.getOpenFileNames(
             self,
             "Select Sol's RNG cutscene videos",
-            str(Path.home()),
+            str(
+                Path.home() / "Downloads"
+                if (Path.home() / "Downloads").is_dir()
+                else Path.home()
+            ),
             (
                 "Video files (*.mp4 *.webm *.mkv *.avi *.mov);;"
                 "All files (*)"
@@ -1594,7 +1613,8 @@ class JaneWindow(QMainWindow):
             self.cutscene_import_process.readAllStandardError()
         ).decode("utf-8", errors="replace").strip()
         if output:
-            self._set_aura_library_status(output.splitlines()[-1][:220])
+            self._cutscene_import_summary = output.splitlines()[-1][:180]
+            self._set_aura_library_status(self._cutscene_import_summary)
 
     def on_cutscene_import_process_error(self, error):
         process = self.cutscene_import_process
