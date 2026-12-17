@@ -1294,15 +1294,6 @@ class JaneWindow(QMainWindow):
         if self.monitoring_active:
             return
 
-        if self.roll_template is None:
-            QMessageBox.critical(
-                self,
-                "Detection image missing",
-                "Jane could not load its Roll-button reference image. "
-                "Download the latest repository ZIP and try again.",
-            )
-            return
-
         configured = self.user_settings.value(
             "macro/configured", False, type=bool
         )
@@ -1447,12 +1438,13 @@ class JaneWindow(QMainWindow):
                 (max(1, round(width * scale)), max(1, round(height * scale))),
                 interpolation=cv2.INTER_AREA,
             )
-            template = cv2.resize(
-                self.roll_template,
-                (max(1, round(self.roll_template.shape[1] * scale)),
-                 max(1, round(self.roll_template.shape[0] * scale))),
-                interpolation=cv2.INTER_AREA,
-            )
+            if template is not None:
+                template = cv2.resize(
+                    template,
+                    (max(1, round(template.shape[1] * scale)),
+                     max(1, round(template.shape[0] * scale))),
+                    interpolation=cv2.INTER_AREA,
+                )
 
         generation = self._scan_generation
 
