@@ -250,22 +250,42 @@ class AuraReferenceLibrary:
             return
 
         name_metadata = {}
+        names_items = []
         names_path = self.library_dir / "aura_names.json"
         if names_path.exists():
             try:
                 names_payload = json.loads(names_path.read_text(encoding="utf-8"))
-                for item in names_payload.get("auras", []):
-                    if not isinstance(item, dict):
-                        continue
+                names_items = [
+                    item for item in names_payload.get("auras", [])
+                    if isinstance(item, dict) and item.get("name")
+                ]
+                for item in names_items:
                     keys = [item.get("name"), item.get("slug")]
                     keys.extend(item.get("aliases", []))
                     for key in keys:
                         if isinstance(key, str) and key.strip():
                             name_metadata[key.strip().casefold()] = item
             except (OSError, json.JSONDecodeError, TypeError):
-                pass
+                names_items = []
 
-        for entry in catalog.get("auras", []):
+        catalog_entries = list(catalog.get("auras", []))
+        existing_names = {
+            str(item.get("name") or item.get("slug", "")).casefold()
+            for item in catalog_entries
+        }
+        for item in names_items:
+            custom_name = str(item.get("name", "")).strip()
+            if custom_name and custom_name.casefold() not in existing_names:
+                custom_slug = item.get("slug") or custom_name.lower().replace(" ", "-")
+                catalog_entries.append({
+                    "name": custom_name,
+                    "slug": custom_slug,
+                    "tier": item.get("tier"),
+                    "images": [],
+                })
+                existing_names.add(custom_name.casefold())
+
+        for entry in catalog_entries:
             aura_name = entry.get("name") or entry.get("slug", "Unknown")
             metadata = (
                 name_metadata.get(str(aura_name).casefold())
