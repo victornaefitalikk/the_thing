@@ -5,7 +5,7 @@ on:
     paths:
       - "main.py"
       - "aura_recognition.py"
-      - "tools/**.py"
+      - "tools/*.py"
       - ".github/workflows/check-python.yml"
   workflow_dispatch:
 
