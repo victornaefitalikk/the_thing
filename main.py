@@ -1728,14 +1728,33 @@ class JaneWindow(QMainWindow):
         stability = float(result.get("stability") or 0.0)
 
         if (
-            result.get("recognition_basis") == "center_color"
-            and (similarity < 84 or votes < 2 or stability < 0.50)
+            result.get("recognition_basis") in ("center_color", "center_color_grid")
+            and (similarity < 78 or votes < 2 or stability < 0.50)
         ):
-            self.aura_result_label.setText(
-                f"Reveal detected · closest candidate was {name}, "
-                "but the local match was too weak to count."
+            position = result.get("match_position") or []
+            position_text = (
+                f"near {position[0]}%, {position[1]}% of the screen"
+                if len(position) == 2 else "near the screen center"
             )
-            self.set_monitor_status("Reveal checked · aura not identified")
+            top_matches = result.get("top_matches") or []
+            top_text = " | ".join(
+                f"{item.get('name', '?')} {round(float(item.get('score') or 0.0) * 100)}%"
+                for item in top_matches[:3]
+            )
+            observed = result.get("observed_hsv")
+            observed_text = (
+                f"HSV {observed[0]}, {observed[1]}, {observed[2]}"
+                if isinstance(observed, list) and len(observed) >= 3
+                else "color sample unavailable"
+            )
+            self.aura_result_label.setText(
+                f"No count · best candidate: {name} · {similarity}% · "
+                f"{votes}/{samples} frames · {position_text} · {observed_text}\n"
+                f"Top matches: {top_text or 'none'} · required: 78%"
+            )
+            self.set_monitor_status(
+                f"Best local match · {similarity}% · needs 78%"
+            )
             return
 
         count = self.record_aura_found(result)
