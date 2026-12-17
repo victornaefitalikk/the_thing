@@ -258,7 +258,7 @@ def _center_color_similarity(
 
 def _center_color_samples(
     image: np.ndarray,
-    fractions: tuple[float, ...] = (0.08, 0.14, 0.22),
+    fractions: tuple[float, ...] = (0.03, 0.05, 0.08, 0.12),
 ) -> list[list[int]]:
     """Read several tiny center patches without requiring star segmentation.
 
