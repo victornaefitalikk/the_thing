@@ -368,7 +368,7 @@ class RevealTransitionTests(unittest.TestCase):
     def test_virtual_fatal_error_rejects_green_before_but_not_during_target_window(self):
         frames, template = self._virtual_fatal_frames()
         wrong_timing = list(frames)
-        for index in range(225, 285):  # 7.5–9.5 seconds becomes red.
+        for index in range(210, 251):  # Entire 7.0–8.35s target window becomes red.
             frame = wrong_timing[index].copy()
             points = []
             for point_index in range(16):
