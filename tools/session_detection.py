@@ -398,12 +398,13 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     frame_h, frame_w = frame_gray.shape[:2]
     x0, y0 = max(0, x), max(0, y)
     x1, y1 = min(frame_w, x + width), min(frame_h, y + height)
-    if x1 - x0 < 24 or y1 - y0 < 24:
+    if x1 - x0 < 12 or y1 - y0 < 12:
         return result
 
     patch = frame_gray[y0:y1, x0:x1]
     if patch.ndim == 3:
-        patch = cv2.cvtColor(patch[:, :, :3], cv2.COLOR_BGR2GRAY)
+        # Captured reveal frames are RGB, not BGR.
+        patch = cv2.cvtColor(patch[:, :, :3], cv2.COLOR_RGB2GRAY)
     patch = np.asarray(patch, dtype=np.uint8)
     patch_h, patch_w = patch.shape[:2]
 
