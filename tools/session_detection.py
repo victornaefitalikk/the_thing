@@ -538,13 +538,31 @@ def detect_matrix_overdrive(
     return result
 
 
-def _classify_virtual_fatal_color(rgb, tolerance=78.0):
-    """Classify a sampled RGB triplet against the supplied Virtual: Fatal Error colors."""
+def _classify_virtual_fatal_color(rgb, tolerance=78.0, allow_dark=False):
+    """Classify a star or dim background tint against the VFE color palette.
+
+    Bright star pixels use the original RGB-distance check. The surrounding
+    reveal backdrop is intentionally much darker, so its hue is measured in
+    HSV instead of comparing its low brightness to the bright palette swatches.
+    """
     color = np.asarray(rgb, dtype=np.float32).reshape(-1)[:3]
     if color.size < 3:
         return None
     if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
         return "white"
+
+    if allow_dark:
+        sample = np.clip(np.round(color), 0, 255).astype(np.uint8)
+        hsv = cv2.cvtColor(sample.reshape(1, 1, 3), cv2.COLOR_RGB2HSV)[0, 0]
+        hue, saturation, value = (float(component) for component in hsv)
+        if saturation >= 42.0 and value >= 5.0:
+            if hue <= 12.0 or hue >= 168.0:
+                return "red"
+            if 35.0 <= hue <= 86.0:
+                return "green"
+            if 96.0 <= hue <= 145.0:
+                return "blue"
+        return None
 
     palette = {
         "red": np.array([0xCC, 0x3D, 0x3D], dtype=np.float32),
@@ -560,7 +578,6 @@ def _classify_virtual_fatal_color(rgb, tolerance=78.0):
     )
     return name if distance <= tolerance else None
 
-
 def _sequence_switches(labels, allowed):
     """Count color changes after ignoring unclassified/other frames."""
     sequence = [label for label in labels if label in allowed]
@@ -575,40 +592,43 @@ def detect_virtual_fatal_error(
     template_images=None,
     include_diagnostics: bool = True,
 ) -> dict:
-    """Recognize Virtual: Fatal Error using its ordered star/background sequence.
+    """Recognize the ordered Virtual: Fatal Error reveal sequence.
 
-    Corrected sequence from the user:
-      1. star begins white;
-      2. star flickers blue (#3D4BCC) and green (#3DCC4B), while the
-         background stays blue;
-      3. star settles on green;
-      4. only then, the background flickers blue/green and settles green.
+    The supplied video shows this order:
+      1. a white star holds on the dark, star-speckled reveal screen;
+      2. the star and dim backdrop pulse blue/red together;
+      3. the star changes through blue/green and eventually holds green;
+      4. only after that green hold, the backdrop flashes red while the star
+         stays green, then the backdrop returns to green.
 
-    The star is not required to be screen-centered. Once located, its position
-    is tracked across frames so it can still be sampled when it blends into the
-    blue background during a blue phase.
+    The star may be offset from the screen center. Its full-frame position is
+    tracked so its color can still be sampled when it blends into the backdrop.
     """
     result = {
         "detected": False,
         "candidate": False,
         "reason": "not enough frames to verify the sequence",
         "samples": 0,
+        "stable_frames": 0,
         "star_trace": [],
         "background_trace": [],
         "star_blue_green_switches": 0,
+        "star_red_blue_switches": 0,
         "background_blue_green_switches": 0,
+        "background_red_green_switches": 0,
         "white_start": False,
         "background_stayed_blue_during_star_flicker": False,
+        "background_followed_star": False,
+        "background_phase_started_after_star": False,
         "final_green_star": False,
         "final_green_background": False,
         "template_score": 0.0,
         "star_box": None,
     }
-    if not isinstance(frames, (list, tuple)) or len(frames) < 4:
+    if not isinstance(frames, (list, tuple)) or len(frames) < 8:
         return result
 
     from tools.chromatic_detection import (
-        _load_chromatic_star_template,
         _make_star_mask,
         _match_star,
     )
@@ -701,8 +721,8 @@ def detect_virtual_fatal_error(
             )
             tracked_score = float(score)
         elif tracked_box is not None:
-            # The star can visually disappear when it has the same blue as
-            # the background. Keep sampling its last verified location.
+            # The star can blend into a similarly colored background. Keep its
+            # last verified position instead of forcing a centered re-detection.
             box = tracked_box
             name = tracked_template
             mask = tracked_mask
@@ -712,8 +732,13 @@ def detect_virtual_fatal_error(
 
         best_template_score = max(best_template_score, tracked_score)
         x, y, width, height = (int(value) for value in box)
-        if x < 0 or y < 0 or x + width > frame_width or y + height > frame_height:
+        if (
+            x < 0 or y < 0
+            or x + width > frame_width
+            or y + height > frame_height
+        ):
             continue
+
         patch = frame[y:y + height, x:x + width, :3]
         if patch.size == 0:
             continue
@@ -731,8 +756,8 @@ def detect_virtual_fatal_error(
             continue
         star_rgb = np.median(star_pixels, axis=0)
 
-        # Sample a local ring around the star instead of a distant screen-wide
-        # region. This measures the background independently of the star.
+        # Sample a local ring, independently from the star mask. The backdrop
+        # has strong color tint but very low brightness, so it is hue-classified.
         margin_x = max(8, int(width * 0.72))
         margin_y = max(8, int(height * 0.72))
         x0 = max(0, x - margin_x)
@@ -750,7 +775,6 @@ def detect_virtual_fatal_error(
         background_mask[inner_y0:inner_y1, inner_x0:inner_x1] = False
         background_pixels = local_background[background_mask]
         if background_pixels.shape[0] < 48:
-            # At a frame edge, fall back to the rest of the visible frame.
             full_mask = np.ones((frame_height, frame_width), dtype=bool)
             full_mask[y:y + height, x:x + width] = False
             background_pixels = frame[:, :, :3][full_mask]
@@ -766,21 +790,28 @@ def detect_virtual_fatal_error(
             "center": tracked_center,
             "score": float(tracked_score),
             "star_label": _classify_virtual_fatal_color(star_rgb),
-            "background_label": _classify_virtual_fatal_color(background_rgb),
+            "background_label": _classify_virtual_fatal_color(
+                background_rgb, allow_dark=True
+            ),
             "star_rgb": [int(round(value)) for value in star_rgb],
-            "background_rgb": [int(round(value)) for value in background_rgb],
+            "background_rgb": [
+                int(round(value)) for value in background_rgb
+            ],
             "box": [int(value) for value in box],
         })
 
     result["template_score"] = best_template_score
     result["samples"] = len(observations)
-    if len(observations) < 4:
+    if len(observations) < 8:
         result["reason"] = (
             f"star was reliably sampled in only {len(observations)} frames"
         )
         return result
 
-    centers = np.asarray([item["center"] for item in observations], dtype=np.float32)
+    centers = np.asarray(
+        [item["center"] for item in observations],
+        dtype=np.float32,
+    )
     median_center = np.median(centers, axis=0)
     first_frame = next(
         item for item in frames
@@ -792,137 +823,237 @@ def detect_virtual_fatal_error(
         item for item, center in zip(observations, centers)
         if float(np.linalg.norm(center - median_center)) <= location_limit
     ]
-    if len(stable) < max(4, int(np.ceil(len(observations) * 0.70))):
+    if len(stable) < max(8, int(np.ceil(len(observations) * 0.70))):
         result["reason"] = "star position was not stable enough across the sequence"
         return result
 
     star_labels = [item["star_label"] for item in stable]
     background_labels = [item["background_label"] for item in stable]
 
-    white_indices = [
-        index for index, label in enumerate(star_labels[:5])
-        if label == "white"
-    ]
-    white_start = bool(white_indices)
-    phase_start = (white_indices[-1] + 1) if white_indices else 0
-
-    star_phase_indices = [
-        index for index in range(phase_start, len(star_labels))
-        if star_labels[index] in ("blue", "green")
-    ]
-    star_phase_sequence = [
-        star_labels[index] for index in star_phase_indices
-    ]
-    star_switches, _star_runs = _sequence_switches(
-        star_phase_sequence, {"blue", "green"}
+    # The first few observations must include the initial white star flare.
+    first_window = star_labels[:min(8, len(star_labels))]
+    white_start = "white" in first_window
+    first_white = next(
+        (index for index, label in enumerate(star_labels) if label == "white"),
+        None,
     )
-    has_star_blue_green_flicker = (
-        "blue" in star_phase_sequence
-        and "green" in star_phase_sequence
-        and star_switches >= 2
+    first_color = (
+        next(
+            (
+                index for index, label in enumerate(star_labels)
+                if first_white is not None
+                and index > first_white
+                and label in ("red", "blue", "green")
+            ),
+            None,
+        )
+        if first_white is not None else None
     )
-
-    # The background must remain blue while the star performs its own
-    # blue/green flicker. It is not allowed to start its own transition early.
-    last_star_blue = max(
-        (
-            index for index in star_phase_indices
-            if star_labels[index] == "blue"
-        ),
-        default=-1,
-    )
-    flicker_indices = [
-        index for index in star_phase_indices if index <= last_star_blue
-    ]
-    flicker_background = [
-        background_labels[index] for index in flicker_indices
-        if background_labels[index] in ("blue", "green")
-    ]
-    background_stayed_blue = (
-        len(flicker_background) >= 2
-        and flicker_background.count("blue") / len(flicker_background) >= 0.65
-        and flicker_background.count("green") <= 1
+    first_green = (
+        next(
+            (
+                index for index in range(first_color or 0, len(star_labels))
+                if star_labels[index] == "green"
+            ),
+            None,
+        )
+        if first_color is not None else None
     )
 
-    # The star's final phase begins only after its last blue flicker:
-    # require consecutive green samples from then through the end.
-    final_star_tail = star_labels[last_star_blue + 1:] if last_star_blue >= 0 else []
-    final_green_star = (
-        len(final_star_tail) >= 2
-        and all(label == "green" for label in final_star_tail[-2:])
-        and final_star_tail.count("green") >= 2
+    early_end = first_green if first_green is not None else len(star_labels)
+    early_indices = [
+        index for index in range(first_color or 0, early_end)
+        if star_labels[index] in ("red", "blue")
+    ]
+    early_star_sequence = [star_labels[index] for index in early_indices]
+    star_red_blue_switches, _ = _sequence_switches(
+        early_star_sequence, {"red", "blue"}
     )
-    final_green_start = (
-        last_star_blue + 1
-        if final_green_star and last_star_blue >= 0
-        else None
+    has_star_red_blue_flicker = (
+        "red" in early_star_sequence
+        and "blue" in early_star_sequence
+        and star_red_blue_switches >= 2
+        and len(early_indices) >= 4
+    )
+
+    known_early_pairs = [
+        index for index in early_indices
+        if background_labels[index] in ("red", "blue")
+    ]
+    background_follow_ratio = (
+        sum(
+            background_labels[index] == star_labels[index]
+            for index in known_early_pairs
+        ) / len(known_early_pairs)
+        if known_early_pairs else 0.0
+    )
+    background_follows_star = (
+        len(known_early_pairs) >= 4
+        and background_follow_ratio >= 0.65
     )
 
     candidate = (
         white_start
-        and has_star_blue_green_flicker
-        and background_stayed_blue
+        and has_star_red_blue_flicker
+        and background_follows_star
+    )
+    result.update({
+        "white_start": bool(white_start),
+        "star_red_blue_switches": int(star_red_blue_switches),
+        "background_followed_star": bool(background_follows_star),
+        "background_stayed_blue_during_star_flicker": False,
+        "background_follow_ratio": float(background_follow_ratio),
+        "candidate": bool(candidate),
+        "star_trace": [
+            {"color": item["star_label"] or "other", "rgb": item["star_rgb"]}
+            for item in stable[:64]
+        ],
+        "background_trace": [
+            {
+                "color": item["background_label"] or "other",
+                "rgb": item["background_rgb"],
+            }
+            for item in stable[:64]
+        ],
+        "stable_frames": len(stable),
+        "votes": len(stable),
+        "star_box": list(stable[-1]["box"]),
+    })
+
+    if not candidate:
+        result["reason"] = (
+            "white start, blue/red star flicker, or matching backdrop tint "
+            "not confirmed"
+        )
+        return result
+
+    # The star may alternate blue/green after the earlier red/blue phase.
+    # Find that transition separately from the later background-only flash.
+    later_star = (
+        star_labels[first_green:]
+        if first_green is not None
+        else []
+    )
+    blue_green_sequence = [
+        label for label in later_star if label in ("blue", "green")
+    ]
+    star_blue_green_switches, _ = _sequence_switches(
+        blue_green_sequence, {"blue", "green"}
+    )
+    has_star_blue_green_flicker = (
+        "blue" in blue_green_sequence
+        and "green" in blue_green_sequence
+        and star_blue_green_switches >= 2
     )
 
-    background_phase = []
-    background_switches = 0
-    background_phase_started_after_star = False
-    final_green_background = False
-    if final_green_start is not None:
-        background_phase = background_labels[final_green_start:]
-        background_known = [
-            label for label in background_phase
-            if label in ("blue", "green")
+    # Find the longest uninterrupted green-star run. A short flash of green
+    # during the earlier flicker must not be mistaken for the final settled star.
+    green_runs = []
+    run_start = None
+    for index in range(first_green or 0, len(star_labels)):
+        if star_labels[index] == "green":
+            if run_start is None:
+                run_start = index
+        elif run_start is not None:
+            green_runs.append((run_start, index - 1))
+            run_start = None
+    if run_start is not None:
+        green_runs.append((run_start, len(star_labels) - 1))
+
+    final_green_start = None
+    final_green_end = None
+    if green_runs:
+        final_green_start, final_green_end = max(
+            green_runs,
+            key=lambda run: run[1] - run[0] + 1,
+        )
+    final_green_length = (
+        final_green_end - final_green_start + 1
+        if final_green_start is not None else 0
+    )
+    final_green_star = final_green_length >= 6
+
+    # The distinctive final event is a red backdrop flash after the star has
+    # stayed green, followed by a green backdrop again while that star remains.
+    late_red_indices = []
+    if final_green_star:
+        stable_green_start = final_green_start + 8
+        late_red_indices = [
+            index
+            for index in range(stable_green_start, final_green_end + 1)
+            if (
+                background_labels[index] == "red"
+                and star_labels[index] == "green"
+            )
         ]
-        background_switches, _background_runs = _sequence_switches(
-            background_known, {"blue", "green"}
-        )
-        background_phase_started_after_star = (
-            any(label == "blue" for label in background_known)
-            and any(label == "green" for label in background_known)
-            and background_switches >= 1
-        )
-        final_green_background = (
-            len(background_known) >= 2
-            and all(label == "green" for label in background_known[-2:])
-        )
+
+    last_late_red = max(late_red_indices, default=None)
+    green_background_after_red = 0
+    if last_late_red is not None:
+        for index in range(last_late_red + 1, final_green_end + 1):
+            if (
+                background_labels[index] == "green"
+                and star_labels[index] == "green"
+            ):
+                green_background_after_red += 1
+            elif background_labels[index] in ("red", "blue"):
+                break
+
+    background_phase_started_after_star = (
+        last_late_red is not None
+        and final_green_star
+        and last_late_red >= final_green_start + 8
+    )
+    final_green_background = green_background_after_red >= 2
+
+    bg_late_sequence = [
+        label for label in background_labels[
+            final_green_start:final_green_end + 1
+        ]
+        if label in ("red", "green")
+    ] if final_green_star else []
+    background_red_green_switches, _ = _sequence_switches(
+        bg_late_sequence, {"red", "green"}
+    )
 
     detected = (
         candidate
+        and has_star_blue_green_flicker
         and final_green_star
         and background_phase_started_after_star
         and final_green_background
-        and len(stable) >= 9
+        and len(stable) >= 12
     )
 
     result.update({
-        "candidate": bool(candidate and not detected),
         "detected": bool(detected),
         "reason": (
             "Virtual: Fatal Error color sequence confirmed"
             if detected else
-            "Virtual: Fatal Error candidate · star flicker confirmed; waiting for final green star and background transition"
+            "Virtual: Fatal Error candidate · star phases confirmed; waiting "
+            "for the late red/green background flash"
             if candidate else
-            "white start, star blue/green flicker, or steady blue background not confirmed"
+            "Virtual: Fatal Error sequence is incomplete"
         ),
-        "star_blue_green_switches": int(star_switches),
-        "background_blue_green_switches": int(background_switches),
-        "white_start": white_start,
-        "background_stayed_blue_during_star_flicker": bool(background_stayed_blue),
-        "background_phase_started_after_star": bool(background_phase_started_after_star),
+        "star_blue_green_switches": int(star_blue_green_switches),
+        "background_blue_green_switches": int(
+            _sequence_switches(
+                [
+                    label for label in background_labels
+                    if label in ("blue", "green")
+                ],
+                {"blue", "green"},
+            )[0]
+        ),
+        "background_red_green_switches": int(background_red_green_switches),
+        "background_phase_started_after_star": bool(
+            background_phase_started_after_star
+        ),
         "final_green_star": bool(final_green_star),
         "final_green_background": bool(final_green_background),
-        "star_box": list(stable[-1]["box"]),
-        "star_trace": [
-            {"color": item["star_label"] or "other", "rgb": item["star_rgb"]}
-            for item in stable[:32]
-        ],
-        "background_trace": [
-            {"color": item["background_label"] or "other", "rgb": item["background_rgb"]}
-            for item in stable[:32]
-        ],
-        "stable_frames": len(stable),
-        "votes": len(stable),
+        "star_green_run_frames": int(final_green_length),
+        "late_background_red_samples": len(late_red_indices),
+        "late_background_green_samples": int(green_background_after_red),
         "confidence": 0.98 if detected else 0.72 if candidate else 0.0,
     })
     return result
