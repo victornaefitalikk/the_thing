@@ -14,7 +14,7 @@ import numpy as np
 
 
 # Minimum normalized edge-template correlation for accepting a star candidate.
-MINIMUM_STAR_TEMPLATE_SCORE = 0.42
+MINIMUM_STAR_TEMPLATE_SCORE = 0.20
 
 # User-provided Chromatic swatch: RGB(179, 65, 154).
 # The hue is a broad phase anchor, never an exact RGB requirement.
@@ -296,10 +296,12 @@ def _match_star(
     # floor made the matcher search for a star larger than the real one on
     # Jane's 560px verification captures. Allow a 12px template and search
     # overlapping small scales before moving up through the approach.
+    # Log-spaced sizes retain the tiny opening star and near-fullscreen
+    # approach while avoiding many redundant template scales.
     ratios = target_height_ratios or (
-        0.012, 0.018, 0.025, 0.035, 0.045, 0.06,
-        0.085, 0.11, 0.14, 0.18, 0.23, 0.29, 0.36, 0.44,
-        0.53, 0.62, 0.70, 0.78, 0.86, 0.92, 0.96, 0.985,
+        0.012, 0.018, 0.027, 0.040, 0.060,
+        0.085, 0.12, 0.17, 0.24, 0.33,
+        0.45, 0.60, 0.76, 0.90, 0.985,
     )
     searched_sizes = set()
     for target_height_ratio in ratios:
@@ -339,35 +341,51 @@ def _match_star(
                 (response >= local_maximum - 1e-6)
                 & (response >= peak_floor)
             )
-            peak_y, peak_x = np.where(peak_mask)
-            peak_scores = response[peak_y, peak_x]
-            order = np.argsort(peak_scores)[::-1]
-            selected_centers = []
-            per_scale_count = 0
-            minimum_separation = max(
-                5.0, min(target_width, target_height) * 0.42
-            )
-            for peak_index in order:
-                match_x = int(peak_x[peak_index])
-                match_y = int(peak_y[peak_index])
-                candidate_score = float(peak_scores[peak_index])
-                if any(
-                    np.hypot(match_x - old_x, match_y - old_y)
-                    < minimum_separation
-                    for old_x, old_y in selected_centers
-                ):
-                    continue
-                selected_centers.append((match_x, match_y))
-                box = (
-                    left + match_x,
-                    top + match_y,
-                    target_width,
-                    target_height,
+            peak_indices = np.flatnonzero(peak_mask)
+            if peak_indices.size:
+                flat_response = response.ravel()
+                peak_scores = flat_response[peak_indices]
+                top_count = min(24, int(peak_indices.size))
+                if peak_scores.size > top_count:
+                    top_order = np.argpartition(
+                        peak_scores, -top_count
+                    )[-top_count:]
+                else:
+                    top_order = np.arange(peak_scores.size)
+                order = top_order[
+                    np.argsort(peak_scores[top_order])[::-1]
+                ]
+
+                selected_centers = []
+                per_scale_count = 0
+                minimum_separation = max(
+                    5.0, min(target_width, target_height) * 0.42
                 )
-                candidates.append((candidate_score, box))
-                per_scale_count += 1
-                if per_scale_count >= 5:
-                    break
+                for peak_index in order:
+                    flat_index = int(peak_indices[peak_index])
+                    match_y, match_x = divmod(
+                        flat_index, response.shape[1]
+                    )
+                    candidate_score = float(peak_scores[peak_index])
+                    if any(
+                        np.hypot(match_x - old_x, match_y - old_y)
+                        < minimum_separation
+                        for old_x, old_y in selected_centers
+                    ):
+                        continue
+                    selected_centers.append((match_x, match_y))
+                    box = (
+                        left + match_x,
+                        top + match_y,
+                        target_width,
+                        target_height,
+                    )
+                    candidates.append((candidate_score, box))
+                    per_scale_count += 1
+                    # A best peak plus two alternatives is enough for
+                    # silhouette validation without sorting every local peak.
+                    if per_scale_count >= 3:
+                        break
         else:
             match_x, match_y = max_location
             box = (
@@ -666,7 +684,7 @@ def inspect_star_frame(
     result.update({
         "detected": score >= MINIMUM_STAR_TEMPLATE_SCORE,
         "reason": ("Star template accepted" if score >= MINIMUM_STAR_TEMPLATE_SCORE else
-                   "Best candidate is below the 42% match threshold"),
+                   f"Best candidate is below the {MINIMUM_STAR_TEMPLATE_SCORE:.0%} match threshold"),
         "template_score": float(score),
         "template_name": template_name,
         "box": tuple(int(value) for value in box),
