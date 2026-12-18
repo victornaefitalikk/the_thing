@@ -1166,7 +1166,7 @@ def detect_virtual_fatal_error(
         "star_red_green_switches": int(star_red_green_switches),
         "background_followed_star": False,
         "background_follow_ratio": 0.0,
-        "background_phase_started_after_star": bool(green_at_target),
+        "background_phase_started_after_star": bool(final_color_at_target),
         "final_green_background": False,
         "stable_frames": len(stable),
         "votes": len(stable),
