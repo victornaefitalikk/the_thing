@@ -2067,8 +2067,8 @@ class JaneWindow(QMainWindow):
                 )
             self._virtual_fatal_error_frames.append(color)
 
-        # Re-evaluate at a modest cadence; keep the 210ms capture interval but
-        # avoid running multi-scale matching on every single new frame.
+        # Re-evaluate at a modest cadence while preserving the 50ms capture
+        # cadence needed to keep the reveal timeline aligned with the reference.
         frame_count = len(self._virtual_fatal_error_frames)
         elapsed_reveal = time.monotonic() - self._aura_reveal_started_at
         if (
@@ -2501,6 +2501,7 @@ class JaneWindow(QMainWindow):
         self.aura_capture_timer.setInterval(
             self._aura_capture_default_interval_ms
         )
+        self._virtual_fatal_error_frames = []
 
         virtual_debug = result.get("_virtual_fatal_error_diagnostics")
         if not result.get("name") and virtual_debug:
