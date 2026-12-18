@@ -168,22 +168,25 @@ def detect_star_cutscene(
         result["reason"] = "No star template is available"
         return result
 
+    # Keep tiny sizes searchable in every phase. Roll UI can be absent from
+    # the very first captured frame, so the detector must not depend on a
+    # candidate appearing before it starts its timed wide-search phases.
     phase_ratios = {
         "initial_wide": (
-            0.04, 0.055, 0.075, 0.10, 0.14,
-            0.20, 0.28, 0.38, 0.52, 0.68,
+            0.025, 0.035, 0.045, 0.055, 0.075,
+            0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68,
         ),
         "normal": (
-            0.06, 0.09, 0.12, 0.16, 0.22,
-            0.30, 0.40, 0.52, 0.66,
+            0.025, 0.035, 0.045, 0.055, 0.06,
+            0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
         ),
         "approach_wide": (
-            0.10, 0.14, 0.18, 0.24, 0.32,
-            0.42, 0.55, 0.68, 0.78,
+            0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
+            0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78,
         ),
     }.get(search_phase, (
-        0.06, 0.09, 0.12, 0.16, 0.22,
-        0.30, 0.40, 0.52, 0.66,
+        0.025, 0.035, 0.045, 0.055, 0.06,
+        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
     ))
 
     candidates = []
@@ -249,7 +252,7 @@ def detect_star_cutscene(
             continue
         if not (
             0.45 <= aspect <= 2.10
-            and 0.045 <= height_ratio <= 0.80
+            and 0.02 <= height_ratio <= 0.80
         ):
             if best_debug is None:
                 candidate["reason"] = "Star size or proportions do not match a reveal"
@@ -799,18 +802,18 @@ def detect_virtual_fatal_error(
                 )
                 if elapsed < 1.15:
                     phase_ratios = (
-                        0.04, 0.055, 0.075, 0.10, 0.14,
-                        0.20, 0.28, 0.38, 0.52, 0.68,
+                        0.025, 0.035, 0.045, 0.055, 0.075,
+                        0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68,
                     )
                 elif elapsed < 2.65:
                     phase_ratios = (
-                        0.06, 0.09, 0.12, 0.16, 0.22,
-                        0.30, 0.40, 0.52, 0.66,
+                        0.025, 0.035, 0.045, 0.055, 0.06,
+                        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
                     )
                 else:
                     phase_ratios = (
-                        0.10, 0.14, 0.18, 0.24, 0.32,
-                        0.42, 0.55, 0.68, 0.78,
+                        0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
+                        0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78,
                     )
                 matches = _match_star(
                     frame,
