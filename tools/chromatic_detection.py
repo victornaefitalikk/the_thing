@@ -66,7 +66,10 @@ def _load_sol_star_template() -> np.ndarray | None:
     y = int(stats[selected, cv2.CC_STAT_TOP])
     width = int(stats[selected, cv2.CC_STAT_WIDTH])
     height = int(stats[selected, cv2.CC_STAT_HEIGHT])
-    margin = max(10, int(round(max(width, height) * 0.055)))
+    # Keep enough empty margin that the live star's outer rays never
+    # coincide with the template edge. This gives the matcher room for glow,
+    # scaling differences and small capture offsets instead of clipping tips.
+    margin = max(18, int(round(max(width, height) * 0.085)))
     side = max(width, height) + margin * 2
 
     # A square black canvas preserves the full asymmetric eight-ray shape
@@ -295,7 +298,8 @@ def _match_star(
     # overlapping small scales before moving up through the approach.
     ratios = target_height_ratios or (
         0.012, 0.018, 0.025, 0.035, 0.045, 0.06,
-        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
+        0.085, 0.11, 0.14, 0.18, 0.23, 0.29, 0.36, 0.44,
+        0.53, 0.62, 0.70, 0.78, 0.86, 0.93,
     )
     searched_sizes = set()
     for target_height_ratio in ratios:
@@ -318,19 +322,72 @@ def _match_star(
         )
         _minimum, maximum, _min_location, max_location = cv2.minMaxLoc(response)
         score = float(maximum)
-        match_x, match_y = max_location
-        box = (
-            left + match_x,
-            top + match_y,
-            target_width,
-            target_height,
-        )
-        candidates.append((score, box))
+        if return_all_candidates:
+            # Keep several spatial peaks per scale. The best correlation is
+            # often a tiny central glint/dot; the full star may be the next
+            # peak elsewhere in the frame. A local-maximum map avoids
+            # returning thousands of adjacent pixels from one broad peak.
+            peak_kernel_size = max(
+                3, min(9, (min(target_width, target_height) // 5) | 1)
+            )
+            peak_kernel = np.ones(
+                (peak_kernel_size, peak_kernel_size), dtype=np.uint8
+            )
+            local_maximum = cv2.dilate(response, peak_kernel)
+            peak_floor = max(0.16, score - 0.20)
+            peak_mask = (
+                (response >= local_maximum - 1e-6)
+                & (response >= peak_floor)
+            )
+            peak_y, peak_x = np.where(peak_mask)
+            peak_scores = response[peak_y, peak_x]
+            order = np.argsort(peak_scores)[::-1]
+            selected_centers = []
+            per_scale_count = 0
+            minimum_separation = max(
+                5.0, min(target_width, target_height) * 0.42
+            )
+            for peak_index in order:
+                match_x = int(peak_x[peak_index])
+                match_y = int(peak_y[peak_index])
+                candidate_score = float(peak_scores[peak_index])
+                if any(
+                    np.hypot(match_x - old_x, match_y - old_y)
+                    < minimum_separation
+                    for old_x, old_y in selected_centers
+                ):
+                    continue
+                selected_centers.append((match_x, match_y))
+                box = (
+                    left + match_x,
+                    top + match_y,
+                    target_width,
+                    target_height,
+                )
+                candidates.append((candidate_score, box))
+                per_scale_count += 1
+                if per_scale_count >= 5:
+                    break
+        else:
+            match_x, match_y = max_location
+            box = (
+                left + match_x,
+                top + match_y,
+                target_width,
+                target_height,
+            )
+            candidates.append((score, box))
         if score > best_score:
             best_score = score
-            best_box = box
+            best_box = (
+                left + max_location[0],
+                top + max_location[1],
+                target_width,
+                target_height,
+            )
 
     if return_all_candidates:
+        candidates.sort(key=lambda item: item[0], reverse=True)
         return candidates
     if best_box is None:
         return None
@@ -341,7 +398,9 @@ def _match_star_near_box(
     template_crop: np.ndarray,
     template_feature: np.ndarray,
     previous_box,
-    scale_factors=(0.72, 0.84, 0.96, 1.08, 1.22, 1.40),
+    scale_factors=(
+        0.62, 0.76, 0.90, 1.0, 1.14, 1.32, 1.55, 1.82, 2.15, 2.45,
+    ),
 ):
     """Track the already-found star in a compact region instead of rescanning the screen."""
     if (
@@ -362,8 +421,8 @@ def _match_star_near_box(
 
     # Keep a generous local search window so natural movement and growth do
     # not require a costly full-screen template scan on every captured frame.
-    region_width = max(112, int(round(max(previous_width, previous_height) * 6.0)))
-    region_height = max(112, int(round(max(previous_width, previous_height) * 6.0)))
+    region_width = max(144, int(round(max(previous_width, previous_height) * 8.5)))
+    region_height = max(144, int(round(max(previous_width, previous_height) * 8.5)))
     center_x = px + previous_width / 2.0
     center_y = py + previous_height / 2.0
     left = max(0, min(frame_width - 1, int(round(center_x - region_width / 2.0))))
