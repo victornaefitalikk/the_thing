@@ -1380,6 +1380,29 @@ def detect_virtual_fatal_error(
     return result
 
 
+def choose_reveal_detection(
+    chromatic: dict,
+    virtual_fatal: dict,
+    final_check: bool = False,
+) -> str:
+    """Resolve overlapping temporal signatures from the same reveal.
+
+    A saved white-star reference followed by blue/green is the specific VFE
+    signature, so it wins over a generic multi-color cycle. Otherwise a
+    confirmed Chromatic animation takes priority. Early VFE candidates defer
+    the decision until the later phase has been captured.
+    """
+    if virtual_fatal.get("detected"):
+        return "virtual_fatal_error"
+    if virtual_fatal.get("candidate") and not final_check:
+        return "virtual_fatal_error_candidate"
+    if chromatic.get("detected"):
+        return "chromatic"
+    if chromatic.get("chromatic_candidate"):
+        return "chromatic_candidate"
+    return "none"
+
+
 def analyze_star_color_gradient(frame_rgb, box) -> dict:
     """Measure a star's radial color gradient, including white cores and colored rays.
 
