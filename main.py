@@ -2009,7 +2009,12 @@ class JaneWindow(QMainWindow):
         # Re-evaluate at a modest cadence; keep the 210ms capture interval but
         # avoid running multi-scale matching on every single new frame.
         frame_count = len(self._virtual_fatal_error_frames)
-        if color is not None and frame_count % 6 == 0:
+        elapsed_reveal = time.monotonic() - self._aura_reveal_started_at
+        if (
+            color is not None
+            and frame_count % 6 == 0
+            and elapsed_reveal >= 7.0
+        ):
             diagnostic = detect_virtual_fatal_error(
                 self._virtual_fatal_error_frames,
                 include_diagnostics=True,
