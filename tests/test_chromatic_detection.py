@@ -10,6 +10,7 @@ from tools.chromatic_detection import (
     _extract_star_crop,
     _load_chromatic_star_template,
     _make_star_mask,
+    _load_sol_star_template,
     _sample_star_rgb,
     detect_chromatic_star,
 )
@@ -100,6 +101,90 @@ class ChromaticDetectionTests(unittest.TestCase):
         reference = _load_chromatic_star_template()
         self.assertIsNotNone(reference)
         self.assertEqual(reference.shape, (96, 96))
+
+    def test_sol_star_reference_loads_as_an_eight_ray_silhouette(self):
+        from tools.star_detection import radial_star_points
+
+        reference = _load_sol_star_template()
+        self.assertIsNotNone(reference)
+        self.assertEqual(reference.ndim, 2)
+        self.assertGreaterEqual(reference.shape[0], 400)
+        self.assertGreaterEqual(reference.shape[1], 400)
+        mask = _make_star_mask(reference)
+        contours, _hierarchy = cv2.findContours(
+            mask.astype(np.uint8),
+            cv2.RETR_EXTERNAL,
+            cv2.CHAIN_APPROX_SIMPLE,
+        )
+        self.assertTrue(contours)
+        contour = max(contours, key=cv2.contourArea)
+        moments = cv2.moments(contour)
+        center = (
+            moments["m10"] / moments["m00"],
+            moments["m01"] / moments["m00"],
+        )
+        self.assertEqual(
+            radial_star_points(contour, center),
+            8,
+        )
+
+    def test_sol_silhouette_recognizes_its_matching_colored_star(self):
+        reference = _load_sol_star_template()
+        self.assertIsNotNone(reference)
+        target_size = 192
+        resized = cv2.resize(
+            reference,
+            (target_size, target_size),
+            interpolation=cv2.INTER_AREA,
+        ).astype(np.float32) / 255.0
+
+        frames = []
+        for hue in range(0, 80, 4):
+            rgb = cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0].astype(np.float32)
+            colored_star = np.clip(
+                resized[:, :, None] * rgb[None, None, :],
+                0,
+                255,
+            ).astype(np.uint8)
+            frame = np.full((640, 640, 3), 12, dtype=np.uint8)
+            frame[224:416, 224:416] = colored_star
+            frames.append(frame)
+
+        result = detect_chromatic_star(
+            frames,
+            template_image=reference,
+            minimum_template_score=0.20,
+            include_diagnostics=True,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["color_frames"], len(frames))
+        self.assertGreaterEqual(result["hue_span"], 35.0)
+
+    def test_round_cutscene_dot_is_not_accepted_as_the_sol_star(self):
+        reference = _load_sol_star_template()
+        self.assertIsNotNone(reference)
+        frames = []
+        for hue in range(0, 80, 8):
+            frame = np.full((640, 640, 3), 10, dtype=np.uint8)
+            rgb = cv2.cvtColor(
+                np.uint8([[[hue, 255, 240]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0].tolist()
+            cv2.circle(frame, (320, 320), 18, rgb, thickness=-1)
+            frame = cv2.GaussianBlur(frame, (5, 5), 1.0)
+            frames.append(frame)
+
+        result = detect_chromatic_star(
+            frames,
+            template_image=reference,
+            minimum_template_score=0.20,
+            include_diagnostics=True,
+        )
+        self.assertFalse(result["detected"], result)
+        self.assertEqual(result["color_frames"], 0, result)
 
     def test_detects_star_with_rgb_color_changes(self):
         frames = make_frames([
