@@ -3540,9 +3540,9 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
-        # Let both recognizers see the full blue/green reveal. The white image
-        # is the time-zero anchor, so later phases are checked relative to it.
-        target_deadline = self._aura_reveal_started_at + 10.2
+        # Keep capturing through the late approach. The star can remain blue/red
+        # for several seconds before the final green/blue phase appears.
+        target_deadline = self._aura_reveal_started_at + 13.2
         self._virtual_fatal_error_deadline = max(
             time.monotonic() + 0.25,
             target_deadline,
@@ -3621,7 +3621,7 @@ class JaneWindow(QMainWindow):
         now = time.monotonic()
         if (
             now >= self._virtual_fatal_error_deadline
-            or self._virtual_fatal_error_attempts >= 220
+            or self._virtual_fatal_error_attempts >= 300
         ):
             self.finish_virtual_fatal_error_verification()
 
