@@ -4118,6 +4118,10 @@ class JaneWindow(QMainWindow):
         self._aura_recognition_worker = None
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
+        self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_frame_times = []
+        self._chromatic_verification_pending = False
+        self._chromatic_virtual_diagnostics = None
         self.aura_capture_timer.stop()
         self.aura_capture_timer.setInterval(
             self._aura_capture_default_interval_ms
