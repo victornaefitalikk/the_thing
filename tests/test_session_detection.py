@@ -320,6 +320,28 @@ class RevealTransitionTests(unittest.TestCase):
             320,
         )
 
+    def test_virtual_fatal_error_accepts_blue_in_the_7_to_8_25_second_window(self):
+        frames, template = self._virtual_fatal_frames()
+        for index in range(210, 248):  # 7.0–8.23 seconds.
+            frame = frames[index].copy()
+            points = []
+            for point_index in range(16):
+                angle = -np.pi / 2 + point_index * np.pi / 8
+                radius = 67 if point_index % 2 == 0 else 22
+                points.append([
+                    round(500 + radius * np.cos(angle)),
+                    round(115 + radius * np.sin(angle)),
+                ])
+            cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], (48, 75, 220))
+            frames[index] = frame
+        result = detect_virtual_fatal_error(
+            frames, template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertTrue(result["blue_at_target"], result)
+        self.assertGreaterEqual(result["blue_window_samples"], 2)
+
     def test_virtual_fatal_error_waits_until_the_8_to_9_second_green_phase(self):
         frames, template = self._virtual_fatal_frames()
         result = detect_virtual_fatal_error(
