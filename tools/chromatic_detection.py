@@ -312,7 +312,12 @@ def _sample_star_rgb(
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     selected_hsv = hsv[mask]
     selected_rgb = rgb[mask]
-    saturated = selected_hsv[:, 1] >= 48
+    # Ignore dim edge/background pixels: compression and anti-aliasing can
+    # give near-black pixels a misleading hue even when the star itself is white.
+    saturated = (
+        (selected_hsv[:, 1] >= 48)
+        & (selected_hsv[:, 2] >= 64)
+    )
     chromatic_hsv = selected_hsv[saturated]
     chromatic_rgb = selected_rgb[saturated]
 
