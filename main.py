@@ -3516,7 +3516,7 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            "Full reveal captured · checking Chromatic first, then VFE…"
+            "Full reveal captured · checking VFE first, then Chromatic fallback…"
         )
         self.set_monitor_status(
             f"Checking complete reveal · {len(frames)} captured frames"
@@ -3615,7 +3615,7 @@ class JaneWindow(QMainWindow):
                 ]
             if diagnostic.get("detected"):
                 self.set_monitor_status(
-                    "VFE blue/green phase found · finishing Chromatic priority check"
+                    "VFE blue/green phase found · completing white-reference verification"
                 )
 
         now = time.monotonic()
@@ -3664,7 +3664,7 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            "Reveal captured · checking Chromatic first, then Virtual: Fatal Error…"
+            "Reveal captured · verifying the white-star VFE sequence…"
         )
         self.set_monitor_status(
             f"Final aura check · saved white reference · {len(frames)} frames"
