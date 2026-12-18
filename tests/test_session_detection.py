@@ -265,127 +265,107 @@ class RevealTransitionTests(unittest.TestCase):
         cv2.fillPoly(template, [np.asarray(points, dtype=np.int32)], 255)
 
         palette = {
-            "white": (255, 255, 255),
-            "red": (204, 61, 61),
-            "blue": (61, 75, 204),
-            "green": (61, 204, 75),
+            "white": (245, 245, 245),
+            "red": (220, 48, 55),
+            "blue": (48, 75, 220),
+            "green": (45, 220, 70),
             "dark_blue": (6, 6, 19),
-            "dark_red": (19, 3, 5),
-            "dark_green": (7, 22, 8),
         }
-        # This mirrors the video: white hold; coupled blue/red pulses; a
-        # blue/green star flicker; a long green-star hold; then a red backdrop
-        # flash while the star stays green, followed by a green backdrop.
-        sequence = [
-            ("white", "dark_blue"),
-            ("white", "dark_blue"),
-            ("white", "dark_blue"),
-            ("blue", "dark_blue"),
-            ("red", "dark_red"),
-            ("blue", "dark_blue"),
-            ("red", "dark_red"),
-            ("blue", "dark_blue"),
-            ("blue", "dark_blue"),
-            ("green", "dark_green"),
-            ("blue", "dark_blue"),
-            ("green", "dark_green"),
-            ("blue", "dark_blue"),
-            ("green", "dark_green"),
-            ("blue", "dark_blue"),
-            ("green", "dark_green"),
-            ("green", "dark_green"),
-            ("green", "dark_green"),
-            ("green", "dark_green"),
-            ("green", "dark_green"),
-            ("green", "dark_green"),
-            ("green", "dark_green"),
-            ("green", "dark_red"),
-            ("green", "dark_red"),
-            ("green", "dark_green"),
-            ("green", "dark_green"),
-            ("green", "dark_green"),
-        ]
+
         frames = []
-        for star_name, background_name in sequence:
+        for frame_index in range(300):  # 10 seconds at 30 FPS.
+            elapsed = frame_index / 30.0
+            if elapsed < 1.0:
+                star_name = "white"
+            elif elapsed < 1.5:
+                star_name = "red"
+            elif elapsed < 2.0:
+                star_name = "blue"
+            elif elapsed < 3.0:
+                star_name = "green"
+            elif elapsed < 3.5:
+                star_name = "red"
+            elif elapsed < 4.5:
+                star_name = "blue"
+            elif 7.5 <= elapsed <= 9.5:
+                star_name = "green"
+            else:
+                star_name = "blue"
+
             frame = np.empty((360, 640, 3), dtype=np.uint8)
-            frame[:] = palette[background_name]
+            frame[:] = palette["dark_blue"]
             # Deliberately place the star away from the screen center.
             offset_points = np.asarray(points, dtype=np.int32) + np.array(
                 [500 - size // 2, 115 - size // 2],
                 dtype=np.int32,
             )
-            cv2.fillPoly(
-                frame,
-                [offset_points],
-                palette[star_name],
-            )
+            cv2.fillPoly(frame, [offset_points], palette[star_name])
             frames.append(frame)
         return frames, template
 
-    def test_virtual_fatal_error_matches_video_and_late_background_flash(self):
+    def test_virtual_fatal_error_matches_white_to_green_transition(self):
         frames, template = self._virtual_fatal_frames()
         result = detect_virtual_fatal_error(
             frames,
             template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
         )
         self.assertTrue(result["detected"], result)
-        self.assertEqual(
-            result["reason"],
-            "Virtual: Fatal Error color sequence confirmed",
-        )
-        self.assertGreaterEqual(result["star_red_blue_switches"], 2)
-        self.assertGreaterEqual(result["star_blue_green_switches"], 2)
-        self.assertTrue(result["background_followed_star"])
-        self.assertTrue(result["final_green_star"])
-        self.assertTrue(result["background_phase_started_after_star"])
-        self.assertTrue(result["final_green_background"])
+        self.assertTrue(result["white_start"])
+        self.assertTrue(result["green_at_target"])
+        self.assertGreaterEqual(result["green_window_samples"], 2)
+        self.assertGreaterEqual(result["white_to_green_rgb_shift"], 60.0)
         self.assertNotEqual(
             result["star_box"][0] + result["star_box"][2] / 2,
             320,
         )
-        self.assertTrue(
-            any(item["color"] == "blue" for item in result["star_trace"]),
-            result["star_trace"],
-        )
 
-    def test_virtual_fatal_error_detects_when_live_capture_misses_white_opening(self):
+    def test_virtual_fatal_error_waits_until_the_8_to_9_second_green_phase(self):
         frames, template = self._virtual_fatal_frames()
-        # Jane confirms the cutscene over multiple scans, so the short initial
-        # white hold may have ended before color sampling begins.
         result = detect_virtual_fatal_error(
-            frames[3:],
+            frames[:210],  # 7 seconds: the target green phase has not started.
             template_images=[("test", template)],
-        )
-        self.assertFalse(result["white_start"], result)
-        self.assertTrue(result["candidate"], result)
-        self.assertTrue(result["detected"], result)
-        self.assertGreaterEqual(result["star_red_blue_switches"], 2)
-        self.assertGreaterEqual(result["star_blue_green_switches"], 2)
-        self.assertTrue(result["background_phase_started_after_star"])
-        self.assertTrue(result["final_green_background"])
-
-    def test_virtual_fatal_error_waits_for_late_background_flash(self):
-        frames, template = self._virtual_fatal_frames()
-        # Keep the early star phases and its final green hold, but omit the
-        # background-only red/green flash at the end.
-        result = detect_virtual_fatal_error(
-            frames[:22],
-            template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
         )
         self.assertFalse(result["detected"], result)
         self.assertTrue(result["candidate"], result)
         self.assertTrue(result["white_start"])
-        self.assertTrue(result["background_followed_star"])
-        self.assertTrue(result["final_green_star"])
-        self.assertFalse(result["background_phase_started_after_star"])
+        self.assertFalse(result["green_at_target"])
 
-    def test_virtual_fatal_error_rejects_background_flash_before_star_settles(self):
+    def test_virtual_fatal_error_requires_white_at_the_start(self):
         frames, template = self._virtual_fatal_frames()
-        # Move the late backdrop flash before the stable green-star run.
-        wrong_order = frames[:15] + frames[22:24] + frames[15:22] + frames[24:]
         result = detect_virtual_fatal_error(
-            wrong_order,
+            frames[60:],  # Start after the opening white star has passed.
             template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertFalse(result["detected"], result)
+        self.assertFalse(result["white_start"])
+        self.assertFalse(result["candidate"])
+
+    def test_virtual_fatal_error_rejects_green_before_but_not_during_target_window(self):
+        frames, template = self._virtual_fatal_frames()
+        wrong_timing = list(frames)
+        for index in range(225, 285):  # 7.5–9.5 seconds becomes red.
+            frame = wrong_timing[index].copy()
+            points = []
+            for point_index in range(16):
+                angle = -np.pi / 2 + point_index * np.pi / 8
+                radius = 67 if point_index % 2 == 0 else 22
+                points.append([
+                    round(500 + radius * np.cos(angle)),
+                    round(115 + radius * np.sin(angle)),
+                ])
+            cv2.fillPoly(
+                frame,
+                [np.asarray(points, dtype=np.int32)],
+                (220, 48, 55),
+            )
+            wrong_timing[index] = frame
+        result = detect_virtual_fatal_error(
+            wrong_timing,
+            template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
         )
         self.assertFalse(result["detected"], result)
 
@@ -416,6 +396,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(capture.isOpened(), "Could not open reference video")
         frames = []
         source_index = -1
+        video_fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
         while True:
             ok, bgr = capture.read()
             if not ok:
@@ -442,14 +423,13 @@ class RevealTransitionTests(unittest.TestCase):
         result = detect_virtual_fatal_error(
             frames,
             include_diagnostics=True,
+            sample_interval_seconds=1.0 / video_fps,
         )
         self.assertTrue(result["detected"], result)
-        # This recording follows the green/red synchronized flicker route,
-        # then resolves to a white star on a sustained blue backdrop.
-        self.assertGreaterEqual(result["star_red_green_switches"], 3)
-        self.assertTrue(result["background_followed_star"])
-        self.assertTrue(result["final_white_star"])
-        self.assertTrue(result["final_blue_background"])
+        self.assertTrue(result["white_start"], result)
+        self.assertTrue(result["green_at_target"], result)
+        self.assertGreaterEqual(result["green_window_samples"], 2)
+        self.assertGreaterEqual(result["white_to_green_rgb_shift"], 60.0)
 
     def test_flat_colored_star_is_not_misreported_as_gradient(self):
         frame = np.zeros((240, 240, 3), dtype=np.uint8)
