@@ -709,6 +709,24 @@ class AmbientBackground(QWidget):
         self._last_animation_tick = time.monotonic()
         self._bubble_particles = []
         self._bubble_spawn_remaining = random.uniform(0.45, 1.1)
+        self.setMouseTracking(True)
+
+        # The abyss image is softened once at startup, then rotated around its
+        # true center while the night palette is active.
+        self._abyssal_source = self._load_blurred_pixmap(
+            BASE_DIR / "abyssal_thing_behind.png",
+            sigma=13.0,
+        )
+        self._abyssal_scaled_pixmap = QPixmap()
+        self._abyssal_scaled_size = (0, 0)
+
+        # Only one fish swims through the scene at a time. A small minority
+        # are curious and react calmly when the user clicks or hovers over them.
+        self._fish_source = QPixmap(str(BASE_DIR / "fish.png"))
+        self._fish_particle = None
+        self._fish_spawn_remaining = random.uniform(6.0, 13.0)
+        self._pointer_position = QPointF(-10000.0, -10000.0)
+
         self._bubble_source = QPixmap(str(BASE_DIR / "bubbleas.png"))
         if not self._bubble_source.isNull():
             tinted_bubbles = QPixmap(self._bubble_source.size())
@@ -732,6 +750,100 @@ class AmbientBackground(QWidget):
         self._animation_timer.setInterval(40)
         self._animation_timer.timeout.connect(self._advance_ambience)
 
+    @staticmethod
+    def _load_blurred_pixmap(path, sigma=10.0):
+        """Load a softly blurred RGBA image without flattening its transparency."""
+        image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+        if image is None:
+            return QPixmap(str(path))
+
+        try:
+            blurred = cv2.GaussianBlur(
+                image,
+                (0, 0),
+                sigmaX=float(sigma),
+                sigmaY=float(sigma),
+            )
+            if blurred.ndim == 3 and blurred.shape[2] == 4:
+                rgba = cv2.cvtColor(blurred, cv2.COLOR_BGRA2RGBA)
+            elif blurred.ndim == 3 and blurred.shape[2] == 3:
+                rgba = cv2.cvtColor(blurred, cv2.COLOR_BGR2RGBA)
+            else:
+                return QPixmap(str(path))
+
+            height, width = rgba.shape[:2]
+            qimage = QImage(
+                rgba.data,
+                width,
+                height,
+                int(rgba.strides[0]),
+                QImage.Format.Format_RGBA8888,
+            ).copy()
+            return QPixmap.fromImage(qimage)
+        except (cv2.error, ValueError, TypeError):
+            return QPixmap(str(path))
+
+    def _spawn_fish(self):
+        if (
+            self._daytime
+            or self._fish_source.isNull()
+            or self._fish_particle is not None
+            or self.width() < 2
+        ):
+            return
+
+        depth = random.random()
+        fish_width = int(54 + depth * 110)
+        fish_height = max(
+            1,
+            round(
+                fish_width
+                * self._fish_source.height()
+                / max(1, self._fish_source.width())
+            ),
+        )
+        fish_pixmap = self._fish_source.scaled(
+            fish_width,
+            fish_height,
+            Qt.IgnoreAspectRatio,
+            Qt.SmoothTransformation,
+        )
+        if fish_pixmap.isNull():
+            return
+
+        direction = random.choice((-1, 1))
+        self._fish_particle = {
+            "x": (
+                -fish_width if direction > 0
+                else self.width() + fish_width
+            ),
+            "base_y": random.uniform(0.19, 0.84) * max(1, self.height()),
+            "y": 0.0,
+            "width": fish_width,
+            "height": fish_height,
+            "pixmap": fish_pixmap,
+            "direction": direction,
+            "speed": random.uniform(14.0, 21.0) + depth * 8.0,
+            "amplitude": random.uniform(2.5, 8.0),
+            "phase": random.uniform(0.0, math.tau),
+            "age": 0.0,
+            "opacity": 0.16 + depth * 0.30,
+            "interactive": random.random() < 0.18,
+            "pause_remaining": 0.0,
+            "draw_angle": 0.0,
+            "ripple_age": -1.0,
+        }
+        self._fish_particle["y"] = self._fish_particle["base_y"]
+
+    def _fish_bounds(self, fish):
+        padding = 10.0
+        return QRectF(
+            fish["x"] - fish["width"] / 2.0 - padding,
+            fish["y"] - fish["height"] / 2.0 - padding,
+            fish["width"] + padding * 2.0,
+            fish["height"] + padding * 2.0,
+        )
+
     def showEvent(self, event):
         super().showEvent(event)
         self._last_animation_tick = time.monotonic()
@@ -746,6 +858,10 @@ class AmbientBackground(QWidget):
         daytime = _is_local_daytime()
         if daytime != self._daytime:
             self._daytime = daytime
+            if daytime:
+                self._fish_particle = None
+            else:
+                self._fish_spawn_remaining = random.uniform(6.0, 13.0)
             self.update()
 
     def _spawn_bubble(self):
@@ -786,7 +902,62 @@ class AmbientBackground(QWidget):
             self._spawn_bubble()
             self._bubble_spawn_remaining = random.uniform(1.15, 2.35)
 
-        height = max(1, self.height())
+        if self._daytime:
+            self._fish_particle = None
+        elif self._fish_particle is None:
+            self._fish_spawn_remaining -= delta
+            if self._fish_spawn_remaining <= 0.0:
+                self._spawn_fish()
+                self._fish_spawn_remaining = random.uniform(18.0, 34.0)
+        else:
+            fish = self._fish_particle
+            fish["age"] += delta
+            pointer = self._pointer_position
+            hovered = (
+                fish["interactive"]
+                and self._fish_bounds(fish).contains(pointer)
+            )
+
+            if hovered:
+                fish["pause_remaining"] = max(
+                    fish["pause_remaining"], 0.14
+                )
+                target_angle = max(
+                    -7.0,
+                    min(7.0, (pointer.y() - fish["y"]) * 0.025),
+                )
+            else:
+                target_angle = 0.0
+
+            fish["draw_angle"] += (
+                target_angle - fish["draw_angle"]
+            ) * min(1.0, delta * 2.4)
+
+            if fish["pause_remaining"] > 0.0:
+                fish["pause_remaining"] = max(
+                    0.0, fish["pause_remaining"] - delta
+                )
+            else:
+                fish["x"] += fish["direction"] * fish["speed"] * delta
+
+            fish["y"] = (
+                fish["base_y"]
+                + math.sin(fish["age"] * 0.32 + fish["phase"])
+                * fish["amplitude"]
+            )
+            if fish["ripple_age"] >= 0.0:
+                fish["ripple_age"] += delta
+                if fish["ripple_age"] > 1.25:
+                    fish["ripple_age"] = -1.0
+
+            margin = fish["width"] + 12
+            if (
+                fish["direction"] > 0 and fish["x"] > self.width() + margin
+            ) or (
+                fish["direction"] < 0 and fish["x"] < -margin
+            ):
+                self._fish_particle = None
+
         alive = []
         for bubble in self._bubble_particles:
             bubble["age"] += delta
@@ -795,6 +966,31 @@ class AmbientBackground(QWidget):
                 alive.append(bubble)
         self._bubble_particles = alive
         self.update()
+
+    def mouseMoveEvent(self, event):
+        self._pointer_position = event.position()
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event):
+        fish = self._fish_particle
+        position = event.position()
+        if (
+            fish is not None
+            and fish["interactive"]
+            and self._fish_bounds(fish).contains(position)
+        ):
+            # The curious fish pauses, angles toward the cursor, and gives a
+            # single gentle ripple before swimming away again.
+            fish["pause_remaining"] = 3.0
+            fish["draw_angle"] = max(
+                -8.0,
+                min(8.0, (position.y() - fish["y"]) * 0.03),
+            )
+            fish["ripple_age"] = 0.0
+            self.update()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -946,6 +1142,75 @@ class AmbientBackground(QWidget):
             lower.setColorAt(0.0, QColor(0, 55, 102, 25))
             lower.setColorAt(1.0, QColor(0, 55, 102, 0))
             painter.fillRect(bounds, lower)
+
+        if not self._daytime:
+            # The abyssal image sits behind every control. It is blurred, faint,
+            # and drawn around the widget's exact center so its slow rotation
+            # never wobbles or orbits around an off-center point.
+            if not self._abyssal_source.isNull():
+                target_width = max(1, int(width * 0.82))
+                target_height = max(1, int(height * 0.94))
+                target_size = (target_width, target_height)
+                if target_size != self._abyssal_scaled_size:
+                    self._abyssal_scaled_pixmap = self._abyssal_source.scaled(
+                        target_width,
+                        target_height,
+                        Qt.KeepAspectRatio,
+                        Qt.SmoothTransformation,
+                    )
+                    self._abyssal_scaled_size = target_size
+
+                abyss = self._abyssal_scaled_pixmap
+                if not abyss.isNull():
+                    breathing = 1.0 + 0.014 * math.sin(
+                        self._animation_elapsed * 0.17
+                    )
+                    abyss_opacity = 0.145 + 0.025 * (
+                        0.5 + 0.5 * math.sin(self._animation_elapsed * 0.13)
+                    )
+                    painter.save()
+                    painter.setOpacity(abyss_opacity)
+                    painter.translate(width / 2.0, height / 2.0)
+                    painter.rotate(self._animation_elapsed * 2.1)
+                    painter.scale(breathing, breathing)
+                    painter.drawPixmap(
+                        QPointF(-abyss.width() / 2.0, -abyss.height() / 2.0),
+                        abyss,
+                    )
+                    painter.restore()
+
+            # One fish at a time drifts slowly across the dark water. Smaller,
+            # dimmer fish read as distant; larger ones feel closer to the glass.
+            fish = self._fish_particle
+            if fish is not None:
+                painter.save()
+                painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                painter.setOpacity(fish["opacity"])
+                painter.translate(fish["x"], fish["y"])
+                painter.rotate(fish["draw_angle"])
+                # Match the requested facing convention: mirror the sprite
+                # whenever its travel direction is to the right.
+                if fish["direction"] > 0:
+                    painter.scale(-1.0, 1.0)
+
+                fish_pixmap = fish["pixmap"]
+                painter.drawPixmap(
+                    QPointF(
+                        -fish_pixmap.width() / 2.0,
+                        -fish_pixmap.height() / 2.0,
+                    ),
+                    fish_pixmap,
+                )
+
+                if fish["ripple_age"] >= 0.0:
+                    progress = min(1.0, fish["ripple_age"] / 1.25)
+                    ripple_color = QColor(119, 218, 237)
+                    ripple_color.setAlpha(round(100 * (1.0 - progress)))
+                    painter.setBrush(Qt.NoBrush)
+                    painter.setPen(QPen(ripple_color, 1.4))
+                    radius = 17.0 + 24.0 * progress
+                    painter.drawEllipse(QPointF(0.0, 0.0), radius, radius * 0.42)
+                painter.restore()
 
         # The repository's glossy bubble texture rises slowly through the water.
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
