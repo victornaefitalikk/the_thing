@@ -2,6 +2,7 @@ import base64
 import ctypes
 import sys
 import time
+from datetime import datetime
 from collections import deque
 
 import cv2
@@ -27,7 +28,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QFont, QGuiApplication, QIcon, QImage, QPixmap, QLinearGradient,
-    QPainter, QPen, QRadialGradient,
+    QPainter, QPen, QPolygonF, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -685,58 +686,110 @@ class NavButton(MotionButton):
         self.set_motion_icon_size(18)
 
 
+def _is_local_daytime():
+    """Use the computer local timezone, including daylight-saving changes."""
+    return 7 <= datetime.now().astimezone().hour < 19
+
+
 class AmbientBackground(QWidget):
-    """Fixed, translucent underwater-blue light behind the interface."""
+    """Underwater ambience that shifts gently between local day and night."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._daytime = _is_local_daytime()
+        self._clock_timer = QTimer(self)
+        self._clock_timer.setInterval(60_000)
+        self._clock_timer.timeout.connect(self._refresh_time_of_day)
+        self._clock_timer.start()
+
+    def _refresh_time_of_day(self):
+        daytime = _is_local_daytime()
+        if daytime != self._daytime:
+            self._daytime = daytime
+            self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         bounds = self.rect()
-        painter.fillRect(bounds, QColor("#04111c"))
+        width, height = bounds.width(), bounds.height()
 
-        upper_glow = QRadialGradient(
-            QPointF(bounds.width() * 0.82, bounds.height() * 0.14),
-            max(bounds.width(), bounds.height()) * 0.82,
-        )
-        upper_glow.setColorAt(0.0, QColor(20, 176, 226, 48))
-        upper_glow.setColorAt(0.48, QColor(8, 113, 170, 24))
-        upper_glow.setColorAt(1.0, QColor(8, 113, 170, 0))
-        painter.fillRect(bounds, upper_glow)
+        if self._daytime:
+            painter.fillRect(bounds, QColor("#092438"))
+            glow = QRadialGradient(QPointF(width * 0.80, height * 0.08), max(width, height) * 0.92)
+            glow.setColorAt(0.0, QColor(77, 202, 231, 62))
+            glow.setColorAt(0.48, QColor(29, 145, 190, 32))
+            glow.setColorAt(1.0, QColor(29, 145, 190, 0))
+            painter.fillRect(bounds, glow)
+            lower = QRadialGradient(QPointF(width * 0.18, height * 0.92), max(width, height) * 0.72)
+            lower.setColorAt(0.0, QColor(19, 137, 174, 40))
+            lower.setColorAt(1.0, QColor(19, 137, 174, 0))
+            painter.fillRect(bounds, lower)
 
-        lower_glow = QRadialGradient(
-            QPointF(bounds.width() * 0.18, bounds.height() * 0.90),
-            max(bounds.width(), bounds.height()) * 0.68,
-        )
-        lower_glow.setColorAt(0.0, QColor(0, 91, 150, 34))
-        lower_glow.setColorAt(0.55, QColor(0, 67, 115, 14))
-        lower_glow.setColorAt(1.0, QColor(0, 67, 115, 0))
-        painter.fillRect(bounds, lower_glow)
+            # Subtle broad shafts of sunlight entering from the ocean surface.
+            origin = QPointF(width * 0.79, -height * 0.06)
+            rays = [(0.46, 0.08, 0.61, 0.92, 15), (0.68, 0.12, 0.83, 0.88, 11), (0.88, 0.10, 0.98, 0.70, 8)]
+            for left, top, right, bottom, alpha in rays:
+                polygon = QPolygonF([origin, QPointF(width * left, height * top), QPointF(width * right, height * bottom)])
+                ray = QLinearGradient(origin, QPointF(width * right, height * bottom))
+                ray.setColorAt(0.0, QColor(147, 230, 244, alpha))
+                ray.setColorAt(0.55, QColor(98, 201, 226, alpha // 2))
+                ray.setColorAt(1.0, QColor(98, 201, 226, 0))
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(ray)
+                painter.drawPolygon(polygon)
+        else:
+            painter.fillRect(bounds, QColor("#020d18"))
+            glow = QRadialGradient(QPointF(width * 0.82, height * 0.12), max(width, height) * 0.78)
+            glow.setColorAt(0.0, QColor(13, 104, 157, 35))
+            glow.setColorAt(0.52, QColor(5, 56, 96, 18))
+            glow.setColorAt(1.0, QColor(5, 56, 96, 0))
+            painter.fillRect(bounds, glow)
+            lower = QRadialGradient(QPointF(width * 0.18, height * 0.90), max(width, height) * 0.68)
+            lower.setColorAt(0.0, QColor(0, 55, 102, 25))
+            lower.setColorAt(1.0, QColor(0, 55, 102, 0))
+            painter.fillRect(bounds, lower)
         painter.end()
 
 
 class GradientPanel(QFrame):
-    """A static, restrained deep-ocean gradient for the main hero card."""
+    """Hero panel that follows the local day/night ocean palette."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Hero")
         self.setAttribute(Qt.WA_StyledBackground, False)
+        self._daytime = _is_local_daytime()
+        self._clock_timer = QTimer(self)
+        self._clock_timer.setInterval(60_000)
+        self._clock_timer.timeout.connect(self._refresh_time_of_day)
+        self._clock_timer.start()
+
+    def _refresh_time_of_day(self):
+        daytime = _is_local_daytime()
+        if daytime != self._daytime:
+            self._daytime = daytime
+            self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         rect = self.rect().adjusted(0, 0, -1, -1)
-        gradient = QLinearGradient(
-            QPointF(rect.topLeft()), QPointF(rect.bottomRight())
-        )
-        gradient.setColorAt(0.0, QColor("#12435d"))
-        gradient.setColorAt(0.52, QColor("#0b3048"))
-        gradient.setColorAt(1.0, QColor("#071e31"))
+        gradient = QLinearGradient(QPointF(rect.topLeft()), QPointF(rect.bottomRight()))
+        if self._daytime:
+            gradient.setColorAt(0.0, QColor("#15516a"))
+            gradient.setColorAt(0.52, QColor("#0e3b55"))
+            gradient.setColorAt(1.0, QColor("#092b43"))
+            border = QColor("#28728e")
+        else:
+            gradient.setColorAt(0.0, QColor("#0a2b40"))
+            gradient.setColorAt(0.52, QColor("#071f33"))
+            gradient.setColorAt(1.0, QColor("#041525"))
+            border = QColor("#16425d")
         painter.setBrush(gradient)
-        painter.setPen(QPen(QColor("#21617e"), 1))
+        painter.setPen(QPen(border, 1))
         painter.drawRoundedRect(rect, 16, 16)
         painter.end()
-
 
 class JaneWindow(QMainWindow):
     def __init__(self):
