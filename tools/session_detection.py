@@ -1968,7 +1968,7 @@ def detect_virtual_fatal_error(
         "detected": bool(detected),
         "candidate": bool(candidate),
         "thresholds": {
-            "minimum_template_score": 0.34,
+            "minimum_template_score": 0.20,
             "minimum_stable_samples": 8,
             "initial_anchor_max_seconds": 8.5,
             "late_target_start_after_anchor_seconds": 2.0,
