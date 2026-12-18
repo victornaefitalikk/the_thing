@@ -426,11 +426,12 @@ class RevealTransitionTests(unittest.TestCase):
             include_diagnostics=True,
         )
         self.assertTrue(result["detected"], result)
-        self.assertGreaterEqual(result["star_red_blue_switches"], 2)
-        self.assertGreaterEqual(result["star_blue_green_switches"], 2)
+        # This recording follows the green/red synchronized flicker route,
+        # then resolves to a white star on a sustained blue backdrop.
+        self.assertGreaterEqual(result["star_red_green_switches"], 3)
         self.assertTrue(result["background_followed_star"])
-        self.assertTrue(result["background_phase_started_after_star"])
-        self.assertTrue(result["final_green_background"])
+        self.assertTrue(result["final_white_star"])
+        self.assertTrue(result["final_blue_background"])
 
     def test_flat_colored_star_is_not_misreported_as_gradient(self):
         frame = np.zeros((240, 240, 3), dtype=np.uint8)
