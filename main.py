@@ -1914,6 +1914,8 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_frame_times = []
         self._virtual_fatal_error_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
+        self._chromatic_verification_pending = False
+        self._chromatic_virtual_diagnostics = None
         self._matrix_overdrive_pending = False
         self._matrix_overdrive_result = None
         self._matrix_overdrive_frames = []
@@ -2516,6 +2518,8 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
         self._virtual_fatal_error_attempts = 0
+        self._chromatic_verification_pending = False
+        self._chromatic_virtual_diagnostics = None
         self._matrix_overdrive_pending = False
         self._matrix_overdrive_result = None
         self._matrix_overdrive_frames = []
@@ -2546,6 +2550,8 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
         self._virtual_fatal_error_attempts = 0
+        self._chromatic_verification_pending = False
+        self._chromatic_virtual_diagnostics = None
         self._matrix_overdrive_pending = False
         self._matrix_overdrive_result = None
         self._matrix_overdrive_frames = []
@@ -3197,6 +3203,8 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
+        self._chromatic_verification_pending = False
+        self._chromatic_virtual_diagnostics = None
         self._star_scan_frame_buffer.clear()
         self._aura_reveal_started_at = (
             float(reveal_started_at)
@@ -3319,6 +3327,67 @@ class JaneWindow(QMainWindow):
                 self.aura_capture_timer.setInterval(
                     self._aura_capture_default_interval_ms
                 )
+            if self._chromatic_verification_pending:
+                self.finish_chromatic_verification()
+
+    def begin_chromatic_verification(self, virtual_diagnostics=None):
+        """Wait for the complete reveal when the early Chromatic scan is inconclusive."""
+        if self._chromatic_verification_pending:
+            return
+        self._chromatic_verification_pending = True
+        self._chromatic_virtual_diagnostics = virtual_diagnostics
+        self.aura_result_label.setText(
+            "Chromatic not confirmed yet · capturing the rest of the color sequence…"
+        )
+        self.set_monitor_status(
+            "Chromatic check · waiting for the complete reveal sequence"
+        )
+        if self._virtual_fatal_error_buffering:
+            self.aura_capture_timer.start()
+        else:
+            self.finish_chromatic_verification()
+
+    def finish_chromatic_verification(self):
+        """Run Chromatic recognition against the full buffered reveal sequence."""
+        if not self._chromatic_verification_pending:
+            return
+        self._chromatic_verification_pending = False
+        self._virtual_fatal_error_buffering = False
+        self._virtual_fatal_error_buffer_deadline = 0.0
+        self.aura_capture_timer.stop()
+        self.aura_capture_timer.setInterval(
+            self._aura_capture_default_interval_ms
+        )
+        frames = [
+            frame for frame in self._virtual_fatal_error_frames
+            if isinstance(frame, np.ndarray) and frame.size
+        ]
+        self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_frame_times = []
+        if not frames:
+            frames = list(self._virtual_fatal_error_initial_frames)
+        library = self.aura_library
+        virtual_diagnostics = self._chromatic_virtual_diagnostics
+        self._chromatic_virtual_diagnostics = None
+
+        def recognize_full_reveal():
+            return recognize_chromatic_or_library(
+                frames,
+                library,
+                virtual_diagnostics=virtual_diagnostics,
+            )
+
+        worker = FunctionWorker(recognize_full_reveal)
+        self._aura_recognition_worker = worker
+        worker.signals.finished.connect(self.on_aura_recognition_finished)
+        worker.signals.failed.connect(self.on_aura_recognition_failed)
+        self.aura_result_label.setText(
+            "Full reveal captured · checking Chromatic RGB animation…"
+        )
+        self.set_monitor_status(
+            f"Checking complete reveal · {len(frames)} captured frames"
+        )
+        self.thread_pool.start(worker)
 
     def begin_virtual_fatal_error_verification(self):
         """Continue sampling after the offset white/blue-green star phase appears."""
@@ -3825,6 +3894,16 @@ class JaneWindow(QMainWindow):
         if result.get("_virtual_fatal_error_candidate"):
             self.begin_virtual_fatal_error_verification()
             return
+
+        if not result.get("name") and chromatic_debug:
+            initial_count = len(self._virtual_fatal_error_initial_frames)
+            buffered_count = len(self._virtual_fatal_error_frames)
+            has_more_reveal_frames = buffered_count > initial_count
+            if self._virtual_fatal_error_buffering or has_more_reveal_frames:
+                self.begin_chromatic_verification(
+                    result.get("_virtual_fatal_error_diagnostics")
+                )
+                return
 
         # Any non-VFE result ends the overlapping capture buffer. Matrix
         # verification will start its own timer below when applicable.
