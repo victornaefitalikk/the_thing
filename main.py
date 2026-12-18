@@ -788,6 +788,8 @@ class JaneWindow(QMainWindow):
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
         self._virtual_fatal_error_pending = False
+        self._virtual_fatal_error_buffering = False
+        self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
         self._virtual_fatal_error_deadline = 0.0
@@ -1366,6 +1368,8 @@ class JaneWindow(QMainWindow):
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
         self._virtual_fatal_error_pending = False
+        self._virtual_fatal_error_buffering = False
+        self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
         self._virtual_fatal_error_attempts = 0
@@ -1893,6 +1897,10 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_pending = True
         self._aura_reveal_frames = []
         self._aura_reveal_attempts = 0
+        self._virtual_fatal_error_buffering = False
+        self._virtual_fatal_error_buffer_deadline = 0.0
+        self._virtual_fatal_error_initial_frames = []
+        self._virtual_fatal_error_frames = []
         self._aura_reveal_started_at = time.monotonic()
         # VFE has short ~100ms color pulses; sample fast enough not to alias them.
         self.aura_capture_timer.setInterval(
@@ -1911,6 +1919,9 @@ class JaneWindow(QMainWindow):
             return
         if self._matrix_overdrive_pending:
             self.capture_matrix_overdrive_frame()
+            return
+        if self._virtual_fatal_error_buffering:
+            self.capture_virtual_fatal_error_buffer_frame()
             return
         if not self._aura_reveal_pending:
             self.aura_capture_timer.stop()
@@ -1949,14 +1960,63 @@ class JaneWindow(QMainWindow):
 
 
 
+    def capture_virtual_fatal_error_buffer_frame(self):
+        """Keep collecting the reveal while the first recognition worker runs.
+
+        The initial 4.5-second batch is analyzed on a worker thread. Without
+        this overlap, the UI timer used to stop during that analysis and miss
+        VFE's later green phase entirely.
+        """
+        if not self._virtual_fatal_error_buffering:
+            return
+
+        window_handle, _title = find_roblox_window()
+        if window_handle:
+            _gray, color, _source, _minimized = capture_window_frame(
+                window_handle,
+                include_color=True,
+            )
+        else:
+            color = None
+
+        if color is not None:
+            height, width = color.shape[:2]
+            scale = min(1.0, 560.0 / max(width, height))
+            if scale < 1.0:
+                color = cv2.resize(
+                    color,
+                    (
+                        max(1, round(width * scale)),
+                        max(1, round(height * scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
+            self._virtual_fatal_error_frames.append(color)
+
+        elapsed = time.monotonic() - self._aura_reveal_started_at
+        if (
+            elapsed >= self._virtual_fatal_error_buffer_deadline
+            or len(self._virtual_fatal_error_frames) >= 240
+        ):
+            self._virtual_fatal_error_buffering = False
+            if not self._virtual_fatal_error_pending:
+                self.aura_capture_timer.stop()
+                self.aura_capture_timer.setInterval(
+                    self._aura_capture_default_interval_ms
+                )
+
     def begin_virtual_fatal_error_verification(self):
         """Continue sampling after the offset white/blue-green star phase appears."""
         if self._virtual_fatal_error_pending:
             return
         self._virtual_fatal_error_pending = True
-        self._virtual_fatal_error_frames = list(
-            self._virtual_fatal_error_initial_frames
-        )
+        # Reuse every frame captured during the initial worker analysis. Only
+        # fall back to the first batch for older call paths.
+        if not self._virtual_fatal_error_frames:
+            self._virtual_fatal_error_frames = list(
+                self._virtual_fatal_error_initial_frames
+            )
+        self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_attempts = 0
         # The initial reveal capture already sampled the opening white star.
         # Keep tracking until the reference's green phase at roughly 8–9 seconds
@@ -2042,6 +2102,8 @@ class JaneWindow(QMainWindow):
             self._aura_capture_default_interval_ms
         )
         self._virtual_fatal_error_pending = False
+        self._virtual_fatal_error_buffering = False
+        self._virtual_fatal_error_buffer_deadline = 0.0
         frames = list(self._virtual_fatal_error_frames)
         self._virtual_fatal_error_frames = []
         if diagnostic is None:
@@ -2394,6 +2456,18 @@ class JaneWindow(QMainWindow):
             )
         )
         self.set_monitor_status("Checking star template and RGB animation · one pass")
+        # Do not leave a capture gap while this worker searches the first
+        # 4.5 seconds. The green VFE phase arrives later, so keep appending
+        # frames from the same reveal timeline until its verification window.
+        self._virtual_fatal_error_frames = list(frames)
+        self._virtual_fatal_error_buffering = True
+        self._virtual_fatal_error_buffer_deadline = (
+            self._aura_reveal_started_at + 10.5
+        )
+        self.aura_capture_timer.setInterval(
+            self._virtual_fatal_error_capture_interval_ms
+        )
+        self.aura_capture_timer.start()
         self.thread_pool.start(worker)
 
     def on_aura_recognition_finished(self, result):
@@ -2410,6 +2484,16 @@ class JaneWindow(QMainWindow):
         if result.get("_virtual_fatal_error_candidate"):
             self.begin_virtual_fatal_error_verification()
             return
+
+        # Any non-VFE result ends the overlapping capture buffer. Matrix
+        # verification will start its own timer below when applicable.
+        self._virtual_fatal_error_buffering = False
+        self._virtual_fatal_error_buffer_deadline = 0.0
+        self.aura_capture_timer.stop()
+        self.aura_capture_timer.setInterval(
+            self._aura_capture_default_interval_ms
+        )
+
         virtual_debug = result.get("_virtual_fatal_error_diagnostics")
         if not result.get("name") and virtual_debug:
             self.aura_result_label.setText(
@@ -2596,6 +2680,12 @@ class JaneWindow(QMainWindow):
 
     def on_aura_recognition_failed(self, message):
         self._aura_recognition_worker = None
+        self._virtual_fatal_error_buffering = False
+        self._virtual_fatal_error_buffer_deadline = 0.0
+        self.aura_capture_timer.stop()
+        self.aura_capture_timer.setInterval(
+            self._aura_capture_default_interval_ms
+        )
         self.aura_result_label.setText(f"Aura verification failed: {message}")
         self.set_monitor_status("Aura verification failed")
 
