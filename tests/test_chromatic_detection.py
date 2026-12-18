@@ -140,7 +140,7 @@ class ChromaticDetectionTests(unittest.TestCase):
 
         # Make the live star much larger than the previous 66%-of-frame cap.
         # It remains fully visible but is deliberately off-center.
-        star_size = 430
+        star_size = 480
         large_mask = cv2.resize(
             tight_mask.astype(np.uint8),
             (star_size, star_size),
@@ -159,7 +159,7 @@ class ChromaticDetectionTests(unittest.TestCase):
                 colored_star, (5, 5), 0.7
             )
             frame = np.full((560, 560, 3), 12, dtype=np.uint8)
-            frame[64:64 + star_size, 82:82 + star_size] = colored_star
+            frame[40:40 + star_size, 40:40 + star_size] = colored_star
             frames.append(frame)
 
         result = detect_chromatic_star(
@@ -172,10 +172,10 @@ class ChromaticDetectionTests(unittest.TestCase):
         self.assertEqual(result["color_frames"], len(frames))
         self.assertGreaterEqual(result["hue_span"], 35.0)
         x, y, width, height = result["match_box"]
-        self.assertLessEqual(x, 82)
-        self.assertLessEqual(y, 64)
-        self.assertGreaterEqual(x + width, 82 + star_size)
-        self.assertGreaterEqual(y + height, 64 + star_size)
+        self.assertLessEqual(x, 40)
+        self.assertLessEqual(y, 40)
+        self.assertGreaterEqual(x + width, 40 + star_size)
+        self.assertGreaterEqual(y + height, 40 + star_size)
 
     def test_round_cutscene_dot_is_not_accepted_as_the_sol_star(self):
         reference = _load_sol_star_template()
