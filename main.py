@@ -791,10 +791,10 @@ class AmbientBackground(QWidget):
         self._bubble_spawn_remaining = random.uniform(0.45, 1.1)
         self.setMouseTracking(True)
 
-        # The abyss image is softened once at startup, then rotated around its
-        # true center while the night palette is active.
+        # Load one sharp Abyssal shard. Three copies are assembled around
+        # one transparent center block when the background is painted.
         self._abyssal_source = self._load_blurred_pixmap(
-            BASE_DIR / "abyssal_thing_behind.png",
+            BASE_DIR / "abyssal_sharp_thing.png",
             sigma=8.0,
         )
         self._abyssal_scaled_pixmap = QPixmap()
@@ -1431,20 +1431,76 @@ class AmbientBackground(QWidget):
             painter.fillRect(bounds, lower)
 
         if night_amount > 0.02:
-            # The abyssal image sits behind every control. It is blurred, faint,
-            # and drawn around the widget's exact center so its slow rotation
-            # never wobbles or orbits around an off-center point.
+            # The Abyssal is a three-shard assembly with one shared,
+            # invisible center block. The block defines the pivot; all three
+            # shards are pre-positioned around it before the whole assembly
+            # rotates, so no individual image can orbit around its own center.
             if not self._abyssal_source.isNull():
                 target_width = max(1, int(width * 0.82))
                 target_height = max(1, int(height * 0.94))
                 target_size = (target_width, target_height)
                 if target_size != self._abyssal_scaled_size:
-                    self._abyssal_scaled_pixmap = self._abyssal_source.scaled(
-                        target_width,
-                        target_height,
+                    assembly = QPixmap(target_width, target_height)
+                    assembly.fill(Qt.transparent)
+
+                    assembly_painter = QPainter(assembly)
+                    assembly_painter.setRenderHint(
+                        QPainter.SmoothPixmapTransform, True
+                    )
+                    assembly_painter.translate(
+                        target_width / 2.0,
+                        target_height / 2.0,
+                    )
+
+                    # Keep the three-shard assembly inside its transparent
+                    # canvas, including on narrow or short application windows.
+                    shard_height = max(
+                        1,
+                        int(min(target_height * 0.53, target_width * 0.90)),
+                    )
+                    shard = self._abyssal_source.scaled(
+                        max(1, int(shard_height * 0.48)),
+                        shard_height,
                         Qt.KeepAspectRatio,
                         Qt.SmoothTransformation,
                     )
+
+                    # This QRectF is intentionally never painted. It is the
+                    # invisible central block that the three shards overlap.
+                    hub_side = max(
+                        16.0,
+                        min(shard.width() * 0.72, target_width * 0.24),
+                    )
+                    hub_rect = QRectF(
+                        -hub_side / 2.0,
+                        -hub_side / 2.0,
+                        hub_side,
+                        hub_side,
+                    )
+                    shard_center_offset = (
+                        shard.height() / 2.0 - hub_rect.width() * 0.34
+                    )
+
+                    # 0° points upward; +120° points down-right; +240°
+                    # points down-left. Each shard overlaps the invisible hub.
+                    for angle in (0.0, 120.0, 240.0):
+                        assembly_painter.save()
+                        assembly_painter.rotate(angle)
+                        assembly_painter.translate(
+                            0.0,
+                            -shard_center_offset,
+                        )
+                        assembly_painter.drawPixmap(
+                            QPointF(
+                                -shard.width() / 2.0,
+                                -shard.height() / 2.0,
+                            ),
+                            shard,
+                        )
+                        assembly_painter.restore()
+
+                    assembly_painter.end()
+                    self._abyssal_scaled_pixmap = assembly
                     self._abyssal_scaled_size = target_size
 
                 abyss = self._abyssal_scaled_pixmap
