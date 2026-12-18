@@ -553,14 +553,18 @@ def detect_chromatic_star(
         if chromatic_reference is not None:
             template_images.append(("Chromatic", chromatic_reference))
             has_chromatic_reference = True
-        else:
-            path = _default_template_path()
-            if path is not None and path.is_file():
-                primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-                if primary_image is not None:
-                    primary_crop = _extract_star_crop(primary_image)
-                    if primary_crop is not None:
-                        template_images.append(("general", primary_crop))
+
+        # Keep the general reveal-star crop as a secondary shape reference.
+        # Inspect Star has always compared both templates; automatic Chromatic
+        # recognition should not fail solely because the dedicated crop scores
+        # poorly after Roblox scaling, glow, or window capture.
+        path = _default_template_path()
+        if path is not None and path.is_file():
+            primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+            if primary_image is not None:
+                primary_crop = _extract_star_crop(primary_image)
+                if primary_crop is not None:
+                    template_images.append(("general", primary_crop))
 
     if not template_images:
         return failed("star template file not found or could not be loaded")
@@ -650,7 +654,13 @@ def detect_chromatic_star(
         item for item, center in zip(observations, centers)
         if float(np.linalg.norm(center - median_center)) <= location_limit
     ]
-    minimum_stable_frames = max(5, int(np.ceil(len(frames) * 0.40)))
+    # The star is not guaranteed to remain visible in every captured frame.
+    # Cap the absolute sample floor so long buffered VFE/Chromatic captures do
+    # not require a match in 40% of unrelated or star-hidden frames.
+    minimum_stable_frames = max(
+        5,
+        min(12, int(np.ceil(len(frames) * 0.12))),
+    )
     if len(stable) < minimum_stable_frames:
         return failed(
             f"star position was unstable or missing across frames "
