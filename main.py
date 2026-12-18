@@ -30,7 +30,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QFont, QGuiApplication, QIcon, QImage, QPixmap, QLinearGradient,
-    QPainter, QPen, QPolygonF, QRadialGradient,
+    QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -802,49 +802,138 @@ class AmbientBackground(QWidget):
         width, height = bounds.width(), bounds.height()
 
         if self._daytime:
-            painter.fillRect(bounds, QColor("#061b2a"))
-            glow = QRadialGradient(QPointF(width * 0.80, height * 0.08), max(width, height) * 0.92)
-            glow.setColorAt(0.0, QColor(48, 153, 184, 48))
-            glow.setColorAt(0.48, QColor(20, 104, 145, 25))
+            # Slightly clearer blue water, with a visible rippling surface above it.
+            painter.fillRect(bounds, QColor("#082536"))
+            glow = QRadialGradient(
+                QPointF(width * 0.76, height * 0.16),
+                max(width, height) * 0.98,
+            )
+            glow.setColorAt(0.0, QColor(62, 177, 205, 58))
+            glow.setColorAt(0.46, QColor(29, 125, 162, 34))
             glow.setColorAt(1.0, QColor(29, 145, 190, 0))
             painter.fillRect(bounds, glow)
-            lower = QRadialGradient(QPointF(width * 0.18, height * 0.92), max(width, height) * 0.72)
-            lower.setColorAt(0.0, QColor(12, 91, 127, 30))
+            lower = QRadialGradient(
+                QPointF(width * 0.22, height * 0.91),
+                max(width, height) * 0.76,
+            )
+            lower.setColorAt(0.0, QColor(22, 120, 151, 39))
             lower.setColorAt(1.0, QColor(19, 137, 174, 0))
             painter.fillRect(bounds, lower)
 
-            # Sun shafts breathe outward and inward like moving light through water.
-            origin = QPointF(width * 0.79, -height * 0.06)
+            # Draw the ocean surface as a softly lit, moving wave line at the top.
+            surface_depth = max(48.0, height * 0.082)
+
+            def surface_wave(x, phase_offset=0.0):
+                progress = x / max(1.0, float(width))
+                return (
+                    surface_depth * 0.64
+                    + math.sin(progress * math.tau * 1.65
+                               + self._animation_elapsed * 0.62
+                               + phase_offset) * surface_depth * 0.16
+                    + math.sin(progress * math.tau * 3.1
+                               - self._animation_elapsed * 0.38
+                               + phase_offset * 0.7) * surface_depth * 0.055
+                )
+
+            surface_path = QPainterPath()
+            surface_path.moveTo(0.0, 0.0)
+            surface_path.lineTo(0.0, surface_wave(0.0))
+            surface_line = QPainterPath()
+            surface_line.moveTo(0.0, surface_wave(0.0))
+            step = max(8, int(width / 110))
+            for x in range(step, width + step, step):
+                sample_x = float(min(width, x))
+                wave_y = surface_wave(sample_x)
+                surface_path.lineTo(sample_x, wave_y)
+                surface_line.lineTo(sample_x, wave_y)
+                if sample_x >= width:
+                    break
+            surface_path.lineTo(float(width), 0.0)
+            surface_path.closeSubpath()
+
+            surface_gradient = QLinearGradient(
+                QPointF(0.0, 0.0),
+                QPointF(0.0, surface_depth * 1.35),
+            )
+            surface_gradient.setColorAt(0.0, QColor(91, 211, 230, 112))
+            surface_gradient.setColorAt(0.42, QColor(28, 139, 174, 92))
+            surface_gradient.setColorAt(1.0, QColor(9, 75, 111, 12))
+            painter.fillPath(surface_path, surface_gradient)
+
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(QColor(163, 239, 247, 112), 2.0))
+            painter.drawPath(surface_line)
+
+            # A second broken reflection makes the surface look glossy, not flat.
+            reflection = QPainterPath()
+            reflection_started = False
+            for x in range(0, width + 1, max(14, int(width / 65))):
+                if (x // max(14, int(width / 65))) % 7 == 5:
+                    reflection_started = False
+                    continue
+                y = surface_wave(float(x), 0.72) - 5.0
+                if not reflection_started:
+                    reflection.moveTo(float(x), y)
+                    reflection_started = True
+                else:
+                    reflection.lineTo(float(x), y)
+            painter.setPen(QPen(QColor(184, 246, 250, 48), 1.1))
+            painter.drawPath(reflection)
+
+            # Light pools spread where each beam reaches deeper water.
             rays = [
-                (0.46, 0.08, 0.61, 0.92, 0.006, 0.055, 15, 0.0),
-                (0.68, 0.12, 0.83, 0.88, 0.005, 0.043, 11, 1.1),
-                (0.88, 0.10, 0.98, 0.70, 0.004, 0.031, 8, 2.0),
+                (0.18, 0.36, 0.83, 0.0045, 0.052, 46, 0.0),
+                (0.52, 0.61, 0.96, 0.0055, 0.066, 54, 1.15),
+                (0.84, 0.86, 0.78, 0.0040, 0.050, 42, 2.1),
             ]
-            for top_x, top_y, bottom_x, bottom_y, top_width, bottom_width, alpha, phase in rays:
+            for top_x, bottom_x, bottom_y, top_width, bottom_width, alpha, phase in rays:
                 pulse = 0.5 + 0.5 * math.sin(
                     self._animation_elapsed * (math.tau / 8.5) + phase
                 )
-                spread = 0.68 + 0.58 * pulse
+                spread = 0.78 + 0.42 * pulse
                 top_center = width * top_x
                 bottom_center = width * bottom_x
+                top_y = surface_wave(top_center)
                 top_half = width * top_width * spread
                 bottom_half = width * bottom_width * spread
-                bottom_point = QPointF(bottom_center, height * bottom_y)
-                polygon = QPolygonF([
-                    origin,
-                    QPointF(top_center - top_half, height * top_y),
-                    QPointF(bottom_center + bottom_half, height * bottom_y),
-                    QPointF(bottom_center - bottom_half, height * bottom_y),
-                    QPointF(top_center + top_half, height * top_y),
+                end_y = height * bottom_y
+                bottom_point = QPointF(bottom_center, end_y)
+
+                # Correctly ordered trapezoid: narrow at the surface, wider below.
+                beam_polygon = QPolygonF([
+                    QPointF(top_center - top_half, top_y),
+                    QPointF(top_center + top_half, top_y),
+                    QPointF(bottom_center + bottom_half, end_y),
+                    QPointF(bottom_center - bottom_half, end_y),
                 ])
-                ray = QLinearGradient(origin, bottom_point)
-                ray_alpha = int(alpha * (0.72 + 0.28 * pulse))
-                ray.setColorAt(0.0, QColor(147, 230, 244, ray_alpha))
-                ray.setColorAt(0.55, QColor(98, 201, 226, ray_alpha // 2))
-                ray.setColorAt(1.0, QColor(98, 201, 226, 0))
+                beam_gradient = QLinearGradient(
+                    QPointF(top_center, top_y),
+                    bottom_point,
+                )
+                beam_alpha = int(alpha * (0.76 + 0.24 * pulse))
+                beam_gradient.setColorAt(0.0, QColor(178, 244, 250, beam_alpha))
+                beam_gradient.setColorAt(0.48, QColor(109, 215, 239, beam_alpha // 2))
+                beam_gradient.setColorAt(1.0, QColor(114, 224, 245, 4))
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(ray)
-                painter.drawPolygon(polygon)
+                painter.setBrush(beam_gradient)
+                painter.drawPolygon(beam_polygon)
+
+                # Bright, soft caustic glow where the sunlight hits the water below.
+                pool_radius = max(54.0, width * 0.085) * (0.86 + 0.18 * pulse)
+                pool = QRadialGradient(bottom_point, pool_radius)
+                pool.setColorAt(0.0, QColor(194, 249, 255, 78))
+                pool.setColorAt(0.28, QColor(116, 226, 246, 48))
+                pool.setColorAt(0.68, QColor(58, 177, 211, 18))
+                pool.setColorAt(1.0, QColor(58, 177, 211, 0))
+                painter.fillRect(
+                    QRectF(
+                        bottom_center - pool_radius,
+                        end_y - pool_radius * 0.5,
+                        pool_radius * 2.0,
+                        pool_radius,
+                    ),
+                    pool,
+                )
         else:
             painter.fillRect(bounds, QColor("#020d18"))
             glow = QRadialGradient(QPointF(width * 0.82, height * 0.12), max(width, height) * 0.78)
