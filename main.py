@@ -3838,6 +3838,13 @@ class JaneWindow(QMainWindow):
     def on_aura_recognition_finished(self, result):
         self._aura_recognition_worker = None
         if result is None:
+            self.publish_detection_debug_result({
+                "name": None,
+                "debug_error": "Recognition worker returned no result.",
+            })
+            self.set_detection_debug_status(
+                "Recognition returned no result. Captured frames are still available above."
+            )
             self._virtual_fatal_error_buffering = False
             self._virtual_fatal_error_buffer_deadline = 0.0
             self._virtual_fatal_error_frames = []
@@ -3852,8 +3859,12 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Reveal checked · aura not identified")
             return
 
+        self.publish_detection_debug_result(result)
         chromatic_debug = result.get("_chromatic_diagnostics")
         if result.get("_virtual_fatal_error_candidate"):
+            self.set_detection_debug_status(
+                "VFE candidate found · continuing to capture the same reveal for final verification."
+            )
             self.begin_virtual_fatal_error_verification(
                 result.get("_virtual_fatal_error_reference")
             )
@@ -3864,6 +3875,9 @@ class JaneWindow(QMainWindow):
             buffered_count = len(self._virtual_fatal_error_frames)
             has_more_reveal_frames = buffered_count > initial_count
             if self._virtual_fatal_error_buffering or has_more_reveal_frames:
+                self.set_detection_debug_status(
+                    "Chromatic candidate found · keeping it provisional until VFE has checked the later frames."
+                )
                 self.begin_chromatic_verification(
                     result.get("_virtual_fatal_error_diagnostics"),
                     result.get("_virtual_fatal_error_reference"),
@@ -4093,6 +4107,9 @@ class JaneWindow(QMainWindow):
         )
         self.aura_result_label.setText(f"Aura verification failed: {message}")
         self.set_monitor_status("Aura verification failed")
+        self.set_detection_debug_status(
+            "Recognition worker failed · " + str(message)
+        )
 
     def _refresh_ambience_styles(self):
         if (
@@ -5256,7 +5273,7 @@ class JaneWindow(QMainWindow):
         self._detection_debug_sequence += 1
         # Keep every third capture: enough temporal detail for troubleshooting
         # without retaining hundreds of full-size frames in memory.
-        if sequence % 3 != 0 and sequence != 1:
+        if sequence % 5 != 0 and sequence != 1:
             return
 
         height, width = frame.shape[:2]
