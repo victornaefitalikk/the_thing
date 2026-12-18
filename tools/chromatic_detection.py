@@ -644,6 +644,8 @@ def detect_chromatic_star(
         "frame_trace": [],
         "thresholds": {
             "minimum_template_score": float(minimum_template_score),
+            "minimum_star_box_size_px": 20,
+            "requires_eight_ray_silhouette": True,
             "minimum_stable_frames": "max(5, min(12, ceil(total_frames * 0.12)))",
             "candidate": {
                 "median_saturation": 60.0,
@@ -737,7 +739,14 @@ def detect_chromatic_star(
     best_score = -1.0
     matched_frames = 0
     color_failures = 0
+    silhouette_rejections = 0
     tracked_box = None
+    try:
+        # Reuse the shared silhouette validator so round glows and isolated
+        # cutscene specks cannot become Chromatic's color-sampling region.
+        from tools.session_detection import _star_silhouette_check
+    except ImportError:
+        _star_silhouette_check = None
     tracked_variant = None
     local_track_matches = 0
     full_search_matches = 0
@@ -817,6 +826,22 @@ def detect_chromatic_star(
         best_score = max(best_score, template_score)
         if template_score < minimum_template_score:
             continue
+
+        # A match must be large enough to preserve the eight-ray silhouette.
+        # At tiny sizes, a single bright dot can correlate with the star's
+        # central core and produce a false color trace.
+        if min(int(box[2]), int(box[3])) < 20:
+            silhouette_rejections += 1
+            continue
+        if _star_silhouette_check is not None:
+            silhouette = _star_silhouette_check(
+                frame,
+                box,
+                selected_variant["crop"],
+            )
+            if not silhouette.get("valid"):
+                silhouette_rejections += 1
+                continue
         matched_frames += 1
 
         color_sample = _sample_star_rgb(
@@ -846,6 +871,7 @@ def detect_chromatic_star(
     diagnostics["template_score"] = max(0.0, float(best_score))
     diagnostics["matched_frames"] = matched_frames
     diagnostics["color_frames"] = len(observations)
+    diagnostics["silhouette_rejections"] = int(silhouette_rejections)
     diagnostics["tracking"] = {
         "local_track_matches": int(local_track_matches),
         "local_search_attempts": int(local_search_attempts),
@@ -1095,6 +1121,7 @@ def detect_chromatic_star(
         "thresholds": diagnostics["thresholds"],
         "matched_frames": int(matched_frames),
         "color_frames": int(len(observations)),
+        "silhouette_rejections": int(silhouette_rejections),
         "tracking": diagnostics["tracking"],
     }
     return result
