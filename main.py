@@ -1526,6 +1526,10 @@ class JaneWindow(QMainWindow):
         confidence = float(result["confidence"])
         window_title = result.get("window_title") or "Roblox"
         star = result.get("star_cutscene") or {}
+        # A first star-shaped candidate can also start the phased search when
+        # the Roll button was never visible in this capture session.
+        if star.get("box") is not None and self._star_search_phase_started_at is None:
+            self._star_search_phase_started_at = time.monotonic()
 
         # The star silhouette + backdrop checks are already strong evidence.
         # Start immediately on a high-confidence match so short reveal openings
@@ -1601,6 +1605,7 @@ class JaneWindow(QMainWindow):
         # Roll-button detection remains useful as status/context only. It is
         # deliberately not a prerequisite and never starts reveal sampling.
         if matched:
+            self._star_search_phase_started_at = None
             self._roll_match_hits += 1
             self._roll_match_misses = 0
             self._last_roll_ui_frame = screenshot
