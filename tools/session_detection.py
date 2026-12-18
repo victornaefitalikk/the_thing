@@ -720,6 +720,7 @@ def detect_virtual_fatal_error(
     include_diagnostics: bool = True,
     sample_interval_seconds: float = 1.0 / 30.0,
     frame_timestamps_seconds=None,
+    white_reference=None,
 ) -> dict:
     """Recognize the ordered Virtual: Fatal Error reveal sequence.
 
@@ -787,6 +788,59 @@ def detect_virtual_fatal_error(
         result["reason"] = "no usable star template"
         return result
 
+    # Reuse the actual white opening-star crop when a previous live check
+    # already saved it. This is the per-roll reference image, not a global
+    # generic star template.
+    opening_white_reference = None
+    if isinstance(white_reference, dict):
+        reference_crop = white_reference.get("crop")
+        reference_mask = white_reference.get("mask")
+        try:
+            reference_elapsed = float(
+                white_reference.get("elapsed_seconds", 0.0)
+            )
+            reference_box = tuple(
+                int(value) for value in white_reference.get("box", ())
+            )
+            reference_rgb = [
+                float(value) for value in white_reference.get("rgb", ())
+            ]
+        except (TypeError, ValueError):
+            reference_crop = None
+            reference_mask = None
+            reference_box = ()
+            reference_rgb = []
+            reference_elapsed = 0.0
+
+        if (
+            isinstance(reference_crop, np.ndarray)
+            and reference_crop.size
+            and isinstance(reference_mask, np.ndarray)
+            and reference_mask.size
+            and len(reference_box) == 4
+            and len(reference_rgb) == 3
+        ):
+            reference_gray = (
+                cv2.cvtColor(reference_crop[:, :, :3], cv2.COLOR_RGB2GRAY)
+                if reference_crop.ndim == 3
+                else reference_crop.copy()
+            )
+            reference_mask = np.asarray(reference_mask, dtype=bool)
+            if reference_mask.shape != reference_gray.shape[:2]:
+                reference_mask = cv2.resize(
+                    reference_mask.astype(np.uint8),
+                    (reference_gray.shape[1], reference_gray.shape[0]),
+                    interpolation=cv2.INTER_NEAREST,
+                ) > 0
+            opening_white_reference = {
+                "crop": reference_crop.copy(),
+                "mask": reference_mask.copy(),
+                "box": reference_box,
+                "rgb": reference_rgb,
+                "elapsed_seconds": reference_elapsed,
+            }
+            prepared = [("white-reference", reference_gray, reference_mask)]
+
     observations = []
     best_template_score = 0.0
     tracked_box = None
@@ -813,6 +867,14 @@ def detect_virtual_fatal_error(
             and frame_index < len(frame_timestamps_seconds)
             else frame_index * max(0.001, float(sample_interval_seconds))
         )
+        if (
+            opening_white_reference is not None
+            and frame_elapsed < float(
+                opening_white_reference["elapsed_seconds"]
+            ) - 0.10
+        ):
+            continue
+
         best = None
         should_relocate = tracked_box is None or frame_index % 6 == 0
         if should_relocate:
@@ -883,6 +945,62 @@ def detect_virtual_fatal_error(
                     )
                     if distance <= allowed_drift:
                         accepted_match = (score, box, name, mask, crop)
+
+        # Do not lock onto a random sparkle at reveal start. The first tracked
+        # object must contain bright neutral pixels; its actual crop and mask
+        # are saved and used as the shape reference for the rest of this roll.
+        if (
+            accepted_match is not None
+            and tracked_box is None
+            and opening_white_reference is None
+        ):
+            score, box, name, mask, crop = accepted_match
+            bx, by, bw, bh = (int(value) for value in box)
+            if frame_elapsed > 3.8:
+                accepted_match = None
+            else:
+                snapshot = frame[by:by + bh, bx:bx + bw, :3].copy()
+                snapshot_mask = cv2.resize(
+                    mask.astype(np.uint8),
+                    (bw, bh),
+                    interpolation=cv2.INTER_NEAREST,
+                ) > 0
+                snapshot_hsv = cv2.cvtColor(snapshot, cv2.COLOR_RGB2HSV)
+                bright_neutral = (
+                    snapshot_mask
+                    & (snapshot_hsv[:, :, 1] <= 90)
+                    & (snapshot_hsv[:, :, 2] >= 182)
+                )
+                if int(np.count_nonzero(bright_neutral)) < 12:
+                    accepted_match = None
+                else:
+                    white_rgb = np.median(
+                        snapshot[bright_neutral].astype(np.float32),
+                        axis=0,
+                    )
+                    reference_gray = cv2.cvtColor(
+                        snapshot, cv2.COLOR_RGB2GRAY
+                    )
+                    reference_mask = snapshot_mask.copy()
+                    opening_white_reference = {
+                        "crop": snapshot,
+                        "mask": reference_mask,
+                        "box": tuple(int(value) for value in box),
+                        "rgb": [float(value) for value in white_rgb],
+                        "elapsed_seconds": float(frame_elapsed),
+                    }
+                    prepared[:] = [(
+                        "white-reference",
+                        reference_gray,
+                        reference_mask,
+                    )]
+                    accepted_match = (
+                        score,
+                        box,
+                        "white-reference",
+                        reference_mask,
+                        reference_gray,
+                    )
 
         if accepted_match is not None:
             score, box, name, mask, crop = accepted_match
@@ -1055,10 +1173,23 @@ def detect_virtual_fatal_error(
     # The opening white star may only be visible for a few samples before
     # it blends into the dark reveal. One confirmed initial track is enough
     # to arm the timed white-to-green verification.
+    result["_white_reference"] = opening_white_reference
     if len(observations) < 2:
         result["reason"] = (
             f"opening star was sampled in only {len(observations)} frames"
         )
+        if opening_white_reference is not None:
+            result["white_reference_saved"] = True
+            result["white_reference_rgb"] = [
+                int(round(value))
+                for value in opening_white_reference["rgb"]
+            ]
+            result["white_reference_box"] = list(
+                opening_white_reference["box"]
+            )
+            result["white_reference_elapsed_seconds"] = float(
+                opening_white_reference["elapsed_seconds"]
+            )
         return result
 
     centers = np.asarray(
@@ -1093,29 +1224,30 @@ def detect_virtual_fatal_error(
     star_labels = [item["star_label"] for item in stable]
     background_labels = [item["background_label"] for item in stable]
 
-    # VFE's useful signature is simple: the same star starts white, then has
-    # clearly changed to green around 8–9 seconds into the reveal. Do not make
-    # identification depend on every intermediate flicker or backdrop pulse.
+    # The saved white image is the anchor, so later timing is measured from
+    # that exact frame rather than from the scan's potentially late trigger.
+    reference_elapsed = (
+        float(opening_white_reference["elapsed_seconds"])
+        if opening_white_reference is not None else 0.0
+    )
     opening_samples = [
         item for item in stable
-        if item["elapsed_seconds"] <= 1.8
+        if 0.0 <= item["elapsed_seconds"] - reference_elapsed <= 3.8
     ]
     white_samples = [
         item for item in opening_samples
         if item["star_label"] == "white"
     ]
-    white_start = bool(white_samples)
-
-    # The opening white sample is the VFE verification anchor. The star
-    # can become too dim to sample for several seconds before returning green.
+    white_start = (
+        opening_white_reference is not None or bool(white_samples)
+    )
     candidate = white_start
 
-    # The white star is first detected at slightly different points on
-    # different PCs. Accept an earlier green return from 6.4s, but keep the
-    # blue alternative anchored to the original 7.0–8.35s confirmation window.
+    # The same star enters its blue phase before becoming green. Either later
+    # color confirms VFE; do not insist on a narrow 7–8 second-only window.
     target_window = [
         item for item in stable
-        if 6.4 <= item["elapsed_seconds"] <= 8.35
+        if 4.25 <= item["elapsed_seconds"] - reference_elapsed <= 10.2
     ]
     target_color_samples = [
         item for item in target_window
@@ -1127,10 +1259,7 @@ def detect_virtual_fatal_error(
     ]
     blue_samples = [
         item for item in target_window
-        if (
-            item["star_label"] == "blue"
-            and item["elapsed_seconds"] >= 7.0
-        )
+        if item["star_label"] == "blue"
     ]
     final_color_samples = green_samples + blue_samples
     final_color_ratio = (
@@ -1139,14 +1268,20 @@ def detect_virtual_fatal_error(
     )
 
     white_rgb = (
-        np.median(
-            np.asarray(
-                [item["star_rgb"] for item in white_samples],
-                dtype=np.float32,
-            ),
-            axis=0,
+        np.asarray(
+            opening_white_reference["rgb"],
+            dtype=np.float32,
         )
-        if white_samples else None
+        if opening_white_reference is not None else (
+            np.median(
+                np.asarray(
+                    [item["star_rgb"] for item in white_samples],
+                    dtype=np.float32,
+                ),
+                axis=0,
+            )
+            if white_samples else None
+        )
     )
     final_rgb = (
         np.median(
@@ -1194,6 +1329,20 @@ def detect_virtual_fatal_error(
             "Initial white star and early color transition not confirmed"
         ),
         "white_start": bool(white_start),
+        "white_reference_saved": bool(opening_white_reference is not None),
+        "white_reference_rgb": (
+            [int(round(value)) for value in opening_white_reference["rgb"]]
+            if opening_white_reference is not None else None
+        ),
+        "white_reference_box": (
+            list(opening_white_reference["box"])
+            if opening_white_reference is not None else None
+        ),
+        "white_reference_elapsed_seconds": (
+            float(opening_white_reference["elapsed_seconds"])
+            if opening_white_reference is not None else None
+        ),
+        "_white_reference": opening_white_reference,
         "final_green_star": bool(bool(green_samples) and final_color_at_target),
         "green_at_target": bool(final_color_at_target),
         "blue_at_target": bool(len(blue_samples) >= 2 and final_color_at_target),
