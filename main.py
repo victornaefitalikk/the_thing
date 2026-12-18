@@ -4010,24 +4010,41 @@ class JaneWindow(QMainWindow):
             night_amount,
         )
 
-        # A mild sunset-orange tint replaces the cool blue accents gradually.
-        orange_start = QColor("#b97942")
-        orange_end = QColor("#75462c")
-        orange_secondary = QColor("#49301f")
-        orange_border = QColor("#92603a")
-        primary_start = _mix_color(
-            primary_start, orange_start, warmth * 0.48
+        # Afternoon turns the full control palette sunset-orange. The smooth
+        # threshold makes the orange build naturally in real-time mode, while
+        # the fixed Afternoon preview reaches the complete orange palette.
+        orange_mix = _smoothstep(min(1.0, warmth / 0.72))
+        orange_start = QColor("#ffc078")
+        orange_end = QColor("#e2762e")
+        orange_secondary = QColor("#58351f")
+        orange_quick = QColor("#3d281b")
+        orange_active_nav = QColor("#8b4a22")
+        orange_border = QColor("#e29a55")
+        orange_foreground = QColor("#fff0df")
+        primary_start = _mix_color(primary_start, orange_start, orange_mix)
+        primary_end = _mix_color(primary_end, orange_end, orange_mix)
+        secondary = _mix_color(secondary, orange_secondary, orange_mix)
+        quick = _mix_color(quick, orange_quick, orange_mix)
+        active_nav = _mix_color(active_nav, orange_active_nav, orange_mix)
+        border = _mix_color(border, orange_border, orange_mix)
+        foreground = _mix_color(
+            foreground, orange_foreground, orange_mix
         )
-        primary_end = _mix_color(
-            primary_end, orange_end, warmth * 0.48
-        )
-        secondary = _mix_color(
-            secondary, orange_secondary, warmth * 0.44
-        )
-        border = _mix_color(border, orange_border, warmth * 0.50)
-        foreground = _mix_color(foreground, QColor("#f2dac2"), warmth * 0.34)
 
         stylesheet = self._base_ambience_stylesheet + f"""
+            QPushButton {{
+                background: {secondary.name()};
+                color: {foreground.name()};
+                border-color: {border.name()};
+            }}
+            QPushButton:hover {{
+                background: {secondary.lighter(118).name()};
+                border-color: {border.lighter(118).name()};
+            }}
+            QPushButton:pressed {{
+                background: {primary_end.name()};
+                color: {foreground.name()};
+            }}
             #PrimaryButton {{
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
@@ -4038,6 +4055,10 @@ class JaneWindow(QMainWindow):
                 background: {primary_start.lighter(112).name()};
                 border-color: {border.lighter(118).name()};
             }}
+            #PrimaryButton:pressed {{
+                background: {primary_end.darker(108).name()};
+                border-color: {border.name()};
+            }}
             #SecondaryButton, #AppearanceModeButton {{
                 background: {secondary.name()};
                 color: {foreground.name()};
@@ -4047,10 +4068,24 @@ class JaneWindow(QMainWindow):
                 background: {secondary.lighter(118).name()};
                 border-color: {border.lighter(118).name()};
             }}
+            #SecondaryButton:pressed, #AppearanceModeButton:pressed {{
+                background: {primary_end.darker(108).name()};
+                border-color: {border.name()};
+            }}
+            #AppearanceModeButton:checked {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
+                color: {foreground.name()};
+                border-color: {border.lighter(112).name()};
+            }}
             #StopButton {{
                 background: {primary_end.name()};
                 color: {foreground.name()};
                 border-color: {border.name()};
+            }}
+            #StopButton:hover {{
+                background: {primary_start.name()};
+                border-color: {border.lighter(118).name()};
             }}
             #QuickButton {{
                 background: {quick.name()};
@@ -4061,10 +4096,27 @@ class JaneWindow(QMainWindow):
                 background: {secondary.lighter(115).name()};
                 border-color: {border.lighter(118).name()};
             }}
+            #QuickButton:pressed {{
+                background: {primary_end.darker(108).name()};
+                border-color: {border.name()};
+            }}
+            #NavButton {{
+                background: {secondary.name()};
+                color: {foreground.name()};
+                border: 1px solid {border.name()};
+            }}
+            #NavButton:hover {{
+                background: {secondary.lighter(118).name()};
+                color: {foreground.name()};
+            }}
             #NavButton:checked {{
-                background: {active_nav.name()};
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 {active_nav.name()}, stop:1 {primary_end.name()});
                 border-color: {border.name()};
                 color: {foreground.name()};
+            }}
+            #NavButton:pressed {{
+                background: {primary_end.darker(108).name()};
             }}
         """
         if stylesheet != self._applied_ambience_stylesheet:
