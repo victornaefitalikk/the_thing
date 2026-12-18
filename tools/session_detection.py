@@ -715,11 +715,11 @@ def _is_growth_compatible(box, previous_box, keep_largest=False) -> bool:
 
 
 def _measure_white_star(crop, mask) -> dict:
-    """Confirm that the star silhouette itself is predominantly white.
+    """Confirm that most visible pixels in the star silhouette are white.
 
-    A few white pixels inside an otherwise RGB-colored star are not a valid
-    VFE opening. Measure neutral-white coverage over the complete tracked
-    silhouette, as well as its visible-pixel saturation and median color.
+    Dark antialiased edges and cutscene pixels can fall inside the shape mask,
+    so measure white dominance among visible pixels while also requiring a
+    meaningful fraction of the full mask to be white.
     """
     result = {
         "is_white": False,
@@ -757,22 +757,31 @@ def _measure_white_star(crop, mask) -> dict:
     saturation = star_hsv[:, 1].astype(np.float32)
     value = star_hsv[:, 2].astype(np.float32)
     visible = value >= 100.0
-    neutral_white = (saturation <= 90.0) & (value >= 182.0)
     visible_count = int(np.count_nonzero(visible))
+    if visible_count < 30:
+        return result
+
+    visible_saturation = saturation[visible]
+    visible_value = value[visible]
+    visible_rgb = star_pixels[visible].astype(np.float32)
+    neutral_white = (
+        (visible_saturation <= 90.0)
+        & (visible_value >= 182.0)
+    )
     white_count = int(np.count_nonzero(neutral_white))
     white_ratio = white_count / max(1, star_pixels.shape[0])
     white_visible_ratio = white_count / max(1, visible_count)
-    median_saturation = float(np.median(saturation))
-    median_value = float(np.median(value))
-    median_rgb = np.median(star_pixels.astype(np.float32), axis=0)
+    median_saturation = float(np.median(visible_saturation))
+    median_value = float(np.median(visible_value))
+    median_rgb = np.median(visible_rgb, axis=0)
     channel_spread = float(np.ptp(median_rgb))
 
-    # White must dominate the whole star, not just a tiny bright centre or
-    # several antialiased pixels. This deliberately rejects an RGB star that
-    # happens to contain a small white highlight.
+    # A small white glint on an RGB star cannot pass: at least 72% of visible
+    # silhouette pixels must be neutral white, and white must cover a useful
+    # portion of the complete silhouette as well.
     is_white = (
         white_count >= 30
-        and white_ratio >= 0.38
+        and white_ratio >= 0.20
         and white_visible_ratio >= 0.72
         and median_saturation <= 72.0
         and median_value >= 155.0
@@ -1173,7 +1182,12 @@ def detect_virtual_fatal_error(
         star_hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
         white_metrics = _measure_white_star(patch, resized_mask)
         if frame_elapsed <= 1.8 and white_metrics["is_white"]:
-            star_pixels = patch[resized_mask].astype(np.float32)
+            opening_white_pixels = (
+                resized_mask
+                & (star_hsv[:, :, 1] <= 90)
+                & (star_hsv[:, :, 2] >= 182)
+            )
+            star_pixels = patch[opening_white_pixels].astype(np.float32)
         else:
             # After the opening phase, sample saturated pixels across the star
             # silhouette, including its rays, where VFE's blue/green changes
