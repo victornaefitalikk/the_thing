@@ -178,30 +178,47 @@ class RevealTransitionTests(unittest.TestCase):
             "red": (204, 61, 61),
             "blue": (61, 75, 204),
             "green": (61, 204, 75),
-            "dark": (12, 12, 12),
+            "dark_blue": (6, 6, 19),
+            "dark_red": (19, 3, 5),
+            "dark_green": (7, 22, 8),
         }
-        # The star is deliberately offset from screen center. It flickers
-        # blue/green while the surrounding background remains blue; only after
-        # the star settles green does the background flicker and settle green.
+        # This mirrors the video: white hold; coupled blue/red pulses; a
+        # blue/green star flicker; a long green-star hold; then a red backdrop
+        # flash while the star stays green, followed by a green backdrop.
         sequence = [
-            ("white", "dark"),
-            ("white", "dark"),
-            ("blue", "blue"),
-            ("green", "blue"),
-            ("blue", "blue"),
-            ("green", "blue"),
-            ("blue", "blue"),
-            ("green", "blue"),
-            ("green", "blue"),
-            ("green", "green"),
-            ("green", "blue"),
-            ("green", "green"),
-            ("green", "green"),
+            ("white", "dark_blue"),
+            ("white", "dark_blue"),
+            ("white", "dark_blue"),
+            ("blue", "dark_blue"),
+            ("red", "dark_red"),
+            ("blue", "dark_blue"),
+            ("red", "dark_red"),
+            ("blue", "dark_blue"),
+            ("blue", "dark_blue"),
+            ("green", "dark_green"),
+            ("blue", "dark_blue"),
+            ("green", "dark_green"),
+            ("blue", "dark_blue"),
+            ("green", "dark_green"),
+            ("blue", "dark_blue"),
+            ("green", "dark_green"),
+            ("green", "dark_green"),
+            ("green", "dark_green"),
+            ("green", "dark_green"),
+            ("green", "dark_green"),
+            ("green", "dark_green"),
+            ("green", "dark_green"),
+            ("green", "dark_red"),
+            ("green", "dark_red"),
+            ("green", "dark_green"),
+            ("green", "dark_green"),
+            ("green", "dark_green"),
         ]
         frames = []
         for star_name, background_name in sequence:
             frame = np.empty((360, 640, 3), dtype=np.uint8)
             frame[:] = palette[background_name]
+            # Deliberately place the star away from the screen center.
             offset_points = np.asarray(points, dtype=np.int32) + np.array(
                 [500 - size // 2, 115 - size // 2],
                 dtype=np.int32,
@@ -214,46 +231,72 @@ class RevealTransitionTests(unittest.TestCase):
             frames.append(frame)
         return frames, template
 
-    def test_virtual_fatal_error_requires_complete_ordered_sequence(self):
+    def test_virtual_fatal_error_matches_video_and_late_background_flash(self):
         frames, template = self._virtual_fatal_frames()
         result = detect_virtual_fatal_error(
             frames,
             template_images=[("test", template)],
         )
         self.assertTrue(result["detected"], result)
-        self.assertEqual(result["reason"], "Virtual: Fatal Error color sequence confirmed")
+        self.assertEqual(
+            result["reason"],
+            "Virtual: Fatal Error color sequence confirmed",
+        )
+        self.assertGreaterEqual(result["star_red_blue_switches"], 2)
         self.assertGreaterEqual(result["star_blue_green_switches"], 2)
-        self.assertGreaterEqual(result["background_blue_green_switches"], 1)
-        self.assertTrue(result["background_stayed_blue_during_star_flicker"])
+        self.assertTrue(result["background_followed_star"])
         self.assertTrue(result["final_green_star"])
+        self.assertTrue(result["background_phase_started_after_star"])
         self.assertTrue(result["final_green_background"])
-        self.assertNotEqual(result["star_box"][0] + result["star_box"][2] / 2, 320)
+        self.assertNotEqual(
+            result["star_box"][0] + result["star_box"][2] / 2,
+            320,
+        )
         self.assertTrue(
             any(item["color"] == "blue" for item in result["star_trace"]),
             result["star_trace"],
         )
 
-    def test_virtual_fatal_error_candidate_is_held_before_background_phase(self):
+    def test_virtual_fatal_error_waits_for_late_background_flash(self):
         frames, template = self._virtual_fatal_frames()
+        # Keep the early star phases and its final green hold, but omit the
+        # background-only red/green flash at the end.
         result = detect_virtual_fatal_error(
-            frames[:6],
+            frames[:22],
             template_images=[("test", template)],
         )
         self.assertFalse(result["detected"], result)
         self.assertTrue(result["candidate"], result)
         self.assertTrue(result["white_start"])
-        self.assertTrue(result["background_stayed_blue_during_star_flicker"])
+        self.assertTrue(result["background_followed_star"])
+        self.assertTrue(result["final_green_star"])
+        self.assertFalse(result["background_phase_started_after_star"])
 
-    def test_virtual_fatal_error_rejects_wrong_phase_order(self):
+    def test_virtual_fatal_error_rejects_background_flash_before_star_settles(self):
         frames, template = self._virtual_fatal_frames()
-        # The background changes green before the star has finished flickering.
-        wrong_order = frames[:6] + frames[9:11] + frames[6:9]
+        # Move the late backdrop flash before the stable green-star run.
+        wrong_order = frames[:15] + frames[22:24] + frames[15:22] + frames[24:]
         result = detect_virtual_fatal_error(
             wrong_order,
             template_images=[("test", template)],
         )
         self.assertFalse(result["detected"], result)
 
+    def test_virtual_fatal_dark_background_hues_are_classified(self):
+        from tools.session_detection import _classify_virtual_fatal_color
+
+        self.assertEqual(
+            _classify_virtual_fatal_color([6, 6, 19], allow_dark=True),
+            "blue",
+        )
+        self.assertEqual(
+            _classify_virtual_fatal_color([19, 3, 5], allow_dark=True),
+            "red",
+        )
+        self.assertEqual(
+            _classify_virtual_fatal_color([7, 22, 8], allow_dark=True),
+            "green",
+        )
     def test_flat_colored_star_is_not_misreported_as_gradient(self):
         frame = np.zeros((240, 240, 3), dtype=np.uint8)
         points = []
