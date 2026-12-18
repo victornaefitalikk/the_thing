@@ -384,6 +384,55 @@ class RevealTransitionTests(unittest.TestCase):
             _classify_virtual_fatal_color([7, 22, 8], allow_dark=True),
             "green",
         )
+    def test_vfe_opening_star_is_caught_between_slow_ui_scans(self):
+        """A 50ms capture pre-roll must retain the short opening star phase."""
+        from pathlib import Path
+
+        video_path = (
+            Path(__file__).resolve().parents[1] / "virtual_fatal_error.mp4"
+        )
+        self.assertTrue(video_path.is_file(), video_path)
+        capture = cv2.VideoCapture(str(video_path))
+        self.assertTrue(capture.isOpened(), "Could not open reference video")
+
+        frames = []
+        source_index = -1
+        while source_index < 44:
+            ok, bgr = capture.read()
+            if not ok:
+                break
+            source_index += 1
+            if source_index < 27:
+                continue
+            height, width = bgr.shape[:2]
+            scale = min(1.0, 960.0 / max(width, height))
+            if scale < 1.0:
+                bgr = cv2.resize(
+                    bgr,
+                    (
+                        max(1, round(width * scale)),
+                        max(1, round(height * scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
+            frames.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
+        capture.release()
+
+        self.assertGreaterEqual(len(frames), 12)
+        # Model a 50ms capture timer with both possible half-frame offsets.
+        # The old 380ms UI scan could land outside the brief white-star phase.
+        for offset in (0, 1):
+            found = False
+            for index in range(offset, len(frames), 2):
+                result = detect_star_cutscene(frames[index])
+                if result["detected"]:
+                    found = True
+                    break
+            self.assertTrue(
+                found,
+                f"Opening star missed at 50ms sampling offset {offset}",
+            )
+
     def test_repository_virtual_fatal_error_video_matches_ordered_sequence(self):
         from pathlib import Path
 
