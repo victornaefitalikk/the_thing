@@ -163,7 +163,7 @@ class ChromaticDetectionTests(unittest.TestCase):
             include_diagnostics=True,
         )
         self.assertTrue(result["detected"], result)
-        self.assertGreaterEqual(result["stable_frames"], 10)
+        self.assertGreaterEqual(result["votes"], 10)
 
     def test_repository_template_detects_smooth_rgb_sweep(self):
         # Exercise the exact startemplate.png committed by the user, rather
