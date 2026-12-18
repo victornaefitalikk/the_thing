@@ -661,6 +661,10 @@ def detect_virtual_fatal_error(
     tracked_template = None
     tracked_mask = None
     tracked_center = None
+    # The reference template contains long asymmetric rays. Learn the true
+    # star-core offset from its opening white phase and keep that anchor for
+    # subsequent colors, even when the rays/glow blend into the backdrop.
+    tracked_core_offset = None
 
     for frame_index, frame in enumerate(frames):
         if (
@@ -749,6 +753,44 @@ def detect_virtual_fatal_error(
         ) > 0
         if int(np.count_nonzero(resized_mask)) < 20:
             continue
+
+        # On the initial white phase, identify the brightest compact core.
+        # This corrects any offset between the template crop and the real star.
+        if tracked_core_offset is None:
+            template_pixels = patch[resized_mask].astype(np.float32)
+            template_luminance = (
+                0.2126 * template_pixels[:, 0]
+                + 0.7152 * template_pixels[:, 1]
+                + 0.0722 * template_pixels[:, 2]
+            )
+            core_cutoff = float(np.percentile(template_luminance, 98.5))
+            core_pixels = template_pixels[template_luminance >= core_cutoff]
+            if core_pixels.shape[0] >= 4:
+                core_rgb = np.median(core_pixels, axis=0)
+                if (
+                    float(np.min(core_rgb)) >= 182.0
+                    and float(np.ptp(core_rgb)) <= 86.0
+                ):
+                    core_gray = cv2.cvtColor(
+                        frame[y:y + height, x:x + width, :3],
+                        cv2.COLOR_RGB2GRAY,
+                    )
+                    core_y, core_x = np.where(
+                        resized_mask & (core_gray.astype(np.float32) >= core_cutoff)
+                    )
+                    if core_x.size >= 4:
+                        tracked_core_offset = (
+                            float(np.mean(core_x) - width / 2.0),
+                            float(np.mean(core_y) - height / 2.0),
+                        )
+
+        if tracked_core_offset is not None:
+            offset_x, offset_y = tracked_core_offset
+            x = int(round(x + offset_x))
+            y = int(round(y + offset_y))
+            x = max(0, min(frame_width - width, x))
+            y = max(0, min(frame_height - height, y))
+            patch = frame[y:y + height, x:x + width, :3]
 
         # Read the star's bright central core, not the colored glow along
         # its long rays. This is especially important while the background
@@ -998,26 +1040,30 @@ def detect_virtual_fatal_error(
     late_red_indices = []
     if final_green_star:
         stable_green_start = final_green_start + 8
+        # Do not clip this check to the end of the longest green run. A brief
+        # star-color sampling dropout must not hide the later backdrop flash.
         late_red_indices = [
             index
-            for index in range(stable_green_start, final_green_end + 1)
+            for index in range(stable_green_start, len(star_labels))
             if (
                 background_labels[index] == "red"
                 and star_labels[index] == "green"
             )
         ]
 
-    last_late_red = max(late_red_indices, default=None)
+    last_late_red = min(late_red_indices, default=None)
     green_background_after_red = 0
     if last_late_red is not None:
-        for index in range(last_late_red + 1, final_green_end + 1):
+        for index in range(last_late_red + 1, len(star_labels)):
             if (
                 background_labels[index] == "green"
                 and star_labels[index] == "green"
             ):
                 green_background_after_red += 1
+                if green_background_after_red >= 2:
+                    break
             elif background_labels[index] in ("red", "blue"):
-                break
+                green_background_after_red = 0
 
     background_phase_started_after_star = (
         last_late_red is not None
