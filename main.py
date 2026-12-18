@@ -778,12 +778,15 @@ class JaneWindow(QMainWindow):
         self._star_cutscene_misses = 0
         self._star_cutscene_latched = False
         self._star_search_phase_started_at = None
+        self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self._aura_reveal_frames = []
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
         self._aura_reveal_pending = False
+        self._star_search_phase_started_at = None
+        self._last_star_cutscene_box = None
         self._virtual_fatal_error_pending = False
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
@@ -1358,6 +1361,7 @@ class JaneWindow(QMainWindow):
         self._star_cutscene_misses = 0
         self._star_cutscene_latched = False
         self._star_search_phase_started_at = None
+        self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
@@ -1482,6 +1486,7 @@ class JaneWindow(QMainWindow):
                 )
 
         generation = self._scan_generation
+        previous_star_box = self._last_star_cutscene_box
 
         def inspect_roll_ui():
             matched, confidence = find_roll_button_match(screenshot, template)
@@ -1496,7 +1501,9 @@ class JaneWindow(QMainWindow):
                 elif elapsed >= 2.65:
                     search_phase = "approach_wide"
             star_cutscene = detect_star_cutscene(
-                screenshot, search_phase=search_phase
+                screenshot,
+                search_phase=search_phase,
+                previous_box=previous_star_box,
             )
             return {
                 "generation": generation,
@@ -1530,6 +1537,8 @@ class JaneWindow(QMainWindow):
         # the Roll button was never visible in this capture session.
         if star.get("box") is not None and self._star_search_phase_started_at is None:
             self._star_search_phase_started_at = time.monotonic()
+        if star.get("detected") and star.get("box") is not None:
+            self._last_star_cutscene_box = tuple(star["box"])
 
         # The star silhouette + backdrop checks are already strong evidence.
         # Start immediately on a high-confidence match so short reveal openings
@@ -1601,11 +1610,14 @@ class JaneWindow(QMainWindow):
             # Rearm only after the star has been absent for several scans.
             if self._star_cutscene_misses >= 5:
                 self._star_cutscene_latched = False
+                self._last_star_cutscene_box = None
+                self._star_search_phase_started_at = None
 
         # Roll-button detection remains useful as status/context only. It is
         # deliberately not a prerequisite and never starts reveal sampling.
         if matched:
             self._star_search_phase_started_at = None
+            self._last_star_cutscene_box = None
             self._roll_match_hits += 1
             self._roll_match_misses = 0
             self._last_roll_ui_frame = screenshot
