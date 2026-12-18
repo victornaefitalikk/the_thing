@@ -873,6 +873,10 @@ class AmbientBackground(QWidget):
                     rgba = rgba[top:bottom, left:right]
                     height, width = rgba.shape[:2]
 
+            # Cropping with NumPy can produce a non-contiguous view.
+            # Qt requires a contiguous pixel buffer.
+            rgba = np.ascontiguousarray(rgba)
+            height, width = rgba.shape[:2]
             qimage = QImage(
                 rgba.data,
                 width,
