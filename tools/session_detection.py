@@ -807,6 +807,12 @@ def detect_virtual_fatal_error(
         ):
             continue
 
+        frame_elapsed = (
+            float(frame_timestamps_seconds[frame_index])
+            if frame_timestamps_seconds is not None
+            and frame_index < len(frame_timestamps_seconds)
+            else frame_index * max(0.001, float(sample_interval_seconds))
+        )
         best = None
         should_relocate = tracked_box is None or frame_index % 6 == 0
         if should_relocate:
@@ -819,12 +825,7 @@ def detect_virtual_fatal_error(
                 ]
             )
             for name, crop, mask in search_templates:
-                elapsed = (
-                    float(frame_timestamps_seconds[frame_index])
-                    if frame_timestamps_seconds is not None
-                    and frame_index < len(frame_timestamps_seconds)
-                    else frame_index * max(0.001, float(sample_interval_seconds))
-                )
+                elapsed = frame_elapsed
                 if elapsed < 1.15:
                     phase_ratios = (
                         0.025, 0.035, 0.045, 0.055, 0.075,
@@ -963,31 +964,44 @@ def detect_virtual_fatal_error(
             y = max(0, min(frame_height - height, y))
             patch = frame[y:y + height, x:x + width, :3]
 
-        # Sample the saturated pixels across the star silhouette, including
-        # its rays. The center can stay dark/green while the rays carry the
-        # blue/red flicker that identifies Virtual: Fatal Error.
+        # During the opening white phase, prioritize bright neutral pixels
+        # from the star itself. A few saturated capture/compression specks must
+        # not override the white core and prevent VFE from being armed.
         star_hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
-        chromatic_star_mask = (
+        opening_white_mask = (
             resized_mask
-            & (star_hsv[:, :, 1] >= 42)
-            & (star_hsv[:, :, 2] >= 20)
+            & (star_hsv[:, :, 1] <= 90)
+            & (star_hsv[:, :, 2] >= 182)
         )
-        if int(np.count_nonzero(chromatic_star_mask)) >= 12:
-            star_pixels = patch[chromatic_star_mask].astype(np.float32)
+        if (
+            frame_elapsed <= 1.8
+            and int(np.count_nonzero(opening_white_mask)) >= 12
+        ):
+            star_pixels = patch[opening_white_mask].astype(np.float32)
         else:
-            # Fall back to the compact center for bright white or low-saturation
-            # opening frames, then use the full template mask if it is too small.
-            yy, xx = np.ogrid[:height, :width]
-            nx = (xx - (width - 1) / 2.0) / max(1.0, width * 0.5)
-            ny = (yy - (height - 1) / 2.0) / max(1.0, height * 0.5)
-            core_region = (nx * nx + ny * ny) <= (0.34 * 0.34)
-            core_mask = resized_mask & core_region
-            if int(np.count_nonzero(core_mask)) < 12:
-                core_mask = resized_mask
-            star_pixels = patch[core_mask].astype(np.float32)
-            star_pixels = star_pixels[np.max(star_pixels, axis=1) >= 32]
-            if star_pixels.shape[0] < 12:
-                continue
+            # After the opening phase, sample saturated pixels across the star
+            # silhouette, including its rays, where VFE's blue/green changes
+            # may be more visible than in the center.
+            chromatic_star_mask = (
+                resized_mask
+                & (star_hsv[:, :, 1] >= 42)
+                & (star_hsv[:, :, 2] >= 20)
+            )
+            if int(np.count_nonzero(chromatic_star_mask)) >= 12:
+                star_pixels = patch[chromatic_star_mask].astype(np.float32)
+            else:
+                # Fall back to the compact center for dim/low-saturation phases.
+                yy, xx = np.ogrid[:height, :width]
+                nx = (xx - (width - 1) / 2.0) / max(1.0, width * 0.5)
+                ny = (yy - (height - 1) / 2.0) / max(1.0, height * 0.5)
+                core_region = (nx * nx + ny * ny) <= (0.34 * 0.34)
+                core_mask = resized_mask & core_region
+                if int(np.count_nonzero(core_mask)) < 12:
+                    core_mask = resized_mask
+                star_pixels = patch[core_mask].astype(np.float32)
+                star_pixels = star_pixels[np.max(star_pixels, axis=1) >= 32]
+                if star_pixels.shape[0] < 12:
+                    continue
         star_rgb = np.median(star_pixels, axis=0)
 
         # Sample a local ring, independently from the star mask. The backdrop
@@ -1096,11 +1110,12 @@ def detect_virtual_fatal_error(
     # can become too dim to sample for several seconds before returning green.
     candidate = white_start
 
-    # The user-provided reference reaches its green-star phase near 8–9s.
-    # Use a slightly forgiving window for capture scheduling and frame cadence.
+    # The white star is first detected at slightly different points on
+    # different PCs. Accept an earlier green return from 6.4s, but keep the
+    # blue alternative anchored to the original 7.0–8.35s confirmation window.
     target_window = [
         item for item in stable
-        if 7.0 <= item["elapsed_seconds"] <= 8.35
+        if 6.4 <= item["elapsed_seconds"] <= 8.35
     ]
     target_color_samples = [
         item for item in target_window
@@ -1112,7 +1127,10 @@ def detect_virtual_fatal_error(
     ]
     blue_samples = [
         item for item in target_window
-        if item["star_label"] == "blue"
+        if (
+            item["star_label"] == "blue"
+            and item["elapsed_seconds"] >= 7.0
+        )
     ]
     final_color_samples = green_samples + blue_samples
     final_color_ratio = (
