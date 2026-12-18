@@ -208,7 +208,8 @@ def _match_star(
     template_feature: np.ndarray | None = None,
     search_full_frame: bool = False,
     target_height_ratios=None,
-) -> tuple[float, tuple[int, int, int, int]] | None:
+    return_all_candidates: bool = False,
+):
     """Find a star by normalized edge shape; optionally search every frame edge."""
     if not isinstance(frame, np.ndarray) or frame.size == 0:
         return None
@@ -241,6 +242,7 @@ def _match_star(
     )
     best_score = -1.0
     best_box = None
+    candidates = []
 
     # Reveal stars can be much smaller than the Roll UI reference, especially
     # in windowed Roblox. Search small through large scales; the later star
@@ -263,16 +265,20 @@ def _match_star(
         )
         _minimum, maximum, _min_location, max_location = cv2.minMaxLoc(response)
         score = float(maximum)
+        match_x, match_y = max_location
+        box = (
+            left + match_x,
+            top + match_y,
+            target_width,
+            target_height,
+        )
+        candidates.append((score, box))
         if score > best_score:
-            match_x, match_y = max_location
             best_score = score
-            best_box = (
-                left + match_x,
-                top + match_y,
-                target_width,
-                target_height,
-            )
+            best_box = box
 
+    if return_all_candidates:
+        return candidates
     if best_box is None:
         return None
     return best_score, best_box
