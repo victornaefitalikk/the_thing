@@ -4490,16 +4490,16 @@ class JaneWindow(QMainWindow):
             size_line = f"Estimated download: about {estimate}"
 
         messages = update.get("commit_messages") or []
-        changes = "\\n".join(f"• {item}" for item in messages[:3])
+        changes = "\n".join(f"• {item}" for item in messages[:3])
         details = (
-            f"GitHub version: {update.get('remote_sha', '')[:7]}\\n"
-            f"Commits to install: {update.get('ahead_by', 'unknown')}\\n"
-            f"{size_line}\\n\\n"
+            f"GitHub version: {update.get('remote_sha', '')[:7]}\n"
+            f"Commits to install: {update.get('ahead_by', 'unknown')}\n"
+            f"{size_line}\n\n"
             "Jane will close, update its files, preserve your local aura library, "
             "and reopen automatically."
         )
         if changes:
-            details += f"\\n\\nWhat's included:\\n{changes}"
+            details += f"\n\nWhat's included:\n{changes}"
 
         dialog = QMessageBox(self)
         dialog.setWindowTitle("Jane update available")
@@ -4568,7 +4568,7 @@ class JaneWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.warning(
                 self, "Could not start updater",
-                f"Jane could not start its update helper.\\n\\n{exc}"
+                f"Jane could not start its update helper.\n\n{exc}"
             )
             return
 
