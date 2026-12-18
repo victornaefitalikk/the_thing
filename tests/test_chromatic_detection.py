@@ -141,6 +141,32 @@ class ChromaticDetectionTests(unittest.TestCase):
         self.assertGreaterEqual(result["hue_motion"], 36.0)
         self.assertGreaterEqual(result["sequential_hue_steps"], 4)
 
+    def test_fast_hue_sweep_samples_every_frame_with_local_tracking(self):
+        # Fast color changes must be sampled on every captured frame. The
+        # matcher should not need a full-window, multi-scale scan each time.
+        hues = range(0, 72, 4)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        result = detect_chromatic_star(
+            make_frames(colors),
+            template_image=self.template,
+            minimum_template_score=0.20,
+            include_diagnostics=True,
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result["color_frames"], len(colors))
+        self.assertEqual(result["matched_frames"], len(colors))
+        self.assertGreater(
+            result["tracking"]["local_track_matches"], 0, result
+        )
+        self.assertGreaterEqual(result["rgb_color_shift"], 72.0)
+        self.assertGreaterEqual(result["hue_motion"], 36.0)
+
     def test_chromatic_survives_frames_after_the_star_disappears(self):
         # A buffered reveal can contain many frames after the star fades.
         # Those unrelated frames must not drown out a complete color sweep.
