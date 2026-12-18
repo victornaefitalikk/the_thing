@@ -1,5 +1,7 @@
 import base64
 import ctypes
+import math
+import random
 import sys
 import time
 from datetime import datetime
@@ -692,7 +694,7 @@ def _is_local_daytime():
 
 
 class AmbientBackground(QWidget):
-    """Underwater ambience that shifts gently between local day and night."""
+    """Animated underwater ambience with local day/night lighting and bubbles."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -702,11 +704,81 @@ class AmbientBackground(QWidget):
         self._clock_timer.timeout.connect(self._refresh_time_of_day)
         self._clock_timer.start()
 
+        self._animation_elapsed = 0.0
+        self._last_animation_tick = time.monotonic()
+        self._bubble_particles = []
+        self._bubble_spawn_remaining = random.uniform(0.8, 2.0)
+        self._bubble_source = QPixmap(str(BASE_DIR / "bubbleas.png"))
+
+        # Keep the ambience smooth without repainting continuously when Jane
+        # is hidden. The bubble image is scaled only once, when each bubble spawns.
+        self._animation_timer = QTimer(self)
+        self._animation_timer.setInterval(40)
+        self._animation_timer.timeout.connect(self._advance_ambience)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._last_animation_tick = time.monotonic()
+        if not self._animation_timer.isActive():
+            self._animation_timer.start()
+
+    def hideEvent(self, event):
+        self._animation_timer.stop()
+        super().hideEvent(event)
+
     def _refresh_time_of_day(self):
         daytime = _is_local_daytime()
         if daytime != self._daytime:
             self._daytime = daytime
             self.update()
+
+    def _spawn_bubble(self):
+        if self._bubble_source.isNull() or len(self._bubble_particles) >= 7:
+            return
+
+        size = random.randint(14, 31)
+        bubble_pixmap = self._bubble_source.scaled(
+            size,
+            size,
+            Qt.KeepAspectRatio,
+            Qt.SmoothTransformation,
+        )
+        if bubble_pixmap.isNull():
+            return
+
+        self._bubble_particles.append({
+            "base_x": random.uniform(0.04, 0.96) * max(1, self.width()),
+            "y": float(self.height() + size),
+            "size": size,
+            "pixmap": bubble_pixmap,
+            "speed": random.uniform(17.0, 34.0),
+            "drift": random.uniform(5.0, 17.0),
+            "wobble": random.uniform(0.55, 1.05),
+            "phase": random.uniform(0.0, math.tau),
+            "age": 0.0,
+            "opacity": random.uniform(0.22, 0.38),
+        })
+
+    def _advance_ambience(self):
+        now = time.monotonic()
+        delta = max(0.0, min(0.12, now - self._last_animation_tick))
+        self._last_animation_tick = now
+        self._animation_elapsed += delta
+
+        self._bubble_spawn_remaining -= delta
+        if self._bubble_spawn_remaining <= 0.0:
+            self._spawn_bubble()
+            self._bubble_spawn_remaining = random.uniform(1.8, 3.4)
+
+        height = max(1, self.height())
+        alive = []
+        for bubble in self._bubble_particles:
+            bubble["age"] += delta
+            bubble["y"] -= bubble["speed"] * delta
+            if bubble["y"] + bubble["size"] >= -4:
+                alive.append(bubble)
+        self._bubble_particles = alive
+        self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -726,14 +798,34 @@ class AmbientBackground(QWidget):
             lower.setColorAt(1.0, QColor(19, 137, 174, 0))
             painter.fillRect(bounds, lower)
 
-            # Subtle broad shafts of sunlight entering from the ocean surface.
+            # Sun shafts breathe outward and inward like moving light through water.
             origin = QPointF(width * 0.79, -height * 0.06)
-            rays = [(0.46, 0.08, 0.61, 0.92, 15), (0.68, 0.12, 0.83, 0.88, 11), (0.88, 0.10, 0.98, 0.70, 8)]
-            for left, top, right, bottom, alpha in rays:
-                polygon = QPolygonF([origin, QPointF(width * left, height * top), QPointF(width * right, height * bottom)])
-                ray = QLinearGradient(origin, QPointF(width * right, height * bottom))
-                ray.setColorAt(0.0, QColor(147, 230, 244, alpha))
-                ray.setColorAt(0.55, QColor(98, 201, 226, alpha // 2))
+            rays = [
+                (0.46, 0.08, 0.61, 0.92, 0.006, 0.055, 15, 0.0),
+                (0.68, 0.12, 0.83, 0.88, 0.005, 0.043, 11, 1.1),
+                (0.88, 0.10, 0.98, 0.70, 0.004, 0.031, 8, 2.0),
+            ]
+            for top_x, top_y, bottom_x, bottom_y, top_width, bottom_width, alpha, phase in rays:
+                pulse = 0.5 + 0.5 * math.sin(
+                    self._animation_elapsed * (math.tau / 8.5) + phase
+                )
+                spread = 0.68 + 0.58 * pulse
+                top_center = width * top_x
+                bottom_center = width * bottom_x
+                top_half = width * top_width * spread
+                bottom_half = width * bottom_width * spread
+                bottom_point = QPointF(bottom_center, height * bottom_y)
+                polygon = QPolygonF([
+                    origin,
+                    QPointF(top_center - top_half, height * top_y),
+                    QPointF(bottom_center + bottom_half, height * bottom_y),
+                    QPointF(bottom_center - bottom_half, height * bottom_y),
+                    QPointF(top_center + top_half, height * top_y),
+                ])
+                ray = QLinearGradient(origin, bottom_point)
+                ray_alpha = int(alpha * (0.72 + 0.28 * pulse))
+                ray.setColorAt(0.0, QColor(147, 230, 244, ray_alpha))
+                ray.setColorAt(0.55, QColor(98, 201, 226, ray_alpha // 2))
                 ray.setColorAt(1.0, QColor(98, 201, 226, 0))
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(ray)
@@ -749,6 +841,30 @@ class AmbientBackground(QWidget):
             lower.setColorAt(0.0, QColor(0, 55, 102, 25))
             lower.setColorAt(1.0, QColor(0, 55, 102, 0))
             painter.fillRect(bounds, lower)
+
+        # The repository's glossy bubble texture rises slowly through the water.
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        for bubble in self._bubble_particles:
+            size = bubble["size"]
+            x = bubble["base_x"] + math.sin(
+                bubble["age"] * bubble["wobble"] + bubble["phase"]
+            ) * bubble["drift"]
+            y = bubble["y"]
+            fade_in = min(1.0, bubble["age"] / 0.65)
+            fade_out = min(
+                1.0,
+                max(0.0, (y + size) / max(1.0, height * 0.22)),
+            )
+            night_visibility = 0.58 if not self._daytime else 1.0
+            painter.save()
+            painter.setOpacity(
+                bubble["opacity"] * fade_in * fade_out * night_visibility
+            )
+            painter.drawPixmap(
+                QPointF(x - size / 2.0, y - size / 2.0),
+                bubble["pixmap"],
+            )
+            painter.restore()
         painter.end()
 
 
