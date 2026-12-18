@@ -1127,10 +1127,16 @@ def detect_virtual_fatal_error(
         accepted_match = None
         if best is not None:
             score, box, name, mask, crop = best
-            center = (
-                box[0] + box[2] / 2.0,
-                box[1] + box[3] / 2.0,
-            )
+            if tracked_core_offset is not None:
+                center = (
+                    box[0] + box[2] * (0.5 + tracked_core_offset[0]),
+                    box[1] + box[3] * (0.5 + tracked_core_offset[1]),
+                )
+            else:
+                center = (
+                    box[0] + box[2] / 2.0,
+                    box[1] + box[3] / 2.0,
+                )
             if score >= 0.34:
                 if tracked_center is None:
                     accepted_match = (score, box, name, mask, crop)
@@ -1317,6 +1323,13 @@ def detect_virtual_fatal_error(
             x = max(0, min(frame_width - width, x))
             y = max(0, min(frame_height - height, y))
             patch = frame[y:y + height, x:x + width, :3]
+            # The match box can be deliberately larger than the bright core.
+            # Track the same offset-adjusted point used for color sampling,
+            # not the geometric center of the empty template padding.
+            tracked_center = (
+                float(x) + width / 2.0,
+                float(y) + height / 2.0,
+            )
 
         # The opening phase is white only when white dominates the complete
         # star silhouette. Never classify a tiny white highlight as a white
@@ -1577,20 +1590,49 @@ def detect_virtual_fatal_error(
         [item["center"] for item in observations],
         dtype=np.float32,
     )
-    median_center = np.median(centers, axis=0)
     first_frame = next(
         item for item in frames
         if isinstance(item, np.ndarray) and item.ndim >= 2 and item.size
     )
     frame_height, frame_width = first_frame.shape[:2]
-    location_limit = max(18.0, min(frame_width, frame_height) * 0.12)
-    stable = [
-        item for item, center in zip(observations, centers)
-        if float(np.linalg.norm(center - median_center)) <= location_limit
+    # The reveal star may travel while growing. A global median rejects that
+    # valid motion, so validate continuity between successive tracked samples
+    # instead. The matcher already restricts each reacquisition around the
+    # previous core; this catches abrupt jumps to unrelated background stars.
+    location_limit = max(24.0, min(frame_width, frame_height) * 0.18)
+    stable = []
+    previous_center = None
+    for item, center in zip(observations, centers):
+        if (
+            previous_center is None
+            or float(np.linalg.norm(center - previous_center)) <= location_limit
+        ):
+            stable.append(item)
+            previous_center = center
+    result["position_tolerance_px"] = float(location_limit)
+    result["position_trace"] = [
+        {
+            "frame": int(item["frame"]),
+            "elapsed_seconds": round(float(item["elapsed_seconds"]), 3),
+            "center": [
+                round(float(value), 2) for value in item["center"]
+            ],
+            "box": [int(value) for value in item["box"]],
+        }
+        for item in observations[:64]
     ]
     if len(stable) < max(2, int(np.ceil(len(observations) * 0.70))):
-        result["reason"] = "star position was not stable enough across the sequence"
+        result["reason"] = (
+            "star track jumped too far between successive samples "
+            f"({len(stable)}/{len(observations)} continuous)"
+        )
+        attach_debug_frames(observations)
         return result
+    stable_centers = np.asarray(
+        [item["center"] for item in stable],
+        dtype=np.float32,
+    )
+    median_center = np.median(stable_centers, axis=0)
 
     sample_interval = max(0.001, float(sample_interval_seconds))
     for item in stable:
