@@ -855,7 +855,13 @@ class RevealTransitionTests(unittest.TestCase):
         )
         self.assertTrue(result["green_at_target"], result)
         self.assertGreaterEqual(result["green_window_samples"], 2)
-        self.assertGreaterEqual(result["white_to_green_rgb_shift"], 60.0)
+        if result["late_start"]:
+            self.assertTrue(result["growth_confirmed"], result)
+            self.assertGreaterEqual(result["size_growth_ratio"], 1.28)
+        else:
+            self.assertGreaterEqual(
+                result["white_to_green_rgb_shift"], 60.0
+            )
 
     def test_flat_colored_star_is_not_misreported_as_gradient(self):
         frame = np.zeros((240, 240, 3), dtype=np.uint8)
