@@ -316,6 +316,30 @@ def _sample_star_rgb(
     chromatic_hsv = selected_hsv[saturated]
     chromatic_rgb = selected_rgb[saturated]
 
+    # A white opening star can contain a few saturated anti-aliasing/noise
+    # pixels. When the full masked sample is still mostly neutral, prefer its
+    # bright neutral RGB values instead of assigning a meaningless hue to
+    # those isolated pixels.
+    if (
+        allow_white
+        and float(np.median(selected_hsv[:, 1])) < 48.0
+    ):
+        bright_neutral = (
+            (selected_hsv[:, 2] >= 145)
+            & (selected_hsv[:, 1] < 48)
+        )
+        neutral_rgb = selected_rgb[bright_neutral]
+        neutral_hsv = selected_hsv[bright_neutral]
+        if neutral_rgb.shape[0] >= 4:
+            mean_rgb = np.mean(neutral_rgb.astype(np.float32), axis=0)
+            median_saturation = float(np.median(neutral_hsv[:, 1]))
+            return (
+                [float(value) for value in mean_rgb],
+                None,
+                median_saturation,
+                [0.0] * 18,
+            )
+
     if chromatic_rgb.shape[0] >= 12:
         mean_rgb = np.mean(chromatic_rgb.astype(np.float32), axis=0)
         median_hue = float(np.median(chromatic_hsv[:, 0]))
