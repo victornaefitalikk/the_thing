@@ -103,18 +103,33 @@ def recognize_chromatic_or_library(
     frames,
     library=None,
     virtual_diagnostics=None,
+    frame_times=None,
+    white_reference=None,
 ):
-    """Run Chromatic recognition, then the ordinary local aura matcher."""
-    def attach_virtual_diagnostics(result):
-        if virtual_diagnostics is not None:
-            result["_virtual_fatal_error_diagnostics"] = virtual_diagnostics
-        return result
-
+    """Evaluate Chromatic first, then VFE, on the same reveal capture."""
     chromatic = detect_chromatic_star(
         frames,
         minimum_template_score=0.34,
         include_diagnostics=True,
     )
+    virtual_fatal = virtual_diagnostics
+    if virtual_fatal is None:
+        virtual_fatal = detect_virtual_fatal_error(
+            frames,
+            include_diagnostics=True,
+            sample_interval_seconds=0.05,
+            frame_timestamps_seconds=frame_times,
+            white_reference=white_reference,
+        )
+
+    saved_reference = (
+        virtual_fatal.get("_white_reference")
+        if isinstance(virtual_fatal, dict)
+        else None
+    ) or white_reference
+
+    # Chromatic has explicit priority. VFE is still evaluated on the same
+    # frames and kept as diagnostics, but cannot override a confirmed cycle.
     if chromatic.get("detected"):
         if library is not None:
             metadata = next(
@@ -127,18 +142,58 @@ def recognize_chromatic_or_library(
             if metadata is not None:
                 chromatic["tier"] = metadata.get("tier")
                 chromatic["rarity"] = metadata.get("rarity")
-        return attach_virtual_diagnostics(chromatic)
+        chromatic["_virtual_fatal_error_diagnostics"] = virtual_fatal
+        chromatic["_virtual_fatal_error_reference"] = saved_reference
+        return chromatic
 
-    # A strong multi-color RGB trace is Chromatic-like evidence. Do not pass
-    # these frames to the ordinary matcher, which could mislabel the aura.
+    if virtual_fatal.get("detected"):
+        result = {
+            "name": "Virtual: Fatal Error",
+            "tier": None,
+            "rarity": None,
+            "recognition_basis": "virtual_fatal_error_sequence",
+            "confidence": virtual_fatal.get("confidence", 0.98),
+            "visual_score": virtual_fatal.get("confidence", 0.98),
+            "stability": 1.0,
+            "votes": virtual_fatal.get("votes", 0),
+            "samples": virtual_fatal.get("samples", len(frames)),
+            "virtual_sequence": virtual_fatal,
+            "_chromatic_diagnostics": chromatic,
+        }
+        if library is not None:
+            metadata = next(
+                (
+                    aura for aura in library.auras
+                    if str(aura.get("name", "")).casefold()
+                    in ("virtual: fatal error", "virtual fatal error")
+                ),
+                None,
+            )
+            if metadata is not None:
+                result["tier"] = metadata.get("tier")
+                result["rarity"] = metadata.get("rarity")
+        return result
+
+    # Only an early, non-final VFE candidate arms the delayed live capture.
+    # When a completed diagnostic is supplied, don't arm the same check again.
+    if virtual_diagnostics is None and virtual_fatal.get("candidate"):
+        return {
+            "name": None,
+            "_virtual_fatal_error_candidate": True,
+            "_virtual_fatal_error_diagnostics": virtual_fatal,
+            "_virtual_fatal_error_reference": saved_reference,
+            "_chromatic_diagnostics": chromatic,
+        }
+
     if chromatic.get("chromatic_candidate"):
         chromatic["reason"] = (
-            "strong RGB color cycling detected; ordinary aura fallback suppressed"
+            "strong RGB color cycling detected; waiting for full Chromatic confirmation"
         )
-        return attach_virtual_diagnostics({
+        return {
             "name": None,
             "_chromatic_diagnostics": chromatic,
-        })
+            "_virtual_fatal_error_diagnostics": virtual_fatal,
+        }
 
     # Ordinary aura matching is safe only after Chromatic-like cycling has
     # been ruled out. The local library must never award Chromatic by itself.
@@ -149,17 +204,20 @@ def recognize_chromatic_or_library(
                 chromatic["reason"] = (
                     "ordinary color match is not enough to confirm Chromatic"
                 )
-                return attach_virtual_diagnostics({
+                return {
                     "name": None,
                     "_chromatic_diagnostics": chromatic,
-                })
+                    "_virtual_fatal_error_diagnostics": virtual_fatal,
+                }
             ordinary["_chromatic_diagnostics"] = chromatic
-            return attach_virtual_diagnostics(ordinary)
+            ordinary["_virtual_fatal_error_diagnostics"] = virtual_fatal
+            return ordinary
 
-    return attach_virtual_diagnostics({
+    return {
         "name": None,
         "_chromatic_diagnostics": chromatic,
-    })
+        "_virtual_fatal_error_diagnostics": virtual_fatal,
+    }
 
 
 
