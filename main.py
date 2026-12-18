@@ -2022,7 +2022,9 @@ class JaneWindow(QMainWindow):
         self.roblox_timer.start()
 
         self.roll_detection_timer = QTimer(self)
-        self.roll_detection_timer.setInterval(380)
+        # Analyze the 50ms pre-roll more often so the opening white star is
+        # acted on promptly instead of waiting for the next long UI poll.
+        self.roll_detection_timer.setInterval(150)
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
 
         self.star_scan_capture_timer = QTimer(self)
