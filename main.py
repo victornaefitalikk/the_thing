@@ -1059,8 +1059,8 @@ class AmbientBackground(QWidget):
         night_amount = 1.0 - self._daylight_level
         if night_amount > 0.05 and not self._abyssal_source.isNull():
             self._abyssal_afterimage_spawn_elapsed += delta
-            if self._abyssal_afterimage_spawn_elapsed >= 0.16:
-                self._abyssal_afterimage_spawn_elapsed %= 0.16
+            if self._abyssal_afterimage_spawn_elapsed >= 0.10:
+                self._abyssal_afterimage_spawn_elapsed %= 0.10
                 breathing = 1.0 + 0.014 * math.sin(
                     self._animation_elapsed * 0.17
                 )
@@ -1071,8 +1071,8 @@ class AmbientBackground(QWidget):
                     "rotation": self._animation_elapsed * 5.0,
                     "scale": breathing,
                     "age": 0.0,
-                    "duration": 0.78,
-                    "opacity": 0.042 * night_amount,
+                    "duration": 1.00,
+                    "opacity": 0.072 * night_amount,
                 })
             for afterimage in self._abyssal_afterimages:
                 afterimage["age"] += delta
@@ -1450,8 +1450,8 @@ class AmbientBackground(QWidget):
             # shards are pre-positioned around it before the whole assembly
             # rotates, so no individual image can orbit around its own center.
             if not self._abyssal_source.isNull():
-                target_width = max(1, int(width * 0.82))
-                target_height = max(1, int(height * 0.94))
+                target_width = max(1, int(width * 0.94))
+                target_height = max(1, int(height * 1.08))
                 target_size = (target_width, target_height)
                 if target_size != self._abyssal_scaled_size:
                     # Cache the scaled shard geometry on resize. Leave a
@@ -1460,9 +1460,9 @@ class AmbientBackground(QWidget):
                     shard_height = max(
                         1,
                         int(min(
-                            target_height * 0.40,
-                            target_width * 0.70,
-                            radius_limit * 0.78,
+                            target_height * 0.46,
+                            target_width * 0.82,
+                            radius_limit * 0.90,
                         )),
                     )
                     self._abyssal_shard_pixmap = self._abyssal_source.scaled(
@@ -1481,7 +1481,7 @@ class AmbientBackground(QWidget):
                     # leaves a small gap even along the two diagonal shards.
                     self._abyssal_shard_center_offset = (
                         shard.height() / 2.0
-                        + self._abyssal_hub_side * 0.56
+                        + self._abyssal_hub_side * 0.30
                     )
                     self._abyssal_scaled_size = target_size
 
@@ -1555,7 +1555,7 @@ class AmbientBackground(QWidget):
                         )
                         painter.save()
                         painter.setOpacity(
-                            afterimage["opacity"] * fade * fade
+                            afterimage["opacity"] * fade
                         )
                         painter.translate(
                             afterimage["center_x"],
