@@ -77,7 +77,7 @@ def _is_local_library_path(path: str) -> bool:
 
 
 def _is_generated_local_path(path: str) -> bool:
-    normalized = path.replace("\\\\", "/").strip().strip('"')
+    normalized = path.replace(chr(92), "/").strip().strip("'")
     parts = normalized.split("/")
     return (
         "__pycache__" in parts
