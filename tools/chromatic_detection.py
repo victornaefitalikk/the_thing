@@ -74,10 +74,12 @@ def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
         return None
 
     softened = cv2.GaussianBlur(gray, (5, 5), 0)
-    roi_left = int(width * 0.25)
-    roi_right = int(width * 0.75)
-    roi_top = int(height * 0.15)
-    roi_bottom = int(height * 0.82)
+    # The star may be offset inside the game window. Search almost the
+    # entire image; the largest bright component still wins over tiny specks.
+    roi_left = int(width * 0.05)
+    roi_right = int(width * 0.95)
+    roi_top = int(height * 0.05)
+    roi_bottom = int(height * 0.95)
     roi = softened[roi_top:roi_bottom, roi_left:roi_right]
     if roi.size == 0:
         return None
@@ -102,7 +104,7 @@ def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
         distance = float(np.linalg.norm(
             (point - center) / np.array([roi_w, roi_h], dtype=np.float32)
         ))
-        candidates.append((area / (1.0 + 12.0 * distance), index))
+        candidates.append((area / (1.0 + 4.0 * distance), index))
 
     if not candidates:
         return None
