@@ -207,6 +207,7 @@ def _match_star(
     template_crop: np.ndarray,
     template_feature: np.ndarray | None = None,
     search_full_frame: bool = False,
+    target_height_ratios=None,
 ) -> tuple[float, tuple[int, int, int, int]] | None:
     """Find a star by normalized edge shape; optionally search every frame edge."""
     if not isinstance(frame, np.ndarray) or frame.size == 0:
@@ -244,7 +245,8 @@ def _match_star(
     # Reveal stars can be much smaller than the Roll UI reference, especially
     # in windowed Roblox. Search small through large scales; the later star
     # silhouette check rejects unrelated shapes.
-    for target_height_ratio in (0.06, 0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66):
+    ratios = target_height_ratios or (0.06, 0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66)
+    for target_height_ratio in ratios:
         target_height = max(24, int(round(frame_height * target_height_ratio)))
         scale = target_height / float(template_height)
         target_width = max(24, int(round(template_width * scale)))
