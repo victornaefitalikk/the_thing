@@ -442,7 +442,7 @@ class RevealTransitionTests(unittest.TestCase):
             ])
         base_points = np.asarray(points, dtype=np.float32)
         scaled_points = (
-            base_points - np.array([80.0, 80.0], dtype=np.float32)
+            base_points - np.array([500.0, 180.0], dtype=np.float32)
         ) * (66.0 / 160.0)
         polygon = np.round(
             scaled_points + np.array([500.0, 180.0], dtype=np.float32)
