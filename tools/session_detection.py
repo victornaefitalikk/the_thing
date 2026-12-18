@@ -490,6 +490,19 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         target_size,
         interpolation=cv2.INTER_NEAREST,
     ) > 0
+    # Compare shapes after aligning their centers. This avoids rejecting a
+    # real star merely because its core is offset inside the matched box.
+    shift_x = int(round((center_x - patch_w / 2.0) / max(1.0, patch_w) * target_size[0]))
+    shift_y = int(round((center_y - patch_h / 2.0) / max(1.0, patch_h) * target_size[1]))
+    translation = np.float32([[1, 0, shift_x], [0, 1, shift_y]])
+    expected = cv2.warpAffine(
+        expected.astype(np.uint8),
+        translation,
+        target_size,
+        flags=cv2.INTER_NEAREST,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    ) > 0
     actual_full = np.zeros((patch_h, patch_w), dtype=np.uint8)
     cv2.drawContours(actual_full, [contour], -1, 1, thickness=-1)
     actual = cv2.resize(
