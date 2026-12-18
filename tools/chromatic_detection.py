@@ -674,6 +674,8 @@ def detect_chromatic_star(
         "rgb_color_path": 0.0,
         "rgb_color_steps": 0,
         "chromatic_candidate": False,
+        "template_variant": None,
+        "silhouette_rejections": 0,
         "rgb_trace": [],
         "frame_trace": [],
         "thresholds": {
