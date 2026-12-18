@@ -436,9 +436,9 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     valid = (
         4 <= int(radial_points) <= 10
         and precision >= 0.42
-        and recall >= 0.42
+        and recall >= 0.30
         and iou >= 0.20
-        and similarity >= 0.34
+        and similarity >= 0.40
     )
     result.update({
         "valid": bool(valid),
@@ -618,6 +618,7 @@ def detect_virtual_fatal_error(
     frames: list[np.ndarray],
     template_images=None,
     include_diagnostics: bool = True,
+    sample_interval_seconds: float = 1.0 / 30.0,
 ) -> dict:
     """Recognize the ordered Virtual: Fatal Error reveal sequence.
 
@@ -714,7 +715,30 @@ def detect_virtual_fatal_error(
                 ]
             )
             for name, crop, mask in search_templates:
-                match = _match_star(frame, crop, search_full_frame=True)
+                elapsed = frame_index * max(
+                    0.001, float(sample_interval_seconds)
+                )
+                if elapsed < 1.15:
+                    phase_ratios = (
+                        0.04, 0.055, 0.075, 0.10, 0.14,
+                        0.20, 0.28, 0.38, 0.52, 0.68,
+                    )
+                elif elapsed < 2.65:
+                    phase_ratios = (
+                        0.06, 0.09, 0.12, 0.16, 0.22,
+                        0.30, 0.40, 0.52, 0.66,
+                    )
+                else:
+                    phase_ratios = (
+                        0.10, 0.14, 0.18, 0.24, 0.32,
+                        0.42, 0.55, 0.68, 0.78,
+                    )
+                match = _match_star(
+                    frame,
+                    crop,
+                    search_full_frame=True,
+                    target_height_ratios=phase_ratios,
+                )
                 if match is not None and (best is None or match[0] > best[0]):
                     best = (match[0], match[1], name, mask, crop)
 
@@ -806,15 +830,17 @@ def detect_virtual_fatal_error(
                         resized_mask & (core_gray.astype(np.float32) >= core_cutoff)
                     )
                     if core_x.size >= 4:
+                        # Store the anchor as a normalized offset so it
+                        # follows the star as the detected box grows.
                         tracked_core_offset = (
-                            float(np.mean(core_x) - width / 2.0),
-                            float(np.mean(core_y) - height / 2.0),
+                            float(np.mean(core_x) / max(1.0, width) - 0.5),
+                            float(np.mean(core_y) / max(1.0, height) - 0.5),
                         )
 
         if tracked_core_offset is not None:
             offset_x, offset_y = tracked_core_offset
-            x = int(round(x + offset_x))
-            y = int(round(y + offset_y))
+            x = int(round(x + offset_x * width))
+            y = int(round(y + offset_y * height))
             x = max(0, min(frame_width - width, x))
             y = max(0, min(frame_height - height, y))
             patch = frame[y:y + height, x:x + width, :3]
