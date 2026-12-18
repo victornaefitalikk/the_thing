@@ -287,8 +287,14 @@ def _sample_star_rgb(
     frame: np.ndarray,
     box: tuple[int, int, int, int],
     template_mask: np.ndarray,
-) -> tuple[list[float], float, float, list[float]] | None:
-    """Read RGB only from pixels corresponding to the star's template silhouette."""
+    allow_white: bool = False,
+) -> tuple[list[float], float | None, float, list[float]] | None:
+    """Read RGB from the star silhouette, optionally accepting a white star.
+
+    Chromatic recognition keeps its saturated-pixel requirement. The manual
+    inspector can opt into a bright, low-saturation fallback so a white
+    opening star still produces an RGB sample even though its hue is undefined.
+    """
     x, y, width, height = box
     patch = frame[y:y + height, x:x + width]
     if patch.size == 0 or patch.ndim != 3 or patch.shape[2] < 3:
@@ -307,23 +313,46 @@ def _sample_star_rgb(
     selected_hsv = hsv[mask]
     selected_rgb = rgb[mask]
     saturated = selected_hsv[:, 1] >= 48
-    selected_hsv = selected_hsv[saturated]
-    selected_rgb = selected_rgb[saturated]
-    if selected_rgb.shape[0] < 12:
+    chromatic_hsv = selected_hsv[saturated]
+    chromatic_rgb = selected_rgb[saturated]
+
+    if chromatic_rgb.shape[0] >= 12:
+        mean_rgb = np.mean(chromatic_rgb.astype(np.float32), axis=0)
+        median_hue = float(np.median(chromatic_hsv[:, 0]))
+        median_saturation = float(np.median(chromatic_hsv[:, 1]))
+        hue_histogram = np.histogram(
+            chromatic_hsv[:, 0], bins=18, range=(0, 180)
+        )[0].astype(np.float32)
+        hue_histogram /= max(1.0, float(hue_histogram.sum()))
+        return (
+            [float(value) for value in mean_rgb],
+            median_hue,
+            median_saturation,
+            [float(value) for value in hue_histogram],
+        )
+
+    if not allow_white:
         return None
 
-    mean_rgb = np.mean(selected_rgb.astype(np.float32), axis=0)
-    median_hue = float(np.median(selected_hsv[:, 0]))
-    median_saturation = float(np.median(selected_hsv[:, 1]))
-    hue_histogram = np.histogram(
-        selected_hsv[:, 0], bins=18, range=(0, 180)
-    )[0].astype(np.float32)
-    hue_histogram /= max(1.0, float(hue_histogram.sum()))
+    # White/light-gray star pixels have little useful hue information, but
+    # their RGB values are still meaningful for inspection. Restrict the
+    # fallback to bright, weakly saturated pixels inside the star mask.
+    bright_neutral = (
+        (selected_hsv[:, 2] >= 145)
+        & (selected_hsv[:, 1] < 48)
+    )
+    neutral_rgb = selected_rgb[bright_neutral]
+    neutral_hsv = selected_hsv[bright_neutral]
+    if neutral_rgb.shape[0] < 4:
+        return None
+
+    mean_rgb = np.mean(neutral_rgb.astype(np.float32), axis=0)
+    median_saturation = float(np.median(neutral_hsv[:, 1]))
     return (
         [float(value) for value in mean_rgb],
-        median_hue,
+        None,
         median_saturation,
-        [float(value) for value in hue_histogram],
+        [0.0] * 18,
     )
 
 
@@ -409,12 +438,26 @@ def inspect_star_frame(
         cv2.FONT_HERSHEY_SIMPLEX, max(0.55, min(frame.shape[:2]) / 1000.0),
         (70, 235, 145), 2, cv2.LINE_AA,
     )
-    sample = _sample_star_rgb(frame, box, _make_star_mask(matched_template))
+    # Inspect star should report a white opening star even when its pixels
+    # have too little saturation to define a meaningful hue.
+    sample = _sample_star_rgb(
+        frame,
+        box,
+        _make_star_mask(matched_template),
+        allow_white=True,
+    )
     if sample is not None:
         result.update({
             "rgb": [int(round(value)) for value in sample[0]],
-            "hue": float(sample[1]),
+            "hue": (
+                float(sample[1]) if sample[1] is not None else None
+            ),
             "saturation": float(sample[2]),
+            "sample_kind": (
+                "saturated star color"
+                if sample[1] is not None
+                else "bright white/neutral star pixels"
+            ),
         })
     else:
         result["reason"] += " · color sample unavailable"
