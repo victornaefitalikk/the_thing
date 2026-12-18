@@ -3443,7 +3443,7 @@ class JaneWindow(QMainWindow):
         elapsed = time.monotonic() - self._aura_reveal_started_at
         if (
             elapsed >= self._virtual_fatal_error_buffer_deadline
-            or len(self._virtual_fatal_error_frames) >= 240
+            or len(self._virtual_fatal_error_frames) >= 300
         ):
             self._virtual_fatal_error_buffering = False
             if not self._virtual_fatal_error_pending:
@@ -3753,7 +3753,7 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_frame_times = list(frame_times)
         self._virtual_fatal_error_buffering = True
         self._virtual_fatal_error_buffer_deadline = (
-            self._aura_reveal_started_at + 10.5
+            self._aura_reveal_started_at + 13.2
         )
         self.aura_capture_timer.setInterval(
             self._virtual_fatal_error_capture_interval_ms
