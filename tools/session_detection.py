@@ -274,7 +274,7 @@ def detect_star_cutscene(
     smooth_colored_backdrop = (
         background_edge_ratio <= 0.085
         and background_std <= 48.0
-        and star_contrast >= 18.0
+        and star_contrast >= 12.0
     )
     conditions = dark_backdrop or smooth_colored_backdrop
     result["detected"] = bool(conditions)
@@ -845,30 +845,31 @@ def detect_virtual_fatal_error(
             y = max(0, min(frame_height - height, y))
             patch = frame[y:y + height, x:x + width, :3]
 
-        # Read the star's bright central core, not the colored glow along
-        # its long rays. This is especially important while the background
-        # tint and surrounding effects change independently.
-        yy, xx = np.ogrid[:height, :width]
-        nx = (xx - (width - 1) / 2.0) / max(1.0, width * 0.5)
-        ny = (yy - (height - 1) / 2.0) / max(1.0, height * 0.5)
-        core_region = (nx * nx + ny * ny) <= (0.34 * 0.34)
-        core_mask = resized_mask & core_region
-        if int(np.count_nonzero(core_mask)) < 12:
-            core_mask = resized_mask
-
-        star_pixels = patch[core_mask].astype(np.float32)
-        star_pixels = star_pixels[np.max(star_pixels, axis=1) >= 32]
-        if star_pixels.shape[0] < 12:
-            continue
-        luminance = (
-            0.2126 * star_pixels[:, 0]
-            + 0.7152 * star_pixels[:, 1]
-            + 0.0722 * star_pixels[:, 2]
+        # Sample the saturated pixels across the star silhouette, including
+        # its rays. The center can stay dark/green while the rays carry the
+        # blue/red flicker that identifies Virtual: Fatal Error.
+        star_hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+        chromatic_star_mask = (
+            resized_mask
+            & (star_hsv[:, :, 1] >= 42)
+            & (star_hsv[:, :, 2] >= 20)
         )
-        brightest_cutoff = float(np.percentile(luminance, 90.0))
-        bright_core = star_pixels[luminance >= brightest_cutoff]
-        if bright_core.shape[0] >= 12:
-            star_pixels = bright_core
+        if int(np.count_nonzero(chromatic_star_mask)) >= 12:
+            star_pixels = patch[chromatic_star_mask].astype(np.float32)
+        else:
+            # Fall back to the compact center for bright white or low-saturation
+            # opening frames, then use the full template mask if it is too small.
+            yy, xx = np.ogrid[:height, :width]
+            nx = (xx - (width - 1) / 2.0) / max(1.0, width * 0.5)
+            ny = (yy - (height - 1) / 2.0) / max(1.0, height * 0.5)
+            core_region = (nx * nx + ny * ny) <= (0.34 * 0.34)
+            core_mask = resized_mask & core_region
+            if int(np.count_nonzero(core_mask)) < 12:
+                core_mask = resized_mask
+            star_pixels = patch[core_mask].astype(np.float32)
+            star_pixels = star_pixels[np.max(star_pixels, axis=1) >= 32]
+            if star_pixels.shape[0] < 12:
+                continue
         star_rgb = np.median(star_pixels, axis=0)
 
         # Sample a local ring, independently from the star mask. The backdrop
@@ -904,7 +905,9 @@ def detect_virtual_fatal_error(
             "frame": frame_index,
             "center": tracked_center,
             "score": float(tracked_score),
-            "star_label": _classify_virtual_fatal_color(star_rgb),
+            "star_label": _classify_virtual_fatal_color(
+                star_rgb, allow_dark=True
+            ),
             "background_label": _classify_virtual_fatal_color(
                 background_rgb, allow_dark=True
             ),
