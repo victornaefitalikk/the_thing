@@ -1373,9 +1373,9 @@ class AmbientBackground(QWidget):
                     QColor(190, 111, 70),
                     warmth,
                 )
-                pool_core.setAlpha(round(72 * daylight))
-                pool_mid.setAlpha(round(43 * daylight))
-                pool_edge.setAlpha(round(18 * daylight))
+                pool_core.setAlpha(round((58 + 14 * warmth) * daylight))
+                pool_mid.setAlpha(round((34 + 9 * warmth) * daylight))
+                pool_edge.setAlpha(round((12 + 6 * warmth) * daylight))
                 pool.setColorAt(0.0, pool_core)
                 pool.setColorAt(0.28, pool_mid)
                 pool.setColorAt(0.68, pool_edge)
