@@ -141,6 +141,30 @@ class ChromaticDetectionTests(unittest.TestCase):
         self.assertGreaterEqual(result["hue_motion"], 36.0)
         self.assertGreaterEqual(result["sequential_hue_steps"], 4)
 
+    def test_chromatic_survives_frames_after_the_star_disappears(self):
+        # A buffered reveal can contain many frames after the star fades.
+        # Those unrelated frames must not drown out a complete color sweep.
+        hues = range(0, 80, 4)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        frames = make_frames(colors)
+        hidden_frame = np.full_like(frames[0], 18)
+        frames.extend([hidden_frame.copy() for _ in range(60)])
+
+        result = detect_chromatic_star(
+            frames,
+            template_image=self.template,
+            minimum_template_score=0.20,
+            include_diagnostics=True,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["stable_frames"], 10)
+
     def test_repository_template_detects_smooth_rgb_sweep(self):
         # Exercise the exact startemplate.png committed by the user, rather
         # than only a synthetic template with a different star silhouette.
