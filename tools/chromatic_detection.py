@@ -241,8 +241,10 @@ def _match_star(
     best_score = -1.0
     best_box = None
 
-    # Use a wide scale range because Roblox UI scaling and capture dimensions vary.
-    for target_height_ratio in (0.18, 0.26, 0.34, 0.42, 0.50, 0.58, 0.66):
+    # Reveal stars can be much smaller than the Roll UI reference, especially
+    # in windowed Roblox. Search small through large scales; the later star
+    # silhouette check rejects unrelated shapes.
+    for target_height_ratio in (0.06, 0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66):
         target_height = max(24, int(round(frame_height * target_height_ratio)))
         scale = target_height / float(template_height)
         target_width = max(24, int(round(template_width * scale)))
