@@ -371,7 +371,10 @@ def install_update(repo_path: str | Path, expected_sha: str) -> str:
                 "This update is not a safe fast-forward. No project files were replaced."
             )
 
-        _run_git(root, "merge", "--ff-only", "FETCH_HEAD", timeout=120)
+        # The library directory is safely backed up outside the checkout, so a
+        # hard reset is safe here and cannot be blocked by the temporarily moved
+        # tracked library files. An ancestry check above restricts it to a fast-forward.
+        _run_git(root, "reset", "--hard", "FETCH_HEAD", timeout=120)
 
         if library_moved:
             if library_path.exists():
