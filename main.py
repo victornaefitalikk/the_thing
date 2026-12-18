@@ -694,12 +694,25 @@ def _is_local_daytime():
     return 7 <= datetime.now().astimezone().hour < 19
 
 
+def _daytime_for_mode(mode):
+    """Resolve the selected ambience mode into a day/night state."""
+    if mode == "day":
+        return True
+    if mode == "night":
+        return False
+    return _is_local_daytime()
+
+
 class AmbientBackground(QWidget):
     """Animated underwater ambience with local day/night lighting and bubbles."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, time_mode="real_time"):
         super().__init__(parent)
-        self._daytime = _is_local_daytime()
+        self._time_mode = (
+            time_mode if time_mode in ("real_time", "day", "night")
+            else "real_time"
+        )
+        self._daytime = _daytime_for_mode(self._time_mode)
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(60_000)
         self._clock_timer.timeout.connect(self._refresh_time_of_day)
@@ -854,8 +867,15 @@ class AmbientBackground(QWidget):
         self._animation_timer.stop()
         super().hideEvent(event)
 
+    def set_time_mode(self, mode):
+        if mode not in ("real_time", "day", "night"):
+            return False
+        self._time_mode = mode
+        self._refresh_time_of_day()
+        return True
+
     def _refresh_time_of_day(self):
-        daytime = _is_local_daytime()
+        daytime = _daytime_for_mode(self._time_mode)
         if daytime != self._daytime:
             self._daytime = daytime
             if daytime:
@@ -1052,13 +1072,15 @@ class AmbientBackground(QWidget):
                 QPointF(0.0, 0.0),
                 QPointF(0.0, surface_depth * 1.35),
             )
-            surface_gradient.setColorAt(0.0, QColor(91, 211, 230, 112))
-            surface_gradient.setColorAt(0.42, QColor(28, 139, 174, 92))
-            surface_gradient.setColorAt(1.0, QColor(9, 75, 111, 12))
+            # Keep the water body almost invisible; the thin moving contours
+            # are what should define the surface, not a large filled cyan band.
+            surface_gradient.setColorAt(0.0, QColor(91, 211, 230, 16))
+            surface_gradient.setColorAt(0.42, QColor(28, 139, 174, 8))
+            surface_gradient.setColorAt(1.0, QColor(9, 75, 111, 0))
             painter.fillPath(surface_path, surface_gradient)
 
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(QColor(163, 239, 247, 112), 2.0))
+            painter.setPen(QPen(QColor(163, 239, 247, 98), 1.7))
             painter.drawPath(surface_line)
 
             # A second broken reflection makes the surface look glossy, not flat.
@@ -1074,7 +1096,7 @@ class AmbientBackground(QWidget):
                     reflection_started = True
                 else:
                     reflection.lineTo(float(x), y)
-            painter.setPen(QPen(QColor(184, 246, 250, 48), 1.1))
+            painter.setPen(QPen(QColor(184, 246, 250, 35), 1.0))
             painter.drawPath(reflection)
 
             # Light pools spread where each beam reaches deeper water.
@@ -1241,18 +1263,29 @@ class AmbientBackground(QWidget):
 class GradientPanel(QFrame):
     """Hero panel that follows the local day/night ocean palette."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, time_mode="real_time"):
         super().__init__(parent)
         self.setObjectName("Hero")
         self.setAttribute(Qt.WA_StyledBackground, False)
-        self._daytime = _is_local_daytime()
+        self._time_mode = (
+            time_mode if time_mode in ("real_time", "day", "night")
+            else "real_time"
+        )
+        self._daytime = _daytime_for_mode(self._time_mode)
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(60_000)
         self._clock_timer.timeout.connect(self._refresh_time_of_day)
         self._clock_timer.start()
 
+    def set_time_mode(self, mode):
+        if mode not in ("real_time", "day", "night"):
+            return False
+        self._time_mode = mode
+        self._refresh_time_of_day()
+        return True
+
     def _refresh_time_of_day(self):
-        daytime = _is_local_daytime()
+        daytime = _daytime_for_mode(self._time_mode)
         if daytime != self._daytime:
             self._daytime = daytime
             self.update()
@@ -1288,6 +1321,14 @@ class JaneWindow(QMainWindow):
         self.nav_buttons = []
         self.hero_panel = None
         self.user_settings = QSettings("Jane", "JaneDesktop")
+        self._appearance_mode = self.user_settings.value(
+            "appearance/time_mode", "real_time", type=str
+        )
+        if self._appearance_mode not in ("real_time", "day", "night"):
+            self._appearance_mode = "real_time"
+        self.ambient_background = None
+        self.appearance_mode_buttons = {}
+        self.appearance_mode_note = None
         self._roblox_parked = self.user_settings.value(
             "roblox/parked", False, type=bool
         )
@@ -1369,7 +1410,8 @@ class JaneWindow(QMainWindow):
         self._intro_animations = []
         self._window_fade_animation = None
 
-        root = AmbientBackground()
+        root = AmbientBackground(time_mode=self._appearance_mode)
+        self.ambient_background = root
         root_layout = QHBoxLayout(root)
         root_layout.setContentsMargins(14, 14, 14, 14)
         root_layout.setSpacing(14)
@@ -3437,6 +3479,35 @@ class JaneWindow(QMainWindow):
         self.aura_result_label.setText(f"Aura verification failed: {message}")
         self.set_monitor_status("Aura verification failed")
 
+    def _refresh_appearance_mode_note(self):
+        if self.appearance_mode_note is None:
+            return
+        descriptions = {
+            "real_time": "Real time follows your computer's clock (07:00–18:59 is day).",
+            "day": "Day is locked on: sunlight, brighter water and no night fish.",
+            "night": "Night is locked on: the abyss background and occasional fish appear.",
+        }
+        self.appearance_mode_note.setText(
+            descriptions.get(self._appearance_mode, descriptions["real_time"])
+        )
+
+    def set_appearance_mode(self, mode):
+        if mode not in ("real_time", "day", "night"):
+            return
+
+        self._appearance_mode = mode
+        if self.ambient_background is not None:
+            self.ambient_background.set_time_mode(mode)
+        if self.hero_panel is not None:
+            self.hero_panel.set_time_mode(mode)
+
+        self.user_settings.setValue("appearance/time_mode", mode)
+        self.user_settings.sync()
+
+        for button_mode, button in self.appearance_mode_buttons.items():
+            button.setChecked(button_mode == mode)
+        self._refresh_appearance_mode_note()
+
     def save_macro_configuration(self):
         self.user_settings.setValue(
             "macro/notify_roll", self.notify_roll_checkbox.isChecked()
@@ -3605,7 +3676,7 @@ class JaneWindow(QMainWindow):
         layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(14)
 
-        hero = GradientPanel()
+        hero = GradientPanel(time_mode=self._appearance_mode)
         self.hero_panel = hero
         hero_layout = QHBoxLayout(hero)
         hero_layout.setContentsMargins(24, 22, 24, 22)
@@ -3924,6 +3995,39 @@ class JaneWindow(QMainWindow):
         card_layout.setContentsMargins(22, 20, 22, 20)
         card_layout.setSpacing(14)
 
+        appearance_title = QLabel("Ocean ambience")
+        appearance_title.setObjectName("CardTitle")
+        appearance_note = QLabel(
+            "Choose real-time lighting or force the scene to day or night."
+        )
+        appearance_note.setObjectName("Muted")
+        appearance_note.setWordWrap(True)
+
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(8)
+        mode_options = (
+            ("real_time", "☀☾  Real time"),
+            ("day", "☀  Day"),
+            ("night", "☾  Night"),
+        )
+        for mode, label in mode_options:
+            mode_button = QPushButton(label)
+            mode_button.setObjectName("AppearanceModeButton")
+            mode_button.setCheckable(True)
+            mode_button.setMinimumHeight(40)
+            mode_button.setCursor(Qt.PointingHandCursor)
+            mode_button.setChecked(self._appearance_mode == mode)
+            mode_button.clicked.connect(
+                lambda checked=False, selected=mode:
+                    self.set_appearance_mode(selected)
+            )
+            self.appearance_mode_buttons[mode] = mode_button
+            mode_row.addWidget(mode_button, 1)
+
+        self.appearance_mode_note = QLabel()
+        self.appearance_mode_note.setObjectName("SmallMuted")
+        self._refresh_appearance_mode_note()
+
         title = QLabel("Macro configuration")
         title.setObjectName("CardTitle")
         note = QLabel(
@@ -3993,6 +4097,11 @@ class JaneWindow(QMainWindow):
         save_button.setFixedWidth(190)
         save_button.clicked.connect(self.save_macro_configuration)
 
+        card_layout.addWidget(appearance_title)
+        card_layout.addWidget(appearance_note)
+        card_layout.addLayout(mode_row)
+        card_layout.addWidget(self.appearance_mode_note)
+        card_layout.addSpacing(6)
         card_layout.addWidget(title)
         card_layout.addWidget(note)
         card_layout.addSpacing(8)
@@ -4185,6 +4294,30 @@ class JaneWindow(QMainWindow):
                 font-size: 8pt;
                 font-weight: 650;
                 letter-spacing: 0.5px;
+            }
+            #AppearanceModeButton {
+                background: rgba(8, 31, 45, 150);
+                color: #9bb9c9;
+                border: 1px solid #1c4a61;
+                border-radius: 9px;
+                padding: 9px 10px;
+                font-weight: 650;
+            }
+            #AppearanceModeButton:hover {
+                background: rgba(19, 65, 87, 205);
+                border-color: #347b99;
+                color: #e8faff;
+            }
+            #AppearanceModeButton:checked {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 #15516d, stop:1 #0b3048);
+                border: 1px solid #55bad9;
+                color: #c2f4ff;
+            }
+            #AppearanceModeButton:pressed {
+                background: #103b53;
+                padding-top: 11px;
+                padding-bottom: 7px;
             }
             QCheckBox {
                 color: #cbd1e1;
