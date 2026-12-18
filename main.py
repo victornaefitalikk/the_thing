@@ -5229,7 +5229,7 @@ class JaneWindow(QMainWindow):
             image.shape[1],
             image.shape[0],
             image.strides[0],
-            QImage.Format_RGB888,
+            QImage.Format.Format_RGB888,
         ).copy()
 
     @staticmethod
@@ -5271,7 +5271,7 @@ class JaneWindow(QMainWindow):
 
         sequence = self._detection_debug_sequence
         self._detection_debug_sequence += 1
-        # Keep every third capture: enough temporal detail for troubleshooting
+        # Keep every fifth capture: enough temporal detail for troubleshooting
         # without retaining hundreds of full-size frames in memory.
         if sequence % 5 != 0 and sequence != 1:
             return
