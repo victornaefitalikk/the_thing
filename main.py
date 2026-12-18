@@ -809,7 +809,7 @@ class AmbientBackground(QWidget):
         # are curious and react calmly when the user clicks or hovers over them.
         self._fish_source = QPixmap(str(BASE_DIR / "fish.png"))
         self._fish_particle = None
-        self._fish_spawn_remaining = random.uniform(6.0, 13.0)
+        self._fish_spawn_remaining = random.uniform(5.0, 10.0)
         self._pointer_position = QPointF(-10000.0, -10000.0)
 
         self._bubble_source = QPixmap(str(BASE_DIR / "bubbleas.png"))
@@ -893,8 +893,7 @@ class AmbientBackground(QWidget):
 
     def _spawn_fish(self):
         if (
-            self._daylight_level > 0.05
-            or self._fish_source.isNull()
+            self._fish_source.isNull()
             or self._fish_particle is not None
             or self.width() < 2
         ):
@@ -935,7 +934,14 @@ class AmbientBackground(QWidget):
             "amplitude": random.uniform(2.5, 8.0),
             "phase": random.uniform(0.0, math.tau),
             "age": 0.0,
-            "opacity": 0.16 + depth * 0.30,
+            # Night fish are clearly visible; daytime visitors stay faint,
+            # with afternoon fish slightly more visible than full-day fish.
+            "night_opacity": 0.16 + depth * 0.30,
+            "day_opacity": (
+                random.uniform(0.045, 0.095)
+                if self._afternoon_level > 0.12
+                else random.uniform(0.025, 0.065)
+            ),
             "interactive": random.random() < 0.18,
             "pause_remaining": 0.0,
             "draw_angle": 0.0,
@@ -1039,11 +1045,10 @@ class AmbientBackground(QWidget):
             )
             self._daytime = self._daylight_level > 0.05
             if self._daytime:
-                self._fish_particle = None
                 if not was_daytime:
                     self._abyssal_afterimages.clear()
             elif was_daytime:
-                self._fish_spawn_remaining = random.uniform(6.0, 13.0)
+                self._fish_spawn_remaining = random.uniform(5.0, 10.0)
 
             if progress >= 1.0:
                 self._daylight_level = self._target_daylight_level
@@ -1063,7 +1068,7 @@ class AmbientBackground(QWidget):
                     "pixmap": self._abyssal_scaled_pixmap,
                     "center_x": self.width() / 2.0,
                     "center_y": self.height() / 2.0,
-                    "rotation": self._animation_elapsed * 3.0,
+                    "rotation": self._animation_elapsed * 5.0,
                     "scale": breathing,
                     "age": 0.0,
                     "duration": 0.78,
@@ -1085,13 +1090,19 @@ class AmbientBackground(QWidget):
             self._spawn_bubble()
             self._bubble_spawn_remaining = random.uniform(1.15, 2.35)
 
-        if self._daylight_level > 0.05:
-            self._fish_particle = None
-        elif self._fish_particle is None:
+        if self._fish_particle is None:
             self._fish_spawn_remaining -= delta
             if self._fish_spawn_remaining <= 0.0:
                 self._spawn_fish()
-                self._fish_spawn_remaining = random.uniform(18.0, 34.0)
+                if self._daylight_level <= 0.05:
+                    # More frequent visitors in the dark water.
+                    self._fish_spawn_remaining = random.uniform(8.0, 14.0)
+                elif self._afternoon_level > 0.12:
+                    # Occasional, faint silhouettes during golden afternoon.
+                    self._fish_spawn_remaining = random.uniform(34.0, 52.0)
+                else:
+                    # Rare, nearly transparent visitors in full daylight.
+                    self._fish_spawn_remaining = random.uniform(52.0, 76.0)
         else:
             fish = self._fish_particle
             fish["age"] += delta
@@ -1470,7 +1481,7 @@ class AmbientBackground(QWidget):
                     # leaves a small gap even along the two diagonal shards.
                     self._abyssal_shard_center_offset = (
                         shard.height() / 2.0
-                        + self._abyssal_hub_side * 0.80
+                        + self._abyssal_hub_side * 0.56
                     )
                     self._abyssal_scaled_size = target_size
 
@@ -1505,10 +1516,10 @@ class AmbientBackground(QWidget):
                         # Tiny radial bob and tangential drift, deliberately
                         # subtle so the three arms feel like they're floating.
                         bob = math.sin(
-                            self._animation_elapsed * 0.85 + phase
+                            self._animation_elapsed * 1.25 + phase
                         ) * 2.8
                         sway = math.cos(
-                            self._animation_elapsed * 0.70 + phase
+                            self._animation_elapsed * 1.05 + phase
                         ) * 1.1
 
                         assembly_painter.save()
@@ -1573,7 +1584,7 @@ class AmbientBackground(QWidget):
                     painter.save()
                     painter.setOpacity(abyss_opacity)
                     painter.translate(width / 2.0, height / 2.0)
-                    painter.rotate(self._animation_elapsed * 3.0)
+                    painter.rotate(self._animation_elapsed * 5.0)
                     painter.scale(breathing, breathing)
                     painter.drawPixmap(
                         QPointF(-abyss.width() / 2.0, -abyss.height() / 2.0),
@@ -1587,7 +1598,12 @@ class AmbientBackground(QWidget):
             if fish is not None:
                 painter.save()
                 painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-                painter.setOpacity(fish["opacity"])
+                daylight_mix = max(0.0, min(1.0, self._daylight_level))
+                fish_opacity = (
+                    fish["night_opacity"] * (1.0 - daylight_mix)
+                    + fish["day_opacity"] * daylight_mix
+                )
+                painter.setOpacity(fish_opacity)
                 painter.translate(fish["x"], fish["y"])
                 painter.rotate(fish["draw_angle"])
                 # Match the requested facing convention: mirror the sprite
