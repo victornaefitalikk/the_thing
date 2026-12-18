@@ -415,17 +415,56 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(result["blue_at_target"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
 
-    def test_virtual_fatal_error_waits_until_the_8_to_9_second_green_phase(self):
+    def test_virtual_fatal_error_accepts_blue_before_the_green_phase(self):
         frames, template = self._virtual_fatal_frames()
+        # At 7 seconds the same star has already held blue after its white start.
         result = detect_virtual_fatal_error(
-            frames[:210],  # 7 seconds: the target green phase has not started.
+            frames[:210],
             template_images=[("test", template)],
             sample_interval_seconds=1.0 / 30.0,
         )
-        self.assertFalse(result["detected"], result)
+        self.assertTrue(result["detected"], result)
         self.assertTrue(result["candidate"], result)
         self.assertTrue(result["white_start"])
-        self.assertFalse(result["green_at_target"])
+        self.assertTrue(result["blue_at_target"])
+        self.assertGreaterEqual(result["blue_window_samples"], 2)
+
+    def test_virtual_fatal_error_saves_and_reuses_the_white_star_image(self):
+        frames, template = self._virtual_fatal_frames()
+        opening = detect_virtual_fatal_error(
+            frames[:120],
+            template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertTrue(opening["white_reference_saved"], opening)
+        reference = opening["_white_reference"]
+        self.assertIsInstance(reference["crop"], np.ndarray)
+        self.assertIsInstance(reference["mask"], np.ndarray)
+        self.assertEqual(len(reference["rgb"]), 3)
+
+        full = detect_virtual_fatal_error(
+            frames,
+            template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
+            white_reference=reference,
+        )
+        self.assertTrue(full["detected"], full)
+        self.assertTrue(full["white_reference_saved"])
+        self.assertGreaterEqual(
+            full["green_window_samples"] + full["blue_window_samples"],
+            2,
+        )
+
+    def test_virtual_fatal_error_color_cycle_is_not_chromatic(self):
+        from tools.chromatic_detection import detect_chromatic_star
+
+        frames, _template = self._virtual_fatal_frames()
+        chromatic = detect_chromatic_star(
+            frames,
+            minimum_template_score=0.34,
+            include_diagnostics=True,
+        )
+        self.assertFalse(chromatic["detected"], chromatic)
 
     def test_virtual_fatal_error_requires_white_at_the_start(self):
         frames, template = self._virtual_fatal_frames()
@@ -441,7 +480,7 @@ class RevealTransitionTests(unittest.TestCase):
     def test_virtual_fatal_error_rejects_green_before_but_not_during_target_window(self):
         frames, template = self._virtual_fatal_frames()
         wrong_timing = list(frames)
-        for index in range(210, 251):  # Entire 7.0–8.35s target window becomes red.
+        for index in range(128, 300):  # Remove both the blue hold and green return.
             frame = wrong_timing[index].copy()
             points = []
             for point_index in range(16):
