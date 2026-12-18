@@ -798,6 +798,9 @@ class AmbientBackground(QWidget):
             sigma=8.0,
         )
         self._abyssal_scaled_pixmap = QPixmap()
+        self._abyssal_shard_pixmap = QPixmap()
+        self._abyssal_hub_side = 0.0
+        self._abyssal_shard_center_offset = 0.0
         self._abyssal_scaled_size = (0, 0)
         self._abyssal_afterimages = []
         self._abyssal_afterimage_spawn_elapsed = 0.0
@@ -1440,9 +1443,43 @@ class AmbientBackground(QWidget):
                 target_height = max(1, int(height * 0.94))
                 target_size = (target_width, target_height)
                 if target_size != self._abyssal_scaled_size:
+                    # Cache the scaled shard geometry on resize. Leave a
+                    # visible gap between the shard tips and the invisible hub.
+                    radius_limit = min(target_width, target_height) / 2.0
+                    shard_height = max(
+                        1,
+                        int(min(
+                            target_height * 0.40,
+                            target_width * 0.70,
+                            radius_limit * 0.78,
+                        )),
+                    )
+                    self._abyssal_shard_pixmap = self._abyssal_source.scaled(
+                        max(1, int(shard_height * 0.48)),
+                        shard_height,
+                        Qt.KeepAspectRatio,
+                        Qt.SmoothTransformation,
+                    )
+
+                    shard = self._abyssal_shard_pixmap
+                    self._abyssal_hub_side = max(
+                        16.0,
+                        min(shard.width() * 0.72, target_width * 0.24),
+                    )
+                    # The hub is an invisible square. This outward offset
+                    # leaves a small gap even along the two diagonal shards.
+                    self._abyssal_shard_center_offset = (
+                        shard.height() / 2.0
+                        + self._abyssal_hub_side * 0.80
+                    )
+                    self._abyssal_scaled_size = target_size
+
+                shard = self._abyssal_shard_pixmap
+                if not shard.isNull():
+                    # Rebuild the transparent assembly each frame so each
+                    # shard can gently bob independently around the shared hub.
                     assembly = QPixmap(target_width, target_height)
                     assembly.fill(Qt.transparent)
-
                     assembly_painter = QPainter(assembly)
                     assembly_painter.setRenderHint(
                         QPainter.SmoothPixmapTransform, True
@@ -1452,43 +1489,33 @@ class AmbientBackground(QWidget):
                         target_height / 2.0,
                     )
 
-                    # Keep the three-shard assembly inside its transparent
-                    # canvas, including on narrow or short application windows.
-                    shard_height = max(
-                        1,
-                        int(min(target_height * 0.53, target_width * 0.90)),
-                    )
-                    shard = self._abyssal_source.scaled(
-                        max(1, int(shard_height * 0.48)),
-                        shard_height,
-                        Qt.KeepAspectRatio,
-                        Qt.SmoothTransformation,
-                    )
-
-                    # This QRectF is intentionally never painted. It is the
-                    # invisible central block that the three shards overlap.
-                    hub_side = max(
-                        16.0,
-                        min(shard.width() * 0.72, target_width * 0.24),
-                    )
+                    # This QRectF is never painted: it is only the invisible
+                    # center block used to define the spacing and pivot.
                     hub_rect = QRectF(
-                        -hub_side / 2.0,
-                        -hub_side / 2.0,
-                        hub_side,
-                        hub_side,
-                    )
-                    shard_center_offset = (
-                        shard.height() / 2.0 - hub_rect.width() * 0.34
+                        -self._abyssal_hub_side / 2.0,
+                        -self._abyssal_hub_side / 2.0,
+                        self._abyssal_hub_side,
+                        self._abyssal_hub_side,
                     )
 
-                    # 0° points upward; +120° points down-right; +240°
-                    # points down-left. Each shard overlaps the invisible hub.
-                    for angle in (0.0, 120.0, 240.0):
+                    phases = (0.0, math.tau / 3.0, 2.0 * math.tau / 3.0)
+                    for angle, phase in zip(
+                        (0.0, 120.0, 240.0), phases
+                    ):
+                        # Tiny radial bob and tangential drift, deliberately
+                        # subtle so the three arms feel like they're floating.
+                        bob = math.sin(
+                            self._animation_elapsed * 0.85 + phase
+                        ) * 2.8
+                        sway = math.cos(
+                            self._animation_elapsed * 0.70 + phase
+                        ) * 1.1
+
                         assembly_painter.save()
                         assembly_painter.rotate(angle)
                         assembly_painter.translate(
-                            0.0,
-                            -shard_center_offset,
+                            sway,
+                            -self._abyssal_shard_center_offset + bob,
                         )
                         assembly_painter.drawPixmap(
                             QPointF(
@@ -1501,7 +1528,6 @@ class AmbientBackground(QWidget):
 
                     assembly_painter.end()
                     self._abyssal_scaled_pixmap = assembly
-                    self._abyssal_scaled_size = target_size
 
                 abyss = self._abyssal_scaled_pixmap
                 if not abyss.isNull():
