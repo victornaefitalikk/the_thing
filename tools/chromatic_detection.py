@@ -537,14 +537,18 @@ def inspect_star_frame(
     }
     if not isinstance(frame, np.ndarray) or frame.size == 0:
         return result
-    path = Path(template_path) if template_path else _default_template_path()
-    if path is None or not path.is_file():
-        result["reason"] = "Star template file not found"
-        return result
-    sol_crop = _load_sol_star_template()
+    sol_crop = (
+        _load_sol_star_template()
+        if template_path is None
+        else None
+    )
     if sol_crop is not None:
         variants = [("Sol", sol_crop)]
     else:
+        path = Path(template_path) if template_path else _default_template_path()
+        if path is None or not path.is_file():
+            result["reason"] = "Star template file not found"
+            return result
         template_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
         if template_image is None:
             result["reason"] = "Star template could not be loaded"
