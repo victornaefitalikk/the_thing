@@ -707,8 +707,23 @@ class AmbientBackground(QWidget):
         self._animation_elapsed = 0.0
         self._last_animation_tick = time.monotonic()
         self._bubble_particles = []
-        self._bubble_spawn_remaining = random.uniform(0.8, 2.0)
+        self._bubble_spawn_remaining = random.uniform(0.45, 1.1)
         self._bubble_source = QPixmap(str(BASE_DIR / "bubbleas.png"))
+        if not self._bubble_source.isNull():
+            tinted_bubbles = QPixmap(self._bubble_source.size())
+            tinted_bubbles.fill(Qt.transparent)
+            tint_painter = QPainter(tinted_bubbles)
+            tint_painter.drawPixmap(0, 0, self._bubble_source)
+            tint_painter.setCompositionMode(
+                QPainter.CompositionMode.CompositionMode_SourceAtop
+            )
+            # A soft ocean-cyan tint, while preserving the original glossy highlights.
+            tint_painter.fillRect(
+                tinted_bubbles.rect(),
+                QColor(74, 181, 215, 118),
+            )
+            tint_painter.end()
+            self._bubble_source = tinted_bubbles
 
         # Keep the ambience smooth without repainting continuously when Jane
         # is hidden. The bubble image is scaled only once, when each bubble spawns.
@@ -733,7 +748,7 @@ class AmbientBackground(QWidget):
             self.update()
 
     def _spawn_bubble(self):
-        if self._bubble_source.isNull() or len(self._bubble_particles) >= 7:
+        if self._bubble_source.isNull() or len(self._bubble_particles) >= 10:
             return
 
         size = random.randint(14, 31)
@@ -756,7 +771,7 @@ class AmbientBackground(QWidget):
             "wobble": random.uniform(0.55, 1.05),
             "phase": random.uniform(0.0, math.tau),
             "age": 0.0,
-            "opacity": random.uniform(0.22, 0.38),
+            "opacity": random.uniform(0.28, 0.46),
         })
 
     def _advance_ambience(self):
@@ -768,7 +783,7 @@ class AmbientBackground(QWidget):
         self._bubble_spawn_remaining -= delta
         if self._bubble_spawn_remaining <= 0.0:
             self._spawn_bubble()
-            self._bubble_spawn_remaining = random.uniform(1.8, 3.4)
+            self._bubble_spawn_remaining = random.uniform(1.15, 2.35)
 
         height = max(1, self.height())
         alive = []
