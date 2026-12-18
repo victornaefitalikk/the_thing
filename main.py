@@ -3423,11 +3423,16 @@ class JaneWindow(QMainWindow):
             self._aura_reveal_started_at + 7.3,
             now + 1.25,
         )
+        # Keep the verification on the same 50ms cadence as the reveal
+        # capture, rather than falling back to the slower 210ms UI interval.
+        self.aura_capture_timer.setInterval(
+            self._virtual_fatal_error_capture_interval_ms
+        )
         self.aura_result_label.setText(
-            "Possible Matrix · waiting for the delayed red phase to rule out Overdrive…"
+            "Matrix detected · checking the delayed red phase for Overdrive…"
         )
         self.set_monitor_status(
-            "Matrix candidate · checking delayed Overdrive color transition"
+            "Matrix recognized · confirming whether the delayed Overdrive phase appears"
         )
         self.aura_capture_timer.start()
 
@@ -3460,15 +3465,40 @@ class JaneWindow(QMainWindow):
                 )
             self._matrix_overdrive_frames.append(color)
 
+        # Check only a rolling window of recent frames. Older pre-red samples
+        # should not dilute a sustained delayed red phase that has just begun.
+        # Four usable observations are the detector's minimum; eight raw
+        # frames give it enough room to ignore occasional unusable captures.
+        if (
+            len(self._matrix_overdrive_frames) >= 8
+            and self._matrix_overdrive_attempts % 4 == 0
+        ):
+            baseline = (
+                self._matrix_overdrive_result or {}
+            ).get("observed_hsv") or (
+                self._matrix_overdrive_result or {}
+            ).get("center_hsv")
+            position = (
+                self._matrix_overdrive_result or {}
+            ).get("match_position") or (50, 50)
+            early_diagnostics = detect_matrix_overdrive(
+                self._matrix_overdrive_frames[-12:],
+                baseline,
+                position,
+            )
+            if early_diagnostics.get("detected"):
+                self.finish_matrix_overdrive_verification(early_diagnostics)
+                return
+
         now = time.monotonic()
         deadline_reached = now >= self._matrix_overdrive_deadline
         enough_frames = len(self._matrix_overdrive_frames) >= 4
         timed_out = now >= self._matrix_overdrive_deadline + 1.4
-        attempt_limit = self._matrix_overdrive_attempts >= 22
+        attempt_limit = self._matrix_overdrive_attempts >= 180
         if (deadline_reached and enough_frames) or timed_out or attempt_limit:
             self.finish_matrix_overdrive_verification()
 
-    def finish_matrix_overdrive_verification(self):
+    def finish_matrix_overdrive_verification(self, early_diagnostics=None):
         if not self._matrix_overdrive_pending:
             return
 
@@ -3531,7 +3561,7 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_initial_frames = []
         baseline = result.get("observed_hsv") or result.get("center_hsv")
         position = result.get("match_position") or (50, 50)
-        diagnostics = detect_matrix_overdrive(
+        diagnostics = early_diagnostics or detect_matrix_overdrive(
             frames,
             baseline,
             position,
