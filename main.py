@@ -4980,6 +4980,555 @@ class JaneWindow(QMainWindow):
 
         self.close()
 
+    def build_detection_debugger_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(10)
+
+        controls = Card()
+        controls_layout = QVBoxLayout(controls)
+        controls_layout.setContentsMargins(16, 13, 16, 13)
+        controls_layout.setSpacing(8)
+
+        top = QHBoxLayout()
+        title = QLabel("Live detection capture")
+        title.setObjectName("CardTitle")
+        top.addWidget(title)
+        top.addStretch()
+
+        clear_button = MotionButton("Clear")
+        clear_button.setObjectName("SecondaryButton")
+        clear_button.setFixedWidth(86)
+        clear_button.clicked.connect(self.clear_detection_debug)
+        top.addWidget(clear_button)
+
+        export_button = MotionButton("Export debug bundle")
+        export_button.setObjectName("PrimaryButton")
+        export_button.setFixedWidth(174)
+        export_button.clicked.connect(self.export_detection_debug_bundle)
+        top.addWidget(export_button)
+
+        self.debugger_status_label = QLabel(self._detection_debug_status)
+        self.debugger_status_label.setObjectName("SmallMuted")
+        self.debugger_status_label.setWordWrap(True)
+
+        counts = QHBoxLayout()
+        self.debugger_capture_count = QLabel("0 captured frames")
+        self.debugger_capture_count.setObjectName("Muted")
+        self.debugger_vfe_state = QLabel("VFE: waiting")
+        self.debugger_vfe_state.setObjectName("Muted")
+        self.debugger_chromatic_state = QLabel("Chromatic: waiting")
+        self.debugger_chromatic_state.setObjectName("Muted")
+        counts.addWidget(self.debugger_capture_count)
+        counts.addStretch()
+        counts.addWidget(self.debugger_vfe_state)
+        counts.addSpacing(14)
+        counts.addWidget(self.debugger_chromatic_state)
+
+        controls_layout.addLayout(top)
+        controls_layout.addWidget(self.debugger_status_label)
+        controls_layout.addLayout(counts)
+        layout.addWidget(controls)
+
+        timeline_card = Card()
+        timeline_layout = QVBoxLayout(timeline_card)
+        timeline_layout.setContentsMargins(14, 11, 14, 11)
+        timeline_layout.setSpacing(7)
+
+        timeline_title = QLabel("Captured frame timeline")
+        timeline_title.setObjectName("CardTitle")
+        timeline_note = QLabel(
+            "Select a thumbnail to inspect that exact capture and its measurements. "
+            "Jane keeps a compact sample of the reveal locally in memory."
+        )
+        timeline_note.setObjectName("SmallMuted")
+        timeline_note.setWordWrap(True)
+
+        self.debugger_timeline = QListWidget()
+        self.debugger_timeline.setViewMode(QListWidget.ViewMode.IconMode)
+        self.debugger_timeline.setIconSize(QSize(132, 74))
+        self.debugger_timeline.setGridSize(QSize(148, 104))
+        self.debugger_timeline.setFixedHeight(126)
+        self.debugger_timeline.setSpacing(4)
+        self.debugger_timeline.setWrapping(False)
+        self.debugger_timeline.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarAsNeeded
+        )
+        self.debugger_timeline.setVerticalScrollBarPolicy(
+            Qt.ScrollBarAlwaysOff
+        )
+        self.debugger_timeline.setStyleSheet(
+            "QListWidget { background:#071927; border:1px solid #1b465c; "
+            "border-radius:9px; padding:5px; } "
+            "QListWidget::item { color:#c9e1ee; border-radius:6px; padding:3px; } "
+            "QListWidget::item:selected { background:#174660; border:1px solid #4ba9cb; }"
+        )
+        self.debugger_timeline.currentItemChanged.connect(
+            self.render_detection_debug_selection
+        )
+
+        timeline_layout.addWidget(timeline_title)
+        timeline_layout.addWidget(timeline_note)
+        timeline_layout.addWidget(self.debugger_timeline)
+        layout.addWidget(timeline_card)
+
+        inspection_row = QHBoxLayout()
+        inspection_row.setSpacing(10)
+
+        image_card = Card()
+        image_layout = QVBoxLayout(image_card)
+        image_layout.setContentsMargins(14, 12, 14, 12)
+        image_layout.setSpacing(8)
+        image_title = QLabel("Selected frame · tracked star overlay")
+        image_title.setObjectName("CardTitle")
+
+        self.debugger_frame_preview = QLabel(
+            "Captured frames will appear here when a reveal starts."
+        )
+        self.debugger_frame_preview.setAlignment(Qt.AlignCenter)
+        self.debugger_frame_preview.setMinimumSize(390, 240)
+        self.debugger_frame_preview.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
+            "color:#86a6ba; padding:6px;"
+        )
+        self.debugger_frame_preview.setScaledContents(False)
+
+        crop_row = QHBoxLayout()
+        crop_title = QLabel("Matched star crop")
+        crop_title.setObjectName("SmallMuted")
+        crop_row.addWidget(crop_title)
+        crop_row.addStretch()
+        self.debugger_crop_label = QLabel("No star match on this frame")
+        self.debugger_crop_label.setObjectName("SmallMuted")
+        crop_row.addWidget(self.debugger_crop_label)
+
+        self.debugger_crop_preview = QLabel()
+        self.debugger_crop_preview.setAlignment(Qt.AlignCenter)
+        self.debugger_crop_preview.setMinimumHeight(92)
+        self.debugger_crop_preview.setMaximumHeight(132)
+        self.debugger_crop_preview.setMinimumWidth(150)
+        self.debugger_crop_preview.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px;"
+        )
+
+        image_layout.addWidget(image_title)
+        image_layout.addWidget(self.debugger_frame_preview, 1)
+        image_layout.addLayout(crop_row)
+        image_layout.addWidget(self.debugger_crop_preview, 0, Qt.AlignLeft)
+
+        details_card = Card()
+        details_layout = QVBoxLayout(details_card)
+        details_layout.setContentsMargins(14, 12, 14, 12)
+        details_layout.setSpacing(8)
+        details_title = QLabel("Detector measurements and decision data")
+        details_title.setObjectName("CardTitle")
+        details_note = QLabel(
+            "Raw diagnostic values from the recognizers: template scores, "
+            "coordinates, RGB samples, color labels, timing windows and thresholds."
+        )
+        details_note.setObjectName("SmallMuted")
+        details_note.setWordWrap(True)
+
+        self.debugger_details = QPlainTextEdit()
+        self.debugger_details.setReadOnly(True)
+        self.debugger_details.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.debugger_details.setPlaceholderText(
+            "Select a captured frame. Full VFE and Chromatic diagnostics "
+            "will appear here after Jane finishes checking the reveal."
+        )
+        self.debugger_details.setStyleSheet(
+            "QPlainTextEdit { background:#061521; color:#c8e0ed; "
+            "border:1px solid #1b465c; border-radius:8px; padding:8px; "
+            "font-family:Consolas; font-size:9pt; }"
+        )
+
+        details_layout.addWidget(details_title)
+        details_layout.addWidget(details_note)
+        details_layout.addWidget(self.debugger_details, 1)
+
+        inspection_row.addWidget(image_card, 1)
+        inspection_row.addWidget(details_card, 1)
+        layout.addLayout(inspection_row, 1)
+        return page
+
+    @staticmethod
+    def _debug_qimage(array):
+        if not isinstance(array, np.ndarray) or array.size == 0:
+            return None
+        image = array
+        if image.ndim == 2:
+            image = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
+        elif image.ndim == 3 and image.shape[2] >= 3:
+            image = image[:, :, :3]
+        else:
+            return None
+        image = np.ascontiguousarray(image, dtype=np.uint8)
+        return QImage(
+            image.data,
+            image.shape[1],
+            image.shape[0],
+            image.strides[0],
+            QImage.Format_RGB888,
+        ).copy()
+
+    @staticmethod
+    def _debug_json_safe(value):
+        if isinstance(value, np.ndarray):
+            return {
+                "type": "image",
+                "shape": list(value.shape),
+                "dtype": str(value.dtype),
+            }
+        if isinstance(value, np.generic):
+            return value.item()
+        if isinstance(value, dict):
+            return {
+                str(key): JaneWindow._debug_json_safe(item)
+                for key, item in value.items()
+                if key not in ("_white_reference",)
+            }
+        if isinstance(value, (list, tuple)):
+            return [JaneWindow._debug_json_safe(item) for item in value]
+        if isinstance(value, (str, int, float, bool)) or value is None:
+            return value
+        return repr(value)
+
+    def set_detection_debug_status(self, message):
+        self._detection_debug_status = str(message)
+        if hasattr(self, "debugger_status_label"):
+            self.debugger_status_label.setText(self._detection_debug_status)
+
+    def record_detection_debug_frame(
+        self,
+        frame,
+        frame_index,
+        elapsed_seconds,
+        phase,
+    ):
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            return
+
+        sequence = self._detection_debug_sequence
+        self._detection_debug_sequence += 1
+        # Keep every third capture: enough temporal detail for troubleshooting
+        # without retaining hundreds of full-size frames in memory.
+        if sequence % 3 != 0 and sequence != 1:
+            return
+
+        height, width = frame.shape[:2]
+        scale = min(1.0, 360.0 / max(width, height))
+        if scale < 1.0:
+            frame = cv2.resize(
+                frame,
+                (
+                    max(1, round(width * scale)),
+                    max(1, round(height * scale)),
+                ),
+                interpolation=cv2.INTER_AREA,
+            )
+        stored = np.ascontiguousarray(frame[:, :, :3]).copy()
+        record = {
+            "sequence": int(sequence),
+            "frame_index": int(frame_index),
+            "elapsed_seconds": float(elapsed_seconds),
+            "phase": str(phase),
+            "image": stored,
+        }
+
+        was_following_latest = (
+            not hasattr(self, "debugger_timeline")
+            or self.debugger_timeline.currentRow()
+            in (-1, self.debugger_timeline.count() - 1)
+        )
+        self._detection_debug_frames.append(record)
+        if len(self._detection_debug_frames) > 72:
+            self._detection_debug_frames.pop(0)
+
+        if hasattr(self, "debugger_timeline"):
+            while self.debugger_timeline.count() >= 72:
+                self.debugger_timeline.takeItem(0)
+            image = self._debug_qimage(stored)
+            if image is not None:
+                pixmap = QPixmap.fromImage(image).scaled(
+                    132, 74, Qt.KeepAspectRatio, Qt.SmoothTransformation
+                )
+                item = QListWidgetItem(
+                    QIcon(pixmap),
+                    f"{float(elapsed_seconds):.2f}s\n{str(phase)}",
+                )
+                item.setData(Qt.UserRole, int(sequence))
+                item.setToolTip(
+                    f"Capture #{sequence} · frame {frame_index} · "
+                    f"{elapsed_seconds:.3f}s · {phase}"
+                )
+                self.debugger_timeline.addItem(item)
+                if was_following_latest:
+                    self.debugger_timeline.setCurrentItem(item)
+
+        if hasattr(self, "debugger_capture_count"):
+            self.debugger_capture_count.setText(
+                f"{len(self._detection_debug_frames)} stored frame samples"
+            )
+
+    def render_detection_debug_selection(self, current, _previous=None):
+        if current is None:
+            if hasattr(self, "debugger_frame_preview"):
+                self.debugger_frame_preview.setPixmap(QPixmap())
+                self.debugger_frame_preview.setText(
+                    "Captured frames will appear here when a reveal starts."
+                )
+                self.debugger_crop_preview.clear()
+                self.debugger_crop_label.setText("No star match on this frame")
+            return
+
+        sequence = current.data(Qt.UserRole)
+        record = next(
+            (
+                item for item in self._detection_debug_frames
+                if item["sequence"] == sequence
+            ),
+            None,
+        )
+        if record is None:
+            return
+
+        analysis = self._detection_debug_analysis_by_frame.get(
+            int(record["frame_index"])
+        )
+        preview_array = (
+            analysis.get("image")
+            if isinstance(analysis, dict) and analysis.get("image") is not None
+            else record["image"]
+        )
+        qimage = self._debug_qimage(preview_array)
+        if qimage is not None:
+            self.debugger_frame_preview.setText("")
+            self.debugger_frame_preview.setPixmap(
+                QPixmap.fromImage(qimage).scaled(
+                    self.debugger_frame_preview.size(),
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+            )
+
+        crop = analysis.get("star_crop") if isinstance(analysis, dict) else None
+        crop_image = self._debug_qimage(crop)
+        if crop_image is not None:
+            self.debugger_crop_preview.setPixmap(
+                QPixmap.fromImage(crop_image).scaled(
+                    230, 120, Qt.KeepAspectRatio, Qt.SmoothTransformation
+                )
+            )
+            self.debugger_crop_label.setText("Matched crop available")
+        else:
+            self.debugger_crop_preview.setPixmap(QPixmap())
+            self.debugger_crop_label.setText(
+                "No matched star in this sampled frame"
+            )
+
+        selected = {
+            "capture": {
+                key: value for key, value in record.items()
+                if key != "image"
+            },
+            "analysis_for_this_frame": (
+                {
+                    key: value for key, value in analysis.items()
+                    if key not in ("image", "star_crop")
+                }
+                if isinstance(analysis, dict)
+                else "This selected thumbnail was not one of the final analyzed samples."
+            ),
+            "run_summary": {
+                "status": self._detection_debug_status,
+                "vfe": self._detection_debug_vfe,
+                "chromatic": self._detection_debug_chromatic,
+                "final_result": self._detection_debug_result,
+            },
+        }
+        self.debugger_details.setPlainText(
+            json.dumps(
+                self._debug_json_safe(selected),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+
+    def publish_detection_debug_result(self, result):
+        result = result if isinstance(result, dict) else {}
+        self._detection_debug_result = {
+            key: value for key, value in result.items()
+            if key not in (
+                "_white_reference",
+                "_virtual_fatal_error_reference",
+            )
+        }
+        vfe = (
+            result.get("_virtual_fatal_error_diagnostics")
+            or result.get("virtual_sequence")
+            or {}
+        )
+        chromatic = result.get("_chromatic_diagnostics") or {}
+        if (
+            not chromatic
+            and result.get("recognition_basis") == "chromatic_star_rgb"
+        ):
+            chromatic = {
+                key: value for key, value in result.items()
+                if key not in (
+                    "_virtual_fatal_error_diagnostics",
+                    "virtual_sequence",
+                )
+            }
+        self._detection_debug_vfe = dict(vfe) if isinstance(vfe, dict) else {}
+        self._detection_debug_chromatic = (
+            dict(chromatic) if isinstance(chromatic, dict) else {}
+        )
+        self._detection_debug_analysis_frames = list(
+            self._detection_debug_vfe.get("debug_frames") or []
+        )
+        self._detection_debug_analysis_by_frame = {
+            int(item["frame_index"]): item
+            for item in self._detection_debug_analysis_frames
+            if isinstance(item, dict) and "frame_index" in item
+        }
+
+        name = result.get("name") or "No aura confirmed"
+        vfe_reason = self._detection_debug_vfe.get(
+            "reason", "not evaluated"
+        )
+        chromatic_reason = self._detection_debug_chromatic.get(
+            "reason", "not evaluated"
+        )
+        self.set_detection_debug_status(
+            f"Analysis complete · result: {name} · "
+            f"VFE: {vfe_reason} · Chromatic: {chromatic_reason}"
+        )
+        if hasattr(self, "debugger_vfe_state"):
+            self.debugger_vfe_state.setText(
+                "VFE: " + str(vfe_reason)
+            )
+            self.debugger_chromatic_state.setText(
+                "Chromatic: " + str(chromatic_reason)
+            )
+        if hasattr(self, "debugger_timeline") and self.debugger_timeline.count():
+            self.render_detection_debug_selection(
+                self.debugger_timeline.currentItem()
+            )
+
+    def clear_detection_debug(self):
+        self._detection_debug_frames.clear()
+        self._detection_debug_sequence = 0
+        self._detection_debug_vfe = {}
+        self._detection_debug_chromatic = {}
+        self._detection_debug_result = {}
+        self._detection_debug_analysis_frames = []
+        self._detection_debug_analysis_by_frame = {}
+        if hasattr(self, "debugger_timeline"):
+            self.debugger_timeline.clear()
+            self.debugger_frame_preview.setPixmap(QPixmap())
+            self.debugger_frame_preview.setText(
+                "Waiting for the next captured frame."
+            )
+            self.debugger_crop_preview.setPixmap(QPixmap())
+            self.debugger_crop_label.setText("No star match on this frame")
+            self.debugger_details.clear()
+            self.debugger_capture_count.setText("0 stored frame samples")
+            self.debugger_vfe_state.setText("VFE: waiting")
+            self.debugger_chromatic_state.setText("Chromatic: waiting")
+        self.set_detection_debug_status(
+            "Debug capture cleared. The next reveal will start a fresh timeline."
+        )
+
+    def export_detection_debug_bundle(self):
+        if not self._detection_debug_frames:
+            QMessageBox.information(
+                self,
+                "No capture data",
+                "Jane has not stored any reveal frames yet. Start detection and wait for a reveal.",
+            )
+            return
+
+        path, _selected = QFileDialog.getSaveFileName(
+            self,
+            "Export detection debug bundle",
+            str(BASE_DIR / f"jane_detection_debug_{datetime.now():%Y%m%d_%H%M%S}.zip"),
+            "ZIP archive (*.zip)",
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".zip"):
+            path += ".zip"
+
+        report = {
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "status": self._detection_debug_status,
+            "captures": [
+                {
+                    key: value for key, value in record.items()
+                    if key != "image"
+                }
+                for record in self._detection_debug_frames
+            ],
+            "vfe": self._detection_debug_vfe,
+            "chromatic": self._detection_debug_chromatic,
+            "final_result": self._detection_debug_result,
+        }
+        try:
+            with zipfile.ZipFile(
+                path, "w", compression=zipfile.ZIP_DEFLATED
+            ) as archive:
+                archive.writestr(
+                    "report.json",
+                    json.dumps(
+                        self._debug_json_safe(report),
+                        ensure_ascii=False,
+                        indent=2,
+                    ),
+                )
+                for index, record in enumerate(self._detection_debug_frames):
+                    image = record.get("image")
+                    if isinstance(image, np.ndarray) and image.size:
+                        ok, encoded = cv2.imencode(
+                            ".jpg",
+                            image,
+                            [cv2.IMWRITE_JPEG_QUALITY, 92],
+                        )
+                        if ok:
+                            archive.writestr(
+                                f"captures/frame_{index:03d}_{record['elapsed_seconds']:.2f}s.jpg",
+                                encoded.tobytes(),
+                            )
+                for index, record in enumerate(self._detection_debug_analysis_frames):
+                    image = record.get("image")
+                    if isinstance(image, np.ndarray) and image.size:
+                        ok, encoded = cv2.imencode(".jpg", image)
+                        if ok:
+                            archive.writestr(
+                                f"analysis/annotated_{index:03d}.jpg",
+                                encoded.tobytes(),
+                            )
+                    crop = record.get("star_crop")
+                    if isinstance(crop, np.ndarray) and crop.size:
+                        ok, encoded = cv2.imencode(".png", crop)
+                        if ok:
+                            archive.writestr(
+                                f"analysis/star_crop_{index:03d}.png",
+                                encoded.tobytes(),
+                            )
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            QMessageBox.warning(
+                self, "Export failed", f"Could not create the debug bundle.\n\n{exc}"
+            )
+            return
+
+        QMessageBox.information(
+            self,
+            "Debug bundle exported",
+            f"Saved the captured frames and detector measurements to:\n{path}",
+        )
+
     def build_settings(self):
         page = QWidget()
         layout = QVBoxLayout(page)
