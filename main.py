@@ -64,7 +64,13 @@ from tools.add_custom_aura_reference import (
     add_reference as save_custom_aura_reference,
     parse_rarity_denominator,
 )
-from tools.session_detection import (analyze_star_color_gradient, detect_matrix_overdrive, detect_star_cutscene, detect_virtual_fatal_error)
+from tools.session_detection import (
+    analyze_star_color_gradient,
+    choose_reveal_detection,
+    detect_matrix_overdrive,
+    detect_star_cutscene,
+    detect_virtual_fatal_error,
+)
 from tools.chromatic_detection import detect_chromatic_star, inspect_star_frame
 from tools.auto_updater import check_for_update, format_data_size
 
@@ -138,10 +144,15 @@ def recognize_chromatic_or_library(
         else {}
     )
 
-    # Both recognizers inspect the same capture. A confirmed white-reference
-    # VFE sequence is more specific than a generic color cycle; otherwise
-    # Chromatic has priority over the local aura matcher.
-    if virtual_fatal.get("detected"):
+    # Both recognizers inspect the same capture. The shared arbitration
+    # selects the specific saved-white VFE sequence over an overlapping
+    # generic cycle; otherwise confirmed Chromatic wins.
+    decision = choose_reveal_detection(
+        chromatic,
+        virtual_fatal,
+        final_check=final_check,
+    )
+    if decision == "virtual_fatal_error":
         result = {
             "name": "Virtual: Fatal Error",
             "tier": None,
@@ -169,14 +180,7 @@ def recognize_chromatic_or_library(
                 result["rarity"] = metadata.get("rarity")
         return result
 
-    # A saved white-star anchor plus its later blue/green phase is a more
-    # specific VFE signature than a generic multi-color cycle. Arm that check
-    # before allowing an overlapping partial cycle to claim Chromatic.
-    if (
-        virtual_diagnostics is None
-        and virtual_fatal.get("candidate")
-        and not final_check
-    ):
+    if decision == "virtual_fatal_error_candidate":
         return {
             "name": None,
             "_virtual_fatal_error_candidate": True,
@@ -185,7 +189,7 @@ def recognize_chromatic_or_library(
             "_chromatic_diagnostics": chromatic,
         }
 
-    if chromatic.get("detected"):
+    if decision == "chromatic":
         if library is not None:
             metadata = next(
                 (
@@ -202,7 +206,7 @@ def recognize_chromatic_or_library(
 
 
 
-    if chromatic.get("chromatic_candidate"):
+    if decision == "chromatic_candidate":
         chromatic["reason"] = (
             "strong RGB color cycling detected; waiting for full Chromatic confirmation"
         )
