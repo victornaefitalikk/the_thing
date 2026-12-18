@@ -128,32 +128,38 @@ class ChromaticDetectionTests(unittest.TestCase):
             8,
         )
 
-    def test_sol_silhouette_recognizes_its_matching_colored_star(self):
+    def test_sol_silhouette_recognizes_large_star_near_frame_edges(self):
         reference = _load_sol_star_template()
         self.assertIsNotNone(reference)
-        target_size = 192
-        resized = cv2.resize(
-            reference,
-            (target_size, target_size),
-            interpolation=cv2.INTER_AREA,
-        ).astype(np.float32) / 255.0
+        mask = _make_star_mask(reference)
+        ys, xs = np.where(mask)
+        tight_mask = mask[
+            int(ys.min()):int(ys.max()) + 1,
+            int(xs.min()):int(xs.max()) + 1,
+        ]
 
-        # The sweep passes close to the supplied Chromatic hue reference,
-        # including a wrap through red, while preserving small adjacent steps.
+        # Make the live star much larger than the previous 66%-of-frame cap.
+        # It remains fully visible but is deliberately off-center.
+        star_size = 430
+        large_mask = cv2.resize(
+            tight_mask.astype(np.uint8),
+            (star_size, star_size),
+            interpolation=cv2.INTER_NEAREST,
+        ) > 0
         hues = list(range(132, 180, 4)) + list(range(0, 32, 4))
         frames = []
         for hue in hues:
             rgb = cv2.cvtColor(
                 np.uint8([[[hue, 255, 255]]]),
                 cv2.COLOR_HSV2RGB,
-            )[0, 0].astype(np.float32)
-            colored_star = np.clip(
-                resized[:, :, None] * rgb[None, None, :],
-                0,
-                255,
-            ).astype(np.uint8)
-            frame = np.full((640, 640, 3), 12, dtype=np.uint8)
-            frame[224:416, 224:416] = colored_star
+            )[0, 0]
+            colored_star = np.zeros((star_size, star_size, 3), dtype=np.uint8)
+            colored_star[large_mask] = rgb
+            colored_star = cv2.GaussianBlur(
+                colored_star, (5, 5), 0.7
+            )
+            frame = np.full((560, 560, 3), 12, dtype=np.uint8)
+            frame[64:64 + star_size, 82:82 + star_size] = colored_star
             frames.append(frame)
 
         result = detect_chromatic_star(
@@ -165,6 +171,11 @@ class ChromaticDetectionTests(unittest.TestCase):
         self.assertEqual(result["template_variant"], "Sol")
         self.assertEqual(result["color_frames"], len(frames))
         self.assertGreaterEqual(result["hue_span"], 35.0)
+        x, y, width, height = result["match_box"]
+        self.assertLessEqual(x, 82)
+        self.assertLessEqual(y, 64)
+        self.assertGreaterEqual(x + width, 82 + star_size)
+        self.assertGreaterEqual(y + height, 64 + star_size)
 
     def test_round_cutscene_dot_is_not_accepted_as_the_sol_star(self):
         reference = _load_sol_star_template()
