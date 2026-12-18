@@ -384,10 +384,12 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     """Validate the matched patch as the actual star silhouette, not just edges."""
     result = {
         "valid": False,
+        "clipped": False,
         "shape_similarity": 0.0,
         "shape_precision": 0.0,
         "shape_recall": 0.0,
         "radial_points": None,
+        "contour_box": None,
     }
     if (
         not isinstance(frame_gray, np.ndarray)
@@ -484,6 +486,29 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     _candidate_cost, contour, center_x, center_y = min(
         candidates, key=lambda item: item[0]
     )
+    contour_x, contour_y, contour_width, contour_height = cv2.boundingRect(
+        contour
+    )
+    result["contour_box"] = (
+        int(x0 + contour_x),
+        int(y0 + contour_y),
+        int(contour_width),
+        int(contour_height),
+    )
+    # A template box that cuts through even one of the long Sol rays must
+    # never be accepted. Returning this flag lets the multi-peak matcher try
+    # a larger scale at the same location instead of sampling a cropped star.
+    edge_tolerance = max(1, int(round(min(patch_w, patch_h) * 0.012)))
+    touches_edge = (
+        contour_x <= edge_tolerance
+        or contour_y <= edge_tolerance
+        or contour_x + contour_width >= patch_w - edge_tolerance
+        or contour_y + contour_height >= patch_h - edge_tolerance
+    )
+    if touches_edge:
+        result["clipped"] = True
+        return result
+
     radial_points = radial_star_points(
         contour,
         (float(center_x), float(center_y)),
@@ -565,7 +590,9 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     )
     result.update({
         "valid": bool(valid),
+        "clipped": False,
         "shape_similarity": similarity,
+        "contour_box": result["contour_box"],
         "shape_precision": precision,
         "shape_recall": recall,
         "radial_points": int(radial_points),
