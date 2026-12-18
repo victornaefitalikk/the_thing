@@ -455,28 +455,62 @@ class RevealTransitionTests(unittest.TestCase):
             2,
         )
 
-    def test_virtual_fatal_error_overlapping_cycle_is_resolved_by_white_reference(self):
+    def test_virtual_fatal_error_overlap_uses_white_reference_arbitration(self):
         from tools.chromatic_detection import detect_chromatic_star
+        from tools.session_detection import choose_reveal_detection
 
         frames, template = self._virtual_fatal_frames()
-        # The raw color-cycle detector can also see this as Chromatic-like.
-        # The combined app decision must use the more specific saved-white
-        # VFE reference before accepting that overlapping generic color cycle.
         chromatic = detect_chromatic_star(
             frames,
             minimum_template_score=0.34,
             include_diagnostics=True,
         )
-        self.assertTrue(chromatic["detected"], chromatic)
-
         virtual_fatal = detect_virtual_fatal_error(
             frames,
             template_images=[("test", template)],
             sample_interval_seconds=1.0 / 30.0,
         )
+
+        # This VFE sequence can satisfy the raw Chromatic color-cycle detector.
+        # Its saved white image + later blue/green sequence is the more specific
+        # signature, so the combined app decision must resolve it as VFE.
+        self.assertTrue(chromatic["detected"], chromatic)
         self.assertTrue(virtual_fatal["detected"], virtual_fatal)
         self.assertTrue(virtual_fatal["white_reference_saved"])
-        self.assertTrue(virtual_fatal["blue_at_target"] or virtual_fatal["green_at_target"])
+        self.assertEqual(
+            choose_reveal_detection(chromatic, virtual_fatal),
+            "virtual_fatal_error",
+        )
+
+        # A confirmed Chromatic cycle without the VFE white-star sequence wins.
+        self.assertEqual(
+            choose_reveal_detection(
+                {"detected": True},
+                {"detected": False, "candidate": False},
+            ),
+            "chromatic",
+        )
+
+        # A possible VFE waits for its delayed phase instead of being
+        # prematurely claimed by a generic Chromatic-like color cycle.
+        self.assertEqual(
+            choose_reveal_detection(
+                {"detected": True},
+                {"detected": False, "candidate": True},
+                final_check=False,
+            ),
+            "virtual_fatal_error_candidate",
+        )
+        # Once the full verification window finishes without VFE confirmation,
+        # Chromatic takes priority.
+        self.assertEqual(
+            choose_reveal_detection(
+                {"detected": True},
+                {"detected": False, "candidate": True},
+                final_check=True,
+            ),
+            "chromatic",
+        )
 
     def test_virtual_fatal_error_requires_white_at_the_start(self):
         frames, template = self._virtual_fatal_frames()
