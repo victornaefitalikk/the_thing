@@ -3372,6 +3372,19 @@ class JaneWindow(QMainWindow):
             and isinstance(item.get("color"), np.ndarray)
             and item["color"].size
         ]
+        self.clear_detection_debug()
+        for frame_index, frame in enumerate(self._aura_reveal_frames):
+            elapsed = (
+                self._aura_reveal_frame_times[frame_index]
+                if frame_index < len(self._aura_reveal_frame_times)
+                else 0.0
+            )
+            self.record_detection_debug_frame(
+                frame, frame_index, elapsed, "pre-roll"
+            )
+        self.set_detection_debug_status(
+            "Reveal started · recording the same frames sent to recognition."
+        )
         # VFE has short ~100ms color pulses; sample fast enough not to alias them.
         self.aura_capture_timer.setInterval(
             self._virtual_fatal_error_capture_interval_ms
@@ -3416,9 +3429,14 @@ class JaneWindow(QMainWindow):
                      max(1, round(height * scale))),
                     interpolation=cv2.INTER_AREA,
                 )
+            frame_index = len(self._aura_reveal_frames)
+            elapsed_seconds = max(
+                0.0, time.monotonic() - self._aura_reveal_started_at
+            )
             self._aura_reveal_frames.append(color)
-            self._aura_reveal_frame_times.append(
-                max(0.0, time.monotonic() - self._aura_reveal_started_at)
+            self._aura_reveal_frame_times.append(elapsed_seconds)
+            self.record_detection_debug_frame(
+                color, frame_index, elapsed_seconds, "reveal"
             )
 
         # Keep the full early color sequence. The reference has brief pulses
@@ -3464,9 +3482,14 @@ class JaneWindow(QMainWindow):
                     ),
                     interpolation=cv2.INTER_AREA,
                 )
+            frame_index = len(self._virtual_fatal_error_frames)
+            elapsed = max(
+                0.0, time.monotonic() - self._aura_reveal_started_at
+            )
             self._virtual_fatal_error_frames.append(color)
-            self._virtual_fatal_error_frame_times.append(
-                max(0.0, time.monotonic() - self._aura_reveal_started_at)
+            self._virtual_fatal_error_frame_times.append(elapsed)
+            self.record_detection_debug_frame(
+                color, frame_index, elapsed, "late-buffer"
             )
 
         elapsed = time.monotonic() - self._aura_reveal_started_at
@@ -3500,6 +3523,9 @@ class JaneWindow(QMainWindow):
         )
         self.set_monitor_status(
             "Chromatic check · waiting for the complete reveal sequence"
+        )
+        self.set_detection_debug_status(
+            "Chromatic is provisional · collecting the rest of the same reveal for VFE/Chromatic arbitration."
         )
         if self._virtual_fatal_error_buffering:
             self.aura_capture_timer.start()
@@ -3550,6 +3576,9 @@ class JaneWindow(QMainWindow):
         self.set_monitor_status(
             f"Checking complete reveal · {len(frames)} captured frames"
         )
+        self.set_detection_debug_status(
+            f"Final analysis running · checking {len(frames)} captured frames."
+        )
         self.thread_pool.start(worker)
 
     def begin_virtual_fatal_error_verification(self, white_reference=None):
@@ -3585,6 +3614,9 @@ class JaneWindow(QMainWindow):
         self.set_monitor_status(
             "VFE opening anchor saved · tracking the same star's growth and color"
         )
+        self.set_detection_debug_status(
+            "VFE verification running · waiting for the later green/blue phase."
+        )
         self.aura_capture_timer.start()
 
     def capture_virtual_fatal_error_frame(self):
@@ -3614,9 +3646,14 @@ class JaneWindow(QMainWindow):
                     ),
                     interpolation=cv2.INTER_AREA,
                 )
+            frame_index = len(self._virtual_fatal_error_frames)
+            elapsed = max(
+                0.0, time.monotonic() - self._aura_reveal_started_at
+            )
             self._virtual_fatal_error_frames.append(color)
-            self._virtual_fatal_error_frame_times.append(
-                max(0.0, time.monotonic() - self._aura_reveal_started_at)
+            self._virtual_fatal_error_frame_times.append(elapsed)
+            self.record_detection_debug_frame(
+                color, frame_index, elapsed, "VFE-verification"
             )
 
         # Refresh the saved reference/diagnostics while continuing the capture.
@@ -3696,7 +3733,10 @@ class JaneWindow(QMainWindow):
             "Reveal captured · verifying the same-star VFE color and growth sequence…"
         )
         self.set_monitor_status(
-            f"Final aura check · saved white reference · {len(frames)} frames"
+            f"Final aura check · saved VFE reference · {len(frames)} frames"
+        )
+        self.set_detection_debug_status(
+            f"Final analysis running · {len(frames)} captured frames are being inspected."
         )
         self.thread_pool.start(worker)
 
@@ -3776,6 +3816,9 @@ class JaneWindow(QMainWindow):
         )
         self.set_monitor_status(
             "Checking the full reveal · VFE first, Chromatic fallback"
+        )
+        self.set_detection_debug_status(
+            "Initial reveal analysis running · continuing to collect the same frames."
         )
         # Do not leave a capture gap while this worker searches the first
         # 4.5 seconds. The green VFE phase arrives later, so keep appending
