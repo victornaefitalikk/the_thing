@@ -110,16 +110,50 @@ def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
         return None
 
     _score, selected = max(candidates, key=lambda item: item[0])
-    x = int(stats[selected, cv2.CC_STAT_LEFT]) + roi_left
-    y = int(stats[selected, cv2.CC_STAT_TOP]) + roi_top
+    component_mask = labels == selected
+    x = int(stats[selected, cv2.CC_STAT_LEFT])
+    y = int(stats[selected, cv2.CC_STAT_TOP])
     box_w = int(stats[selected, cv2.CC_STAT_WIDTH])
     box_h = int(stats[selected, cv2.CC_STAT_HEIGHT])
-    pad = max(12, int(round(max(box_w, box_h) * 0.22)))
 
-    left = max(0, x - pad)
-    top = max(0, y - pad)
-    right = min(width, x + box_w + pad)
-    bottom = min(height, y + box_h + pad)
+    # The connected glow can have a long, uneven ray. Centering the crop on
+    # its bounding-box midpoint shifts the actual star core and makes the
+    # color sampler read the surrounding aura instead of the star. Use the
+    # brightest pixels inside the selected component to locate the true core.
+    component_values = roi[component_mask]
+    core_threshold = max(
+        threshold,
+        int(round(float(np.percentile(component_values, 96)))),
+    )
+    core_y, core_x = np.where(
+        component_mask & (roi >= core_threshold)
+    )
+    if core_x.size < 4:
+        yy, xx = np.where(component_mask)
+        weights = np.maximum(
+            roi[component_mask].astype(np.float32) - threshold,
+            1.0,
+        )
+        core_x = np.asarray([
+            int(round(float(np.average(xx, weights=weights))))
+        ])
+        core_y = np.asarray([
+            int(round(float(np.average(yy, weights=weights))))
+        ])
+
+    center_x = float(np.mean(core_x)) + roi_left
+    center_y = float(np.mean(core_y)) + roi_top
+    pad = max(12, int(round(max(box_w, box_h) * 0.22)))
+    side = max(box_w, box_h) + 2 * pad
+
+    # Keep the crop square and centered on the star core. This preserves the
+    # rays without letting an asymmetric glow move the detection anchor.
+    left = int(round(center_x - side / 2.0))
+    top = int(round(center_y - side / 2.0))
+    left = max(0, min(max(0, width - side), left))
+    top = max(0, min(max(0, height - side), top))
+    right = min(width, left + side)
+    bottom = min(height, top + side)
     crop = gray[top:bottom, left:right]
     if crop.size == 0 or min(crop.shape[:2]) < 24:
         return None
