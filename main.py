@@ -1970,6 +1970,7 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
         self._virtual_fatal_error_frame_times = []
+        self._virtual_fatal_error_reference = None
         self._virtual_fatal_error_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
         self._chromatic_verification_pending = False
@@ -2575,6 +2576,7 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_reference = None
         self._virtual_fatal_error_attempts = 0
         self._chromatic_verification_pending = False
         self._chromatic_virtual_diagnostics = None
@@ -2607,6 +2609,7 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_pending = False
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_reference = None
         self._virtual_fatal_error_attempts = 0
         self._chromatic_verification_pending = False
         self._chromatic_virtual_diagnostics = None
@@ -3261,6 +3264,7 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_reference = None
         self._chromatic_verification_pending = False
         self._chromatic_virtual_diagnostics = None
         self._star_scan_frame_buffer.clear()
@@ -3483,13 +3487,13 @@ class JaneWindow(QMainWindow):
         )
         self.thread_pool.start(worker)
 
-    def begin_virtual_fatal_error_verification(self):
-        """Continue sampling after the offset white/blue-green star phase appears."""
+    def begin_virtual_fatal_error_verification(self, white_reference=None):
+        """Keep the actual white-star snapshot and sample its later color phase."""
         if self._virtual_fatal_error_pending:
             return
+        if isinstance(white_reference, dict):
+            self._virtual_fatal_error_reference = white_reference
         self._virtual_fatal_error_pending = True
-        # Reuse every frame captured during the initial worker analysis. Only
-        # fall back to the first batch for older call paths.
         if not self._virtual_fatal_error_frames:
             self._virtual_fatal_error_frames = list(
                 self._virtual_fatal_error_initial_frames
@@ -3500,10 +3504,9 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
-        # The initial reveal capture already sampled the opening white star.
-        # Keep tracking until the reference's green phase at roughly 8–9 seconds
-        # from the original reveal start, rather than adding another full delay.
-        target_deadline = self._aura_reveal_started_at + 9.5
+        # Let both recognizers see the full blue/green reveal. The white image
+        # is the time-zero anchor, so later phases are checked relative to it.
+        target_deadline = self._aura_reveal_started_at + 10.2
         self._virtual_fatal_error_deadline = max(
             time.monotonic() + 0.25,
             target_deadline,
@@ -3512,10 +3515,10 @@ class JaneWindow(QMainWindow):
             self._virtual_fatal_error_capture_interval_ms
         )
         self.aura_result_label.setText(
-            "Possible Virtual: Fatal Error · checking for the green star near 8–9 seconds…"
+            "White star saved · tracking the same star for blue/green…"
         )
         self.set_monitor_status(
-            "Virtual: Fatal Error candidate · comparing the opening white star with its later color"
+            "VFE reference saved · checking the same star's later color"
         )
         self.aura_capture_timer.start()
 
@@ -3551,14 +3554,15 @@ class JaneWindow(QMainWindow):
                 max(0.0, time.monotonic() - self._aura_reveal_started_at)
             )
 
-        # Re-evaluate at a modest cadence while preserving the 50ms capture
-        # cadence needed to keep the reveal timeline aligned with the reference.
+        # Refresh the saved reference/diagnostics while continuing the capture.
+        # Do not announce VFE yet: Chromatic gets priority once the full cycle
+        # has been sampled, then VFE is evaluated against the same frames.
         frame_count = len(self._virtual_fatal_error_frames)
         elapsed_reveal = time.monotonic() - self._aura_reveal_started_at
         if (
             color is not None
             and frame_count % 6 == 0
-            and elapsed_reveal >= 7.0
+            and elapsed_reveal >= 4.0
         ):
             diagnostic = detect_virtual_fatal_error(
                 self._virtual_fatal_error_frames,
@@ -3567,17 +3571,24 @@ class JaneWindow(QMainWindow):
                     self._virtual_fatal_error_capture_interval_ms / 1000.0
                 ),
                 frame_timestamps_seconds=self._virtual_fatal_error_frame_times,
+                white_reference=self._virtual_fatal_error_reference,
             )
+            if diagnostic.get("_white_reference") is not None:
+                self._virtual_fatal_error_reference = diagnostic[
+                    "_white_reference"
+                ]
             if diagnostic.get("detected"):
-                self.finish_virtual_fatal_error_verification(diagnostic)
-                return
+                self.set_monitor_status(
+                    "VFE blue/green phase found · finishing Chromatic priority check"
+                )
 
         now = time.monotonic()
         if (
             now >= self._virtual_fatal_error_deadline
-            or self._virtual_fatal_error_attempts >= 140
+            or self._virtual_fatal_error_attempts >= 220
         ):
             self.finish_virtual_fatal_error_verification()
+
 
     def finish_virtual_fatal_error_verification(self, diagnostic=None):
         if not self._virtual_fatal_error_pending:
