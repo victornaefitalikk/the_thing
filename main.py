@@ -795,7 +795,7 @@ class AmbientBackground(QWidget):
         # true center while the night palette is active.
         self._abyssal_source = self._load_blurred_pixmap(
             BASE_DIR / "abyssal_thing_behind.png",
-            sigma=13.0,
+            sigma=8.0,
         )
         self._abyssal_scaled_pixmap = QPixmap()
         self._abyssal_scaled_size = (0, 0)
@@ -1041,7 +1041,7 @@ class AmbientBackground(QWidget):
                     "scale": breathing,
                     "age": 0.0,
                     "duration": 0.78,
-                    "opacity": 0.026 * night_amount,
+                    "opacity": 0.042 * night_amount,
                 })
             for afterimage in self._abyssal_afterimages:
                 afterimage["age"] += delta
@@ -1461,7 +1461,7 @@ class AmbientBackground(QWidget):
                         self._animation_elapsed * 0.17
                     )
                     abyss_opacity = night_amount * (
-                        0.085 + 0.012 * (
+                        0.155 + 0.018 * (
                             0.5 + 0.5 * math.sin(self._animation_elapsed * 0.13)
                         )
                     )
