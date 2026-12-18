@@ -257,6 +257,7 @@ def _match_star(
     search_full_frame: bool = False,
     target_height_ratios=None,
     return_all_candidates: bool = False,
+    search_feature: np.ndarray | None = None,
 ):
     """Find a star by normalized edge shape; optionally search every frame edge."""
     if not isinstance(frame, np.ndarray) or frame.size == 0:
@@ -281,7 +282,11 @@ def _match_star(
         top = int(frame_height * 0.04)
         bottom = int(frame_height * 0.96)
     search_gray = gray[top:bottom, left:right]
-    search_feature = _edge_feature(search_gray)
+    if (
+        not isinstance(search_feature, np.ndarray)
+        or search_feature.shape != search_gray.shape
+    ):
+        search_feature = _edge_feature(search_gray)
 
     template_height, template_width = template_crop.shape[:2]
     template_feature_base = (
