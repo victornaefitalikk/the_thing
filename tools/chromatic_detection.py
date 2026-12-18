@@ -244,14 +244,22 @@ def _match_star(
     best_box = None
     candidates = []
 
-    # Reveal stars can be much smaller than the Roll UI reference, especially
-    # in windowed Roblox. Search small through large scales; the later star
-    # silhouette check rejects unrelated shapes.
-    ratios = target_height_ratios or (0.06, 0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66)
+    # The opening star can be genuinely tiny in the first frames. A 24px
+    # floor made the matcher search for a star larger than the real one on
+    # Jane's 560px verification captures. Allow a 12px template and search
+    # overlapping small scales before moving up through the approach.
+    ratios = target_height_ratios or (
+        0.012, 0.018, 0.025, 0.035, 0.045, 0.06,
+        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
+    )
+    searched_sizes = set()
     for target_height_ratio in ratios:
-        target_height = max(24, int(round(frame_height * target_height_ratio)))
+        target_height = max(12, int(round(frame_height * target_height_ratio)))
+        if target_height in searched_sizes:
+            continue
+        searched_sizes.add(target_height)
         scale = target_height / float(template_height)
-        target_width = max(24, int(round(template_width * scale)))
+        target_width = max(12, int(round(template_width * scale)))
         if target_width >= search_gray.shape[1] or target_height >= search_gray.shape[0]:
             continue
 
