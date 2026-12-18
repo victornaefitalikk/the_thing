@@ -854,6 +854,25 @@ class AmbientBackground(QWidget):
                 return QPixmap(str(path))
 
             height, width = rgba.shape[:2]
+
+            # Transparent margins can make the visible Abyssal artwork rotate
+            # around an apparently off-center point. Trim to the visible alpha
+            # bounds (with a little breathing room) so the pixmap's center is
+            # also the center of the actual artwork.
+            if rgba.shape[2] == 4:
+                visible = cv2.findNonZero(
+                    (rgba[:, :, 3] > 8).astype(np.uint8)
+                )
+                if visible is not None:
+                    x, y, bound_width, bound_height = cv2.boundingRect(visible)
+                    pad = max(2, round(max(bound_width, bound_height) * 0.025))
+                    left = max(0, x - pad)
+                    top = max(0, y - pad)
+                    right = min(width, x + bound_width + pad)
+                    bottom = min(height, y + bound_height + pad)
+                    rgba = rgba[top:bottom, left:right]
+                    height, width = rgba.shape[:2]
+
             qimage = QImage(
                 rgba.data,
                 width,
