@@ -689,7 +689,7 @@ def _classify_virtual_fatal_color(rgb, tolerance=78.0, allow_dark=False):
     )
     return name if distance <= tolerance else None
 
-def _classify_vfe_star_color(rgb, tolerance=58.0):
+def _classify_vfe_star_color(rgb, tolerance=32.0):
     """Match VFE star colors by RGB proportions, even when captured dimly."""
     color = np.asarray(rgb, dtype=np.float32).reshape(-1)[:3]
     if color.size < 3:
