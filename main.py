@@ -699,7 +699,7 @@ def _ambient_levels_for_mode(mode):
     if mode == "day":
         return 1.0, 0.0
     if mode == "afternoon":
-        return 0.52, 0.92
+        return 0.82, 0.68
     if mode == "night":
         return 0.0, 0.0
 
@@ -718,12 +718,19 @@ def _ambient_levels_for_mode(mode):
     if 420.0 <= minute < 840.0:
         return 1.0, 0.0
 
-    # 14:00–19:00: slowly dim the water while a warm afternoon tint
-    # gently rises and falls, then disappears into the night palette.
-    if 840.0 <= minute < 1140.0:
-        progress = (minute - 840.0) / 300.0
-        daylight = 1.0 - _smoothstep(progress)
-        warmth = math.sin(math.pi * progress) * 0.92
+    # 14:00–18:30: retain most of the daylight while a gentle orange
+    # afternoon tint builds and then softens. The final 30 minutes blend
+    # smoothly into the original dark night palette.
+    if 840.0 <= minute < 1110.0:
+        progress = (minute - 840.0) / 270.0
+        daylight = 1.0 - 0.18 * _smoothstep(progress)
+        warmth = math.sin(math.pi * progress) * 0.72
+        return daylight, warmth
+
+    if 1110.0 <= minute < 1140.0:
+        progress = (minute - 1110.0) / 30.0
+        daylight = 0.82 * (1.0 - _smoothstep(progress))
+        warmth = 0.25 * (1.0 - _smoothstep(progress))
         return daylight, warmth
 
     return 0.0, 0.0
@@ -751,6 +758,14 @@ class AmbientBackground(QWidget):
         self._daylight_level, self._afternoon_level = (
             _ambient_levels_for_mode(self._time_mode)
         )
+        self._target_daylight_level = self._daylight_level
+        self._target_afternoon_level = self._afternoon_level
+        self._transition_start_levels = (
+            self._daylight_level,
+            self._afternoon_level,
+        )
+        self._transition_started_at = None
+        self._transition_duration = 1.0
         self._daytime = self._daylight_level > 0.05
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(60_000)
@@ -918,22 +933,19 @@ class AmbientBackground(QWidget):
     def _refresh_time_of_day(self):
         daylight, warmth = _ambient_levels_for_mode(self._time_mode)
         changed = (
-            abs(daylight - self._daylight_level) > 0.0005
-            or abs(warmth - self._afternoon_level) > 0.0005
+            abs(daylight - self._target_daylight_level) > 0.0005
+            or abs(warmth - self._target_afternoon_level) > 0.0005
         )
         if not changed:
             return
 
-        was_daytime = self._daytime
-        self._daylight_level = daylight
-        self._afternoon_level = warmth
-        self._daytime = daylight > 0.05
-
-        if self._daytime:
-            self._fish_particle = None
-            self._abyssal_afterimages.clear()
-        elif was_daytime:
-            self._fish_spawn_remaining = random.uniform(6.0, 13.0)
+        self._transition_start_levels = (
+            self._daylight_level,
+            self._afternoon_level,
+        )
+        self._target_daylight_level = daylight
+        self._target_afternoon_level = warmth
+        self._transition_started_at = time.monotonic()
         self.update()
 
     def _spawn_bubble(self):
@@ -968,6 +980,37 @@ class AmbientBackground(QWidget):
         delta = max(0.0, min(0.12, now - self._last_animation_tick))
         self._last_animation_tick = now
         self._animation_elapsed += delta
+
+        if self._transition_started_at is not None:
+            progress = min(
+                1.0,
+                (now - self._transition_started_at)
+                / max(0.01, self._transition_duration),
+            )
+            eased = _smoothstep(progress)
+            start_daylight, start_warmth = self._transition_start_levels
+            was_daytime = self._daytime
+            self._daylight_level = (
+                start_daylight
+                + (self._target_daylight_level - start_daylight) * eased
+            )
+            self._afternoon_level = (
+                start_warmth
+                + (self._target_afternoon_level - start_warmth) * eased
+            )
+            self._daytime = self._daylight_level > 0.05
+            if self._daytime:
+                self._fish_particle = None
+                if not was_daytime:
+                    self._abyssal_afterimages.clear()
+            elif was_daytime:
+                self._fish_spawn_remaining = random.uniform(6.0, 13.0)
+
+            if progress >= 1.0:
+                self._daylight_level = self._target_daylight_level
+                self._afternoon_level = self._target_afternoon_level
+                self._transition_started_at = None
+            self.update()
 
         night_amount = 1.0 - self._daylight_level
         if night_amount > 0.05 and not self._abyssal_source.isNull():
@@ -1105,7 +1148,7 @@ class AmbientBackground(QWidget):
         if daylight > 0.02:
             # The water itself stays dark; only small surface glints and beams show.
             base_color = _mix_color(
-                QColor("#01060d"),
+                QColor("#020d18"),
                 QColor("#082536"),
                 daylight,
             )
@@ -1116,11 +1159,11 @@ class AmbientBackground(QWidget):
             )
             glow.setColorAt(
                 0.0,
-                QColor(62, 177, 205, round(46 * daylight)),
+                QColor(62, 177, 205, round(58 * daylight)),
             )
             glow.setColorAt(
                 0.46,
-                QColor(29, 125, 162, round(25 * daylight)),
+                QColor(29, 125, 162, round(34 * daylight)),
             )
             glow.setColorAt(1.0, QColor(29, 145, 190, 0))
             painter.fillRect(bounds, glow)
@@ -1130,7 +1173,7 @@ class AmbientBackground(QWidget):
             )
             lower.setColorAt(
                 0.0,
-                QColor(22, 120, 151, round(24 * daylight)),
+                QColor(22, 120, 151, round(39 * daylight)),
             )
             lower.setColorAt(1.0, QColor(19, 137, 174, 0))
             painter.fillRect(bounds, lower)
@@ -1141,10 +1184,10 @@ class AmbientBackground(QWidget):
                     max(width, height) * 0.9,
                 )
                 sunset_glow.setColorAt(
-                    0.0, QColor(172, 103, 62, round(25 * warmth))
+                    0.0, QColor(214, 132, 77, round(48 * warmth))
                 )
                 sunset_glow.setColorAt(
-                    0.65, QColor(119, 66, 49, round(11 * warmth))
+                    0.65, QColor(165, 88, 48, round(22 * warmth))
                 )
                 sunset_glow.setColorAt(1.0, QColor(119, 66, 49, 0))
                 painter.fillRect(bounds, sunset_glow)
@@ -1301,24 +1344,24 @@ class AmbientBackground(QWidget):
                     pool,
                 )
         else:
-            painter.fillRect(bounds, QColor("#01050b"))
+            painter.fillRect(bounds, QColor("#020d18"))
             glow = QRadialGradient(
                 QPointF(width * 0.82, height * 0.12),
-                max(width, height) * 0.76,
+                max(width, height) * 0.78,
             )
-            glow.setColorAt(0.0, QColor(7, 42, 66, 15))
-            glow.setColorAt(0.52, QColor(3, 22, 39, 7))
-            glow.setColorAt(1.0, QColor(3, 22, 39, 0))
+            glow.setColorAt(0.0, QColor(13, 104, 157, 35))
+            glow.setColorAt(0.52, QColor(5, 56, 96, 18))
+            glow.setColorAt(1.0, QColor(5, 56, 96, 0))
             painter.fillRect(bounds, glow)
             lower = QRadialGradient(
                 QPointF(width * 0.18, height * 0.90),
                 max(width, height) * 0.68,
             )
-            lower.setColorAt(0.0, QColor(0, 25, 48, 9))
-            lower.setColorAt(1.0, QColor(0, 25, 48, 0))
+            lower.setColorAt(0.0, QColor(0, 55, 102, 25))
+            lower.setColorAt(1.0, QColor(0, 55, 102, 0))
             painter.fillRect(bounds, lower)
 
-        if not self._daytime:
+        if night_amount > 0.02:
             # The abyssal image sits behind every control. It is blurred, faint,
             # and drawn around the widget's exact center so its slow rotation
             # never wobbles or orbits around an off-center point.
@@ -1460,6 +1503,17 @@ class GradientPanel(QFrame):
         self._daylight_level, self._afternoon_level = (
             _ambient_levels_for_mode(self._time_mode)
         )
+        self._target_daylight_level = self._daylight_level
+        self._target_afternoon_level = self._afternoon_level
+        self._transition_start_levels = (
+            self._daylight_level,
+            self._afternoon_level,
+        )
+        self._transition_started_at = None
+        self._transition_duration = 1.0
+        self._transition_timer = QTimer(self)
+        self._transition_timer.setInterval(16)
+        self._transition_timer.timeout.connect(self._advance_transition)
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(60_000)
         self._clock_timer.timeout.connect(self._refresh_time_of_day)
@@ -1475,13 +1529,46 @@ class GradientPanel(QFrame):
     def _refresh_time_of_day(self):
         daylight, warmth = _ambient_levels_for_mode(self._time_mode)
         changed = (
-            abs(daylight - self._daylight_level) > 0.0005
-            or abs(warmth - self._afternoon_level) > 0.0005
+            abs(daylight - self._target_daylight_level) > 0.0005
+            or abs(warmth - self._target_afternoon_level) > 0.0005
         )
-        if changed:
-            self._daylight_level = daylight
-            self._afternoon_level = warmth
-            self.update()
+        if not changed:
+            return
+        self._transition_start_levels = (
+            self._daylight_level,
+            self._afternoon_level,
+        )
+        self._target_daylight_level = daylight
+        self._target_afternoon_level = warmth
+        self._transition_started_at = time.monotonic()
+        if not self._transition_timer.isActive():
+            self._transition_timer.start()
+
+    def _advance_transition(self):
+        if self._transition_started_at is None:
+            self._transition_timer.stop()
+            return
+        progress = min(
+            1.0,
+            (time.monotonic() - self._transition_started_at)
+            / max(0.01, self._transition_duration),
+        )
+        eased = _smoothstep(progress)
+        start_daylight, start_warmth = self._transition_start_levels
+        self._daylight_level = (
+            start_daylight
+            + (self._target_daylight_level - start_daylight) * eased
+        )
+        self._afternoon_level = (
+            start_warmth
+            + (self._target_afternoon_level - start_warmth) * eased
+        )
+        self.update()
+        if progress >= 1.0:
+            self._daylight_level = self._target_daylight_level
+            self._afternoon_level = self._target_afternoon_level
+            self._transition_started_at = None
+            self._transition_timer.stop()
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -1490,19 +1577,19 @@ class GradientPanel(QFrame):
         gradient = QLinearGradient(QPointF(rect.topLeft()), QPointF(rect.bottomRight()))
         daylight = self._daylight_level
         warmth = self._afternoon_level
-        night_top = QColor("#02070e")
-        night_middle = QColor("#01060c")
-        night_bottom = QColor("#01050a")
+        night_top = QColor("#0a2b40")
+        night_middle = QColor("#071f33")
+        night_bottom = QColor("#041525")
         day_top = QColor(14, 57, 75, 205)
         day_middle = QColor(9, 43, 62, 198)
         day_bottom = QColor(6, 31, 48, 188)
         top_color = _mix_color(night_top, day_top, daylight)
         middle_color = _mix_color(night_middle, day_middle, daylight)
         bottom_color = _mix_color(night_bottom, day_bottom, daylight)
-        sunset_tint = QColor(121, 72, 47)
-        top_color = _mix_color(top_color, sunset_tint, warmth * 0.18)
-        middle_color = _mix_color(middle_color, sunset_tint, warmth * 0.16)
-        bottom_color = _mix_color(bottom_color, sunset_tint, warmth * 0.10)
+        sunset_tint = QColor(220, 143, 83)
+        top_color = _mix_color(top_color, sunset_tint, warmth * 0.34)
+        middle_color = _mix_color(middle_color, sunset_tint, warmth * 0.28)
+        bottom_color = _mix_color(bottom_color, sunset_tint, warmth * 0.20)
         gradient.setColorAt(0.0, top_color)
         gradient.setColorAt(0.52, middle_color)
         gradient.setColorAt(1.0, bottom_color)
@@ -1741,9 +1828,10 @@ class JaneWindow(QMainWindow):
         self.setCentralWidget(root)
         self.apply_style()
         self._base_ambience_stylesheet = self.styleSheet()
+        self._applied_ambience_stylesheet = None
         self._refresh_ambience_styles()
         self.ambience_style_timer = QTimer(self)
-        self.ambience_style_timer.setInterval(60_000)
+        self.ambience_style_timer.setInterval(40)
         self.ambience_style_timer.timeout.connect(
             self._refresh_ambience_styles
         )
@@ -3700,51 +3788,117 @@ class JaneWindow(QMainWindow):
         ):
             return
 
-        night_amount = 1.0 - self.ambient_background._daylight_level
-        if night_amount < 0.03:
-            self.setStyleSheet(self._base_ambience_stylesheet)
-            return
+        daylight = self.ambient_background._daylight_level
+        warmth = self.ambient_background._afternoon_level
+        night_amount = 1.0 - daylight
 
-        sidebar_alpha = round(218 + 26 * night_amount)
-        card_alpha = round(178 + 48 * night_amount)
-        row_alpha = round(150 + 50 * night_amount)
-        quick_alpha = round(160 + 55 * night_amount)
-        self.setStyleSheet(
-            self._base_ambience_stylesheet
-            + f"""
-            #Sidebar {{
-                background: rgba(2, 8, 15, {sidebar_alpha});
-                border-color: #0a1e2c;
+        # Only the controls darken at night. The ocean, sidebar and cards
+        # keep their existing background colors.
+        primary_start = _mix_color(
+            QColor("#79eaff"),
+            QColor("#15465b"),
+            night_amount,
+        )
+        primary_end = _mix_color(
+            QColor("#087eae"),
+            QColor("#0a2635"),
+            night_amount,
+        )
+        secondary = _mix_color(
+            QColor("#102c3d"),
+            QColor("#07131f"),
+            night_amount,
+        )
+        quick = _mix_color(
+            QColor("#081f2d"),
+            QColor("#050c15"),
+            night_amount,
+        )
+        active_nav = _mix_color(
+            QColor("#15516d"),
+            QColor("#071725"),
+            night_amount,
+        )
+        border = _mix_color(
+            QColor("#24516a"),
+            QColor("#101e2c"),
+            night_amount,
+        )
+        foreground = _mix_color(
+            QColor("#d2edf7"),
+            QColor("#a9bec8"),
+            night_amount,
+        )
+
+        # A mild sunset-orange tint replaces the cool blue accents gradually.
+        orange_start = QColor("#b97942")
+        orange_end = QColor("#75462c")
+        orange_secondary = QColor("#49301f")
+        orange_border = QColor("#92603a")
+        primary_start = _mix_color(
+            primary_start, orange_start, warmth * 0.48
+        )
+        primary_end = _mix_color(
+            primary_end, orange_end, warmth * 0.48
+        )
+        secondary = _mix_color(
+            secondary, orange_secondary, warmth * 0.44
+        )
+        border = _mix_color(border, orange_border, warmth * 0.50)
+        foreground = _mix_color(foreground, QColor("#f2dac2"), warmth * 0.34)
+
+        stylesheet = self._base_ambience_stylesheet + f"""
+            #PrimaryButton {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
+                color: {foreground.name()};
+                border: 1px solid {border.name()};
             }}
-            #Card {{
-                background: rgba(2, 8, 15, {card_alpha});
-                border-color: #0b2535;
+            #PrimaryButton:hover {{
+                background: {primary_start.lighter(112).name()};
+                border-color: {border.lighter(118).name()};
             }}
-            #AuraSessionRow {{
-                background: rgba(3, 12, 21, {row_alpha});
-                border-color: #0d2738;
+            #SecondaryButton, #AppearanceModeButton {{
+                background: {secondary.name()};
+                color: {foreground.name()};
+                border-color: {border.name()};
+            }}
+            #SecondaryButton:hover, #AppearanceModeButton:hover {{
+                background: {secondary.lighter(118).name()};
+                border-color: {border.lighter(118).name()};
+            }}
+            #StopButton {{
+                background: {primary_end.name()};
+                color: {foreground.name()};
+                border-color: {border.name()};
             }}
             #QuickButton {{
-                background: rgba(2, 10, 18, {quick_alpha});
-                border-color: #0b2535;
+                background: {quick.name()};
+                color: {foreground.name()};
+                border-color: {border.name()};
+            }}
+            #QuickButton:hover {{
+                background: {secondary.lighter(115).name()};
+                border-color: {border.lighter(118).name()};
             }}
             #NavButton:checked {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #091d2b, stop:1 #06121e);
-                border-color: #16384d;
-                color: #a9ddeb;
+                background: {active_nav.name()};
+                border-color: {border.name()};
+                color: {foreground.name()};
             }}
-            """
-        )
+        """
+        if stylesheet != self._applied_ambience_stylesheet:
+            self.setStyleSheet(stylesheet)
+            self._applied_ambience_stylesheet = stylesheet
 
     def _refresh_appearance_mode_note(self):
         if self.appearance_mode_note is None:
             return
         descriptions = {
-            "real_time": "Follows local time: daylight, a warm afternoon fade, then a darker night.",
+            "real_time": "Follows local time: daylight, a brighter orange afternoon, then night.",
             "day": "Locks the scene to daylight with subtle surface glints and sun rays.",
-            "afternoon": "Previews the warm, dimmer afternoon lighting between day and night.",
-            "night": "Locks the scene to a darker night with the abyss and occasional fish.",
+            "afternoon": "Previews a brighter, softly orange afternoon between day and night.",
+            "night": "Darkens the controls while keeping the original ocean background, with the abyss and occasional fish.",
         }
         self.appearance_mode_note.setText(
             descriptions.get(self._appearance_mode, descriptions["real_time"])
