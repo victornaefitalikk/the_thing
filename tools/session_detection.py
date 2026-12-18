@@ -490,10 +490,20 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         target_size,
         interpolation=cv2.INTER_NEAREST,
     ) > 0
-    # Compare shapes after aligning their centers. This avoids rejecting a
-    # real star merely because its core is offset inside the matched box.
-    shift_x = int(round((center_x - patch_w / 2.0) / max(1.0, patch_w) * target_size[0]))
-    shift_y = int(round((center_y - patch_h / 2.0) / max(1.0, patch_h) * target_size[1]))
+    # Compare shapes after aligning the expected-mask centroid with the
+    # measured contour centroid. This handles both an offset live star and
+    # any slight asymmetry in the supplied template crop.
+    expected_moments = cv2.moments(expected.astype(np.uint8))
+    if expected_moments["m00"] > 0:
+        expected_center_x = expected_moments["m10"] / expected_moments["m00"]
+        expected_center_y = expected_moments["m01"] / expected_moments["m00"]
+    else:
+        expected_center_x = target_size[0] / 2.0
+        expected_center_y = target_size[1] / 2.0
+    actual_center_x = center_x / max(1.0, patch_w) * target_size[0]
+    actual_center_y = center_y / max(1.0, patch_h) * target_size[1]
+    shift_x = int(round(actual_center_x - expected_center_x))
+    shift_y = int(round(actual_center_y - expected_center_y))
     translation = np.float32([[1, 0, shift_x], [0, 1, shift_y]])
     expected = cv2.warpAffine(
         expected.astype(np.uint8),
