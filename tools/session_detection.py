@@ -427,12 +427,16 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         245.0,
     ))
     candidate_binary = (patch >= threshold).astype(np.uint8)
-    candidate_binary = cv2.morphologyEx(
-        candidate_binary,
-        cv2.MORPH_CLOSE,
-        np.ones((3, 3), dtype=np.uint8),
-        iterations=1,
-    )
+    # A 3x3 close can erase the thin rays of a very small star. Keep the
+    # raw threshold silhouette at tiny scales and only close larger patches.
+    morphology_size = 3 if min(patch_h, patch_w) >= 18 else 1
+    if morphology_size > 1:
+        candidate_binary = cv2.morphologyEx(
+            candidate_binary,
+            cv2.MORPH_CLOSE,
+            np.ones((morphology_size, morphology_size), dtype=np.uint8),
+            iterations=1,
+        )
     contours, _hierarchy = cv2.findContours(
         candidate_binary,
         cv2.RETR_EXTERNAL,
