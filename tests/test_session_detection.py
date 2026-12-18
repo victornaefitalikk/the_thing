@@ -107,6 +107,40 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["template_score"], 0.36)
         self.assertLess(result["box"][3] / frame.shape[0], 0.18)
 
+    def test_tiny_offset_star_is_found_without_roll_button(self):
+        from tools.chromatic_detection import (
+            _default_template_path,
+            _extract_star_crop,
+        )
+
+        template_path = _default_template_path()
+        self.assertIsNotNone(template_path)
+        template_image = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(template_image)
+        star_crop = _extract_star_crop(template_image)
+        self.assertIsNotNone(star_crop)
+
+        frame = np.full((720, 1280), 18, dtype=np.uint8)
+        # 32px is below the old 6% normal-search floor (43px at this height).
+        target_height = 32
+        target_width = max(
+            24,
+            round(star_crop.shape[1] * target_height / star_crop.shape[0]),
+        )
+        star = cv2.resize(
+            star_crop,
+            (target_width, target_height),
+            interpolation=cv2.INTER_AREA,
+        )
+        left, top = 905, 210
+        frame[top:top + target_height, left:left + target_width] = star
+
+        # No Roll-button event is simulated: this is the normal initial phase.
+        result = detect_star_cutscene(frame, search_phase="normal")
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["template_score"], 0.36)
+        self.assertLess(result["box"][3] / frame.shape[0], 0.06)
+
     def test_virtual_fatal_error_reference_video_triggers_cutscene_gate(self):
         from pathlib import Path
 
