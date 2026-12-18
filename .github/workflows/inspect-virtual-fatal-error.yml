@@ -1,0 +1,135 @@
+name: Extract Virtual Fatal Error reference frames
+
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-virtual-fatal-error.yml"
+      - "virtual_fatal_error.mp4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out reference video
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install frame extraction dependency
+        run: python -m pip install opencv-python-headless
+
+      - name: Sample the complete video and build contact sheets
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import cv2
+          import math
+
+          source = Path("virtual_fatal_error.mp4")
+          output = Path("virtual-fatal-error-reference")
+          frames_dir = output / "frames"
+          sheets_dir = output / "contact_sheets"
+          frames_dir.mkdir(parents=True, exist_ok=True)
+          sheets_dir.mkdir(parents=True, exist_ok=True)
+
+          capture = cv2.VideoCapture(str(source))
+          if not capture.isOpened():
+              raise SystemExit("Could not open virtual_fatal_error.mp4")
+
+          fps = float(capture.get(cv2.CAP_PROP_FPS) or 0)
+          total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+          width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+          height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+          if fps <= 0 or total <= 0:
+              raise SystemExit("Video metadata is missing or invalid")
+
+          duration = total / fps
+          interval = 0.10
+          sample_step = max(1, round(fps * interval))
+          cell_width = 480
+          samples = []
+          frame_index = 0
+
+          while True:
+              ok, frame = capture.read()
+              if not ok:
+                  break
+              if frame_index % sample_step == 0:
+                  timestamp = frame_index / fps
+                  scale = cell_width / frame.shape[1]
+                  resized = cv2.resize(
+                      frame,
+                      (cell_width, max(1, round(frame.shape[0] * scale))),
+                      interpolation=cv2.INTER_AREA,
+                  )
+                  label = f"{timestamp:07.2f}s  frame {frame_index}/{total}"
+                  canvas = cv2.copyMakeBorder(
+                      resized, 34, 0, 0, 0, cv2.BORDER_CONSTANT,
+                      value=(20, 20, 20),
+                  )
+                  cv2.putText(
+                      canvas, label, (10, 23), cv2.FONT_HERSHEY_SIMPLEX,
+                      0.58, (245, 245, 245), 1, cv2.LINE_AA,
+                  )
+                  name = f"frame_{len(samples):05d}_t{timestamp:07.2f}.jpg"
+                  cv2.imwrite(str(frames_dir / name), canvas,
+                              [cv2.IMWRITE_JPEG_QUALITY, 88])
+                  samples.append(canvas)
+              frame_index += 1
+
+          capture.release()
+
+          columns, rows = 4, 4
+          per_sheet = columns * rows
+          for start in range(0, len(samples), per_sheet):
+              batch = samples[start:start + per_sheet]
+              cell_h = max(frame.shape[0] for frame in batch)
+              sheet = 20 * (rows + 1)
+              sheet_w = columns * cell_width + 20 * (columns + 1)
+              sheet_h = rows * cell_h + 20 * (rows + 1)
+              contact = 20 * __import__("numpy").ones(
+                  (sheet_h, sheet_w, 3), dtype="uint8"
+              )
+              for offset, frame in enumerate(batch):
+                  row, col = divmod(offset, columns)
+                  y = 20 + row * (cell_h + 20)
+                  x = 20 + col * (cell_width + 20)
+                  contact[y:y + frame.shape[0], x:x + frame.shape[1]] = frame
+              sheet_index = start // per_sheet
+              cv2.imwrite(
+                  str(sheets_dir / f"sheet_{sheet_index:03d}.jpg"),
+                  contact,
+                  [cv2.IMWRITE_JPEG_QUALITY, 88],
+              )
+
+          (output / "VIDEO_INFO.txt").write_text(
+              "\n".join([
+                  f"file={source.name}",
+                  f"duration_seconds={duration:.3f}",
+                  f"fps={fps:.6f}",
+                  f"frame_count={total}",
+                  f"resolution={width}x{height}",
+                  f"sample_interval_seconds={sample_step / fps:.4f}",
+                  f"sampled_frames={len(samples)}",
+                  f"contact_sheets={(len(samples) + per_sheet - 1) // per_sheet}",
+              ]) + "\n",
+              encoding="utf-8",
+          )
+          print((output / "VIDEO_INFO.txt").read_text())
+          PY
+
+      - name: Upload organized reference frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtual-fatal-error-reference-frames
+          path: virtual-fatal-error-reference/
+          if-no-files-found: error
+          retention-days: 7
