@@ -69,7 +69,7 @@ def _load_sol_star_template() -> np.ndarray | None:
     # Keep enough empty margin that the live star's outer rays never
     # coincide with the template edge. This gives the matcher room for glow,
     # scaling differences and small capture offsets instead of clipping tips.
-    margin = max(18, int(round(max(width, height) * 0.085)))
+    margin = max(14, int(round(max(width, height) * 0.055)))
     side = max(width, height) + margin * 2
 
     # A square black canvas preserves the full asymmetric eight-ray shape
@@ -299,7 +299,7 @@ def _match_star(
     ratios = target_height_ratios or (
         0.012, 0.018, 0.025, 0.035, 0.045, 0.06,
         0.085, 0.11, 0.14, 0.18, 0.23, 0.29, 0.36, 0.44,
-        0.53, 0.62, 0.70, 0.78, 0.86, 0.93,
+        0.53, 0.62, 0.70, 0.78, 0.86, 0.92, 0.96, 0.985,
     )
     searched_sizes = set()
     for target_height_ratio in ratios:
