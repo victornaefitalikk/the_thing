@@ -3503,6 +3503,9 @@ class JaneWindow(QMainWindow):
             return
 
         self.aura_capture_timer.stop()
+        self.aura_capture_timer.setInterval(
+            self._aura_capture_default_interval_ms
+        )
         self._matrix_overdrive_pending = False
         result = self._matrix_overdrive_result or {}
         frames = list(self._matrix_overdrive_frames)
