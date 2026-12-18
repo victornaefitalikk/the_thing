@@ -563,32 +563,45 @@ def inspect_star_frame(
             variants.append(("Chromatic", chromatic_crop))
 
     best = None
+    try:
+        from tools.session_detection import _star_silhouette_check
+    except ImportError:
+        _star_silhouette_check = None
+
     for variant_name, variant_crop in variants:
-        match = _match_star(frame, variant_crop)
-        if match is not None and (best is None or match[0] > best[0]):
-            best = (match[0], match[1], variant_name, variant_crop)
+        matches = _match_star(
+            frame,
+            variant_crop,
+            return_all_candidates=True,
+        ) or []
+        matches.sort(key=lambda item: item[0], reverse=True)
+        for score, candidate_box in matches:
+            x, y, width, height = (
+                int(value) for value in candidate_box
+            )
+            if min(width, height) < 20:
+                continue
+            if _star_silhouette_check is not None:
+                shape = _star_silhouette_check(
+                    frame, candidate_box, variant_crop
+                )
+                if not shape.get("valid"):
+                    continue
+            if best is None or score > best[0]:
+                best = (
+                    score, candidate_box, variant_name, variant_crop
+                )
+            # Candidates are sorted best-first for each template.
+            break
 
     annotated = frame.copy()
     result["annotated"] = annotated
     if best is None:
-        result["reason"] = "No star candidate found"
+        result["reason"] = "No matching eight-ray star silhouette found"
         return result
 
     score, box, template_name, matched_template = best
     x, y, width, height = box
-    if min(width, height) < 20:
-        result["reason"] = "Matched region is too small to verify the full star silhouette"
-        return result
-    try:
-        from tools.session_detection import _star_silhouette_check
-        silhouette = _star_silhouette_check(
-            frame, box, matched_template
-        )
-    except ImportError:
-        silhouette = {"valid": True}
-    if not silhouette.get("valid"):
-        result["reason"] = "Matched region is not the supplied eight-ray star silhouette"
-        return result
     crop = frame[y:y + height, x:x + width].copy()
     result.update({
         "detected": score >= MINIMUM_STAR_TEMPLATE_SCORE,
