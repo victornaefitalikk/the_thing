@@ -1095,37 +1095,40 @@ def detect_virtual_fatal_error(
                 anchor_label = _classify_vfe_star_color(anchor_rgb)
                 # The inspector can miss the white opening. VFE can first be
                 # seen as its exact blue/red palette before the star approaches.
-                if anchor_label not in ("white", "blue", "red"):
-                    accepted_match = None
-                elif anchor_label == "white" and white_metrics["is_white"]:
-                    reference_gray = cv2.cvtColor(
-                        snapshot, cv2.COLOR_RGB2GRAY
-                    )
-                    reference_mask = snapshot_mask.copy()
-                    opening_white_reference = {
-                        "crop": snapshot,
-                        "mask": reference_mask,
-                        "box": tuple(int(value) for value in box),
-                        "rgb": [
-                            float(value)
-                            for value in white_metrics["median_rgb"]
-                        ],
-                        "elapsed_seconds": float(frame_elapsed),
-                        "white_metrics": white_metrics,
-                    }
-                    prepared[:] = [(
-                        "white-reference",
-                        reference_gray,
-                        reference_mask,
-                    )]
-                    accepted_match = (
-                        score,
-                        box,
-                        "white-reference",
-                        reference_mask,
-                        reference_gray,
-                    )
-                else:
+                if anchor_label == "white":
+                    # A white-looking median alone is not enough: a tiny
+                    # white glint on a blue star must not arm the white path.
+                    if not white_metrics["is_white"]:
+                        accepted_match = None
+                    else:
+                        reference_gray = cv2.cvtColor(
+                            snapshot, cv2.COLOR_RGB2GRAY
+                        )
+                        reference_mask = snapshot_mask.copy()
+                        opening_white_reference = {
+                            "crop": snapshot,
+                            "mask": reference_mask,
+                            "box": tuple(int(value) for value in box),
+                            "rgb": [
+                                float(value)
+                                for value in white_metrics["median_rgb"]
+                            ],
+                            "elapsed_seconds": float(frame_elapsed),
+                            "white_metrics": white_metrics,
+                        }
+                        prepared[:] = [(
+                            "white-reference",
+                            reference_gray,
+                            reference_mask,
+                        )]
+                        accepted_match = (
+                            score,
+                            box,
+                            "white-reference",
+                            reference_mask,
+                            reference_gray,
+                        )
+                elif anchor_label in ("blue", "red"):
                     # Late-start anchor: retain the first valid RGB baseline
                     # and track this same star with the original shape mask.
                     opening_color_reference = {
@@ -1136,6 +1139,8 @@ def detect_virtual_fatal_error(
                         "box": tuple(int(value) for value in box),
                         "elapsed_seconds": float(frame_elapsed),
                     }
+                else:
+                    accepted_match = None
 
         if accepted_match is not None:
             score, box, name, mask, crop = accepted_match
@@ -1457,7 +1462,10 @@ def detect_virtual_fatal_error(
         if reference_elapsed <= item["elapsed_seconds"] <= reference_elapsed + 0.75
     ]
     base_size = (
-        baseline_candidates[0]["box"]
+        max(
+            baseline_candidates,
+            key=lambda item: float(item["box"][2]) * float(item["box"][3]),
+        )["box"]
         if baseline_candidates else baseline_box
     )
     target_boxes = [
