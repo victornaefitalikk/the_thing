@@ -1079,7 +1079,7 @@ def detect_virtual_fatal_error(
     # Use a slightly forgiving window for capture scheduling and frame cadence.
     target_window = [
         item for item in stable
-        if 7.0 <= item["elapsed_seconds"] <= 8.25
+        if 7.0 <= item["elapsed_seconds"] <= 8.35
     ]
     target_color_samples = [
         item for item in target_window
