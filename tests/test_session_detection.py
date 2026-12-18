@@ -420,6 +420,17 @@ class RevealTransitionTests(unittest.TestCase):
         capture.release()
 
         self.assertGreaterEqual(len(frames), 300)
+
+        # The first capture batch ends before the star becomes visible again.
+        # Even a handful of opening white-star samples must arm the timed check.
+        opening_result = detect_virtual_fatal_error(
+            frames[:round(4.5 * video_fps)],
+            include_diagnostics=True,
+            sample_interval_seconds=1.0 / video_fps,
+        )
+        self.assertTrue(opening_result["white_start"], opening_result)
+        self.assertTrue(opening_result["candidate"], opening_result)
+
         result = detect_virtual_fatal_error(
             frames,
             include_diagnostics=True,
