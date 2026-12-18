@@ -896,6 +896,7 @@ def detect_virtual_fatal_error(
         "background_blue_green_switches": 0,
         "background_red_green_switches": 0,
         "white_start": False,
+        "late_start": False,
         "background_stayed_blue_during_star_flicker": False,
         "background_followed_star": False,
         "background_phase_started_after_star": False,
