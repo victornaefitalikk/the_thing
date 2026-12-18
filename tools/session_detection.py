@@ -1167,20 +1167,13 @@ def detect_virtual_fatal_error(
             y = max(0, min(frame_height - height, y))
             patch = frame[y:y + height, x:x + width, :3]
 
-        # During the opening white phase, prioritize bright neutral pixels
-        # from the star itself. A few saturated capture/compression specks must
-        # not override the white core and prevent VFE from being armed.
+        # The opening phase is white only when white dominates the complete
+        # star silhouette. Never classify a tiny white highlight as a white
+        # star; that is how RGB auras can otherwise arm the VFE path.
         star_hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
-        opening_white_mask = (
-            resized_mask
-            & (star_hsv[:, :, 1] <= 90)
-            & (star_hsv[:, :, 2] >= 182)
-        )
-        if (
-            frame_elapsed <= 1.8
-            and int(np.count_nonzero(opening_white_mask)) >= 12
-        ):
-            star_pixels = patch[opening_white_mask].astype(np.float32)
+        white_metrics = _measure_white_star(patch, resized_mask)
+        if frame_elapsed <= 1.8 and white_metrics["is_white"]:
+            star_pixels = patch[resized_mask].astype(np.float32)
         else:
             # After the opening phase, sample saturated pixels across the star
             # silhouette, including its rays, where VFE's blue/green changes
