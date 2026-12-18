@@ -1017,6 +1017,7 @@ def detect_virtual_fatal_error(
                     target_height_ratios=phase_ratios,
                     return_all_candidates=True,
                 ) or []
+                matches.sort(key=lambda item: item[0], reverse=True)
                 for match_score, match_box in matches:
                     if not _is_growth_compatible(
                         match_box,
@@ -1024,6 +1025,15 @@ def detect_virtual_fatal_error(
                         keep_largest=elapsed >= 2.65,
                     ):
                         continue
+                    # Validate the first lock as a real star silhouette.
+                    # Without this, a tiny white highlight can win template
+                    # matching, then the full star looks like false growth.
+                    if tracked_box is None:
+                        silhouette = _star_silhouette_check(
+                            frame, match_box, crop
+                        )
+                        if not silhouette["valid"]:
+                            continue
                     candidate = (
                         match_score, match_box, name, mask, crop
                     )
