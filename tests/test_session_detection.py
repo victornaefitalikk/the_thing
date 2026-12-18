@@ -455,6 +455,54 @@ class RevealTransitionTests(unittest.TestCase):
             2,
         )
 
+    def test_white_reference_requires_the_whole_star_to_be_white(self):
+        from tools.session_detection import _measure_white_star
+
+        mask = np.ones((64, 64), dtype=bool)
+        white_star = np.full((64, 64, 3), 245, dtype=np.uint8)
+        white_metrics = _measure_white_star(white_star, mask)
+        self.assertTrue(white_metrics["is_white"], white_metrics)
+        self.assertGreaterEqual(white_metrics["white_ratio"], 0.38)
+
+        # A colored star with a tiny white highlight used to pass the old
+        # 12-pixel rule. The highlight must not count as a white opening.
+        colored_star = np.full((64, 64, 3), (48, 75, 220), dtype=np.uint8)
+        colored_star[27:37, 27:37] = (245, 245, 245)
+        colored_metrics = _measure_white_star(colored_star, mask)
+        self.assertFalse(colored_metrics["is_white"], colored_metrics)
+        self.assertLess(colored_metrics["white_ratio"], 0.38)
+
+    def test_virtual_fatal_error_does_not_arm_from_rgb_star_with_white_highlight(self):
+        frames, template = self._virtual_fatal_frames()
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 67 if index % 2 == 0 else 22
+            points.append([
+                round(500 + radius * np.cos(angle)),
+                round(115 + radius * np.sin(angle)),
+            ])
+        star_polygon = np.asarray(points, dtype=np.int32)
+
+        # Replace the opening white star with a blue star that has only a
+        # small white highlight. Later frames still contain blue and green,
+        # but that is not enough to make this a VFE reveal.
+        for frame_index in range(30):
+            frame = frames[frame_index].copy()
+            cv2.fillPoly(frame, [star_polygon], (48, 75, 220))
+            cv2.circle(frame, (500, 115), 7, (245, 245, 245), -1)
+            frames[frame_index] = frame
+
+        result = detect_virtual_fatal_error(
+            frames,
+            template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertFalse(result.get("white_reference_saved", False), result)
+        self.assertFalse(result["white_start"], result)
+        self.assertFalse(result["candidate"], result)
+        self.assertFalse(result["detected"], result)
+
     def test_virtual_fatal_error_overlap_uses_white_reference_arbitration(self):
         from tools.chromatic_detection import detect_chromatic_star
         from tools.session_detection import choose_reveal_detection
