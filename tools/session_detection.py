@@ -829,21 +829,6 @@ def detect_virtual_fatal_error(
                         keep_largest=elapsed >= 2.65,
                     ):
                         continue
-                    if tracked_center is not None:
-                        match_center = (
-                            match_box[0] + match_box[2] / 2.0,
-                            match_box[1] + match_box[3] / 2.0,
-                        )
-                        distance = float(np.linalg.norm(
-                            np.asarray(match_center, dtype=np.float32)
-                            - np.asarray(tracked_center, dtype=np.float32)
-                        ))
-                        allowed_drift = max(
-                            24.0,
-                            min(frame_width, frame_height) * 0.16,
-                        )
-                        if distance > allowed_drift:
-                            continue
                     candidate = (
                         match_score, match_box, name, mask, crop
                     )
