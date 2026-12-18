@@ -138,8 +138,11 @@ class ChromaticDetectionTests(unittest.TestCase):
             interpolation=cv2.INTER_AREA,
         ).astype(np.float32) / 255.0
 
+        # The sweep passes close to the supplied Chromatic hue reference,
+        # including a wrap through red, while preserving small adjacent steps.
+        hues = list(range(132, 180, 4)) + list(range(0, 32, 4))
         frames = []
-        for hue in range(0, 80, 4):
+        for hue in hues:
             rgb = cv2.cvtColor(
                 np.uint8([[[hue, 255, 255]]]),
                 cv2.COLOR_HSV2RGB,
@@ -155,11 +158,11 @@ class ChromaticDetectionTests(unittest.TestCase):
 
         result = detect_chromatic_star(
             frames,
-            template_image=reference,
             minimum_template_score=0.20,
             include_diagnostics=True,
         )
         self.assertTrue(result["detected"], result)
+        self.assertEqual(result["template_variant"], "Sol")
         self.assertEqual(result["color_frames"], len(frames))
         self.assertGreaterEqual(result["hue_span"], 35.0)
 
@@ -167,7 +170,8 @@ class ChromaticDetectionTests(unittest.TestCase):
         reference = _load_sol_star_template()
         self.assertIsNotNone(reference)
         frames = []
-        for hue in range(0, 80, 8):
+        hues = list(range(132, 180, 8)) + list(range(0, 32, 8))
+        for hue in hues:
             frame = np.full((640, 640, 3), 10, dtype=np.uint8)
             rgb = cv2.cvtColor(
                 np.uint8([[[hue, 255, 240]]]),
@@ -179,12 +183,13 @@ class ChromaticDetectionTests(unittest.TestCase):
 
         result = detect_chromatic_star(
             frames,
-            template_image=reference,
             minimum_template_score=0.20,
             include_diagnostics=True,
         )
         self.assertFalse(result["detected"], result)
+        self.assertEqual(result["template_variant"], None)
         self.assertEqual(result["color_frames"], 0, result)
+
 
     def test_detects_star_with_rgb_color_changes(self):
         frames = make_frames([
