@@ -777,6 +777,7 @@ class JaneWindow(QMainWindow):
         self._star_cutscene_streak = 0
         self._star_cutscene_misses = 0
         self._star_cutscene_latched = False
+        self._star_search_phase_started_at = None
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self._aura_reveal_frames = []
@@ -1356,6 +1357,7 @@ class JaneWindow(QMainWindow):
         self._star_cutscene_streak = 0
         self._star_cutscene_misses = 0
         self._star_cutscene_latched = False
+        self._star_search_phase_started_at = None
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
@@ -1485,7 +1487,17 @@ class JaneWindow(QMainWindow):
             matched, confidence = find_roll_button_match(screenshot, template)
             # This is the primary trigger. It checks the star plus the dark,
             # low-detail reveal backdrop and does not depend on Roll visibility.
-            star_cutscene = detect_star_cutscene(screenshot)
+            search_phase = "normal"
+            phase_started = self._star_search_phase_started_at
+            if phase_started is not None:
+                elapsed = time.monotonic() - phase_started
+                if elapsed < 1.15:
+                    search_phase = "initial_wide"
+                elif elapsed >= 2.65:
+                    search_phase = "approach_wide"
+            star_cutscene = detect_star_cutscene(
+                screenshot, search_phase=search_phase
+            )
             return {
                 "generation": generation,
                 "window_title": window_title,
@@ -1612,6 +1624,11 @@ class JaneWindow(QMainWindow):
 
         self._roll_match_hits = 0
         self._roll_match_misses += 1
+        if self._roll_button_visible and self._star_search_phase_started_at is None:
+            # The Roll UI disappearing is the first timing cue: widen the star
+            # size search briefly, restore the normal range, then widen it again
+            # after the star has had time to approach the camera.
+            self._star_search_phase_started_at = time.monotonic()
         self._roll_button_visible = False
         if self._aura_reveal_pending:
             self.set_monitor_status("Reveal cutscene detected · sampling aura")
