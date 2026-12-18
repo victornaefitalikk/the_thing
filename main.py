@@ -2033,7 +2033,7 @@ class JaneWindow(QMainWindow):
         self._last_transition_metrics = {}
         # Keep a short, high-frequency pre-roll so brief opening stars are
         # still available when the slower template detector finishes a scan.
-        self._star_scan_frame_buffer = deque(maxlen=40)
+        self._star_scan_frame_buffer = deque(maxlen=80)
         self._star_scan_capture_sequence = 0
         self._last_star_scan_processed_sequence = 0
         self._aura_reveal_frames = []
@@ -2243,11 +2243,11 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
 
         self.star_scan_capture_timer = QTimer(self)
-        self.star_scan_capture_timer.setInterval(50)
+        self.star_scan_capture_timer.setInterval(25)
         self.star_scan_capture_timer.timeout.connect(self.capture_star_scan_frame)
 
         self._aura_capture_default_interval_ms = 210
-        self._virtual_fatal_error_capture_interval_ms = 50
+        self._virtual_fatal_error_capture_interval_ms = 25
         self.aura_capture_timer = QTimer(self)
         self.aura_capture_timer.setInterval(
             self._aura_capture_default_interval_ms
@@ -3439,13 +3439,13 @@ class JaneWindow(QMainWindow):
                 color, frame_index, elapsed_seconds, "reveal"
             )
 
-        # Keep the full early color sequence. The reference has brief pulses
-        # that are lost at the old 210ms cadence, so this batch runs at ~20 FPS.
+        # Preserve the fast color sequence; the reveal capture timer runs at
+        # 25ms (~40 FPS) and has enough room for the complete 4.5-second batch.
         elapsed = time.monotonic() - self._aura_reveal_started_at
         if (
             elapsed >= 4.5
-            or self._aura_reveal_attempts >= 100
-            or len(self._aura_reveal_frames) >= 100
+            or self._aura_reveal_attempts >= 240
+            or len(self._aura_reveal_frames) >= 240
         ):
             self.finish_aura_reveal()
 
@@ -3495,7 +3495,7 @@ class JaneWindow(QMainWindow):
         elapsed = time.monotonic() - self._aura_reveal_started_at
         if (
             elapsed >= self._virtual_fatal_error_buffer_deadline
-            or len(self._virtual_fatal_error_frames) >= 300
+            or len(self._virtual_fatal_error_frames) >= 600
         ):
             self._virtual_fatal_error_buffering = False
             if not self._virtual_fatal_error_pending:
@@ -3656,38 +3656,15 @@ class JaneWindow(QMainWindow):
                 color, frame_index, elapsed, "VFE-verification"
             )
 
-        # Refresh the saved reference/diagnostics while continuing the capture.
-        # Do not announce VFE yet: Chromatic gets priority once the full cycle
-        # has been sampled, then VFE is evaluated against the same frames.
-        frame_count = len(self._virtual_fatal_error_frames)
-        elapsed_reveal = time.monotonic() - self._aura_reveal_started_at
-        if (
-            color is not None
-            and frame_count % 6 == 0
-            and elapsed_reveal >= 4.0
-        ):
-            diagnostic = detect_virtual_fatal_error(
-                self._virtual_fatal_error_frames,
-                include_diagnostics=True,
-                sample_interval_seconds=(
-                    self._virtual_fatal_error_capture_interval_ms / 1000.0
-                ),
-                frame_timestamps_seconds=self._virtual_fatal_error_frame_times,
-                white_reference=self._virtual_fatal_error_reference,
-            )
-            if diagnostic.get("_white_reference") is not None:
-                self._virtual_fatal_error_reference = diagnostic[
-                    "_white_reference"
-                ]
-            if diagnostic.get("detected"):
-                self.set_monitor_status(
-                    "VFE late blue/green phase found · checking star growth"
-                )
+        # Do not rerun the full VFE detector here: this callback owns the
+        # capture timer. Repeated analysis on this thread blocks new frames and
+        # causes rapid Chromatic color transitions to be sampled too slowly.
+        # The complete VFE + Chromatic analysis runs once on the worker below.
 
         now = time.monotonic()
         if (
             now >= self._virtual_fatal_error_deadline
-            or self._virtual_fatal_error_attempts >= 300
+            or self._virtual_fatal_error_attempts >= 600
         ):
             self.finish_virtual_fatal_error_verification()
 
