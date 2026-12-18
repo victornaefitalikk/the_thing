@@ -110,7 +110,11 @@ def _load_cutscene_star_templates():
     return tuple(templates)
 
 
-def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.36) -> dict:
+def detect_star_cutscene(
+    frame_gray,
+    minimum_template_score: float = 0.36,
+    search_phase: str = "normal",
+) -> dict:
     """Detect the star-on-obscured-background reveal without using the Roll UI.
 
     A candidate must match a known star silhouette anywhere in the usable window
@@ -165,7 +169,20 @@ def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.36) -> di
 
     best = None
     for name, template in templates:
-        match = _match_star(frame, template, search_full_frame=True)
+        # Expand the star-size search immediately after the Roll UI vanishes,
+        # return to the normal range briefly, then search larger sizes again as
+        # the reveal star moves toward the camera.
+        phase_ratios = {
+            "initial_wide": (0.04, 0.055, 0.075, 0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68),
+            "normal": (0.06, 0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66),
+            "approach_wide": (0.10, 0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78),
+        }.get(search_phase, (0.06, 0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66))
+        match = _match_star(
+            frame,
+            template,
+            search_full_frame=True,
+            target_height_ratios=phase_ratios,
+        )
         if match is not None and (best is None or match[0] > best[0]):
             best = (match[0], match[1], name, template)
 
