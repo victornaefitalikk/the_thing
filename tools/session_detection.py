@@ -113,8 +113,8 @@ def _load_cutscene_star_templates():
 def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.42) -> dict:
     """Detect the star-on-obscured-background reveal without using the Roll UI.
 
-    A candidate must match a known star silhouette, appear in the central
-    reveal area, and sit on a predominantly dark, low-detail cutscene backdrop.
+    A candidate must match a known star silhouette anywhere in the usable window
+    and sit on a predominantly dark, low-detail cutscene backdrop.
     This is intentionally stricter than a generic star/shape detector.
     """
     empty = {
@@ -165,7 +165,7 @@ def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.42) -> di
 
     best = None
     for name, template in templates:
-        match = _match_star(frame, template)
+        match = _match_star(frame, template, search_full_frame=True)
         if match is not None and (best is None or match[0] > best[0]):
             best = (match[0], match[1], name, template)
 
@@ -190,8 +190,8 @@ def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.42) -> di
     center_y = (y + box_height / 2.0) / max(1, height)
     aspect = box_width / max(1.0, float(box_height))
     height_ratio = box_height / max(1.0, float(height))
-    if not (0.24 <= center_x <= 0.76 and 0.16 <= center_y <= 0.80):
-        result["reason"] = "Star is outside the reveal center area"
+    if not (0.06 <= center_x <= 0.94 and 0.06 <= center_y <= 0.94):
+        result["reason"] = "Star is too close to the window edge"
         return result
     if not (0.58 <= aspect <= 1.72 and 0.10 <= height_ratio <= 0.58):
         result["reason"] = "Star size or proportions do not match a reveal"
