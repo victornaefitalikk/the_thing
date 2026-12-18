@@ -1641,10 +1641,10 @@ def detect_virtual_fatal_error(
         "detected": bool(detected),
         "candidate": bool(candidate),
         "reason": (
-            "Virtual: Fatal Error white-to-blue/green transition confirmed"
-            if detected else
             "VFE red/blue flicker followed by a green hold confirmed"
             if detected and ordered_late_sequence else
+            "Virtual: Fatal Error white-to-blue/green transition confirmed"
+            if detected and not late_start else
             "VFE star growth with late blue/green phase confirmed"
             if detected else
             "Late red/blue VFE star found · waiting for green/blue approach growth"
