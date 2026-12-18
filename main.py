@@ -1,6 +1,9 @@
 import base64
 import ctypes
+import json
 import math
+import os
+import subprocess
 import random
 import sys
 import time
@@ -63,6 +66,7 @@ from tools.add_custom_aura_reference import (
 )
 from tools.session_detection import (analyze_star_color_gradient, detect_matrix_overdrive, detect_star_cutscene, detect_virtual_fatal_error)
 from tools.chromatic_detection import detect_chromatic_star, inspect_star_frame
+from tools.auto_updater import check_for_update, format_data_size
 
 
 class WorkerSignals(QObject):
@@ -1624,6 +1628,12 @@ class JaneWindow(QMainWindow):
         self.nav_buttons = []
         self.hero_panel = None
         self.user_settings = QSettings("Jane", "JaneDesktop")
+        self._auto_updates_enabled = self.user_settings.value(
+            "updates/automatic", True, type=bool
+        )
+        self._update_check_worker = None
+        self._pending_update_info = None
+        self._manual_update_check = False
         self._appearance_mode = self.user_settings.value(
             "appearance/time_mode", "real_time", type=str
         )
@@ -1876,6 +1886,8 @@ class JaneWindow(QMainWindow):
         self.register_global_hotkeys()
         self.refresh_roblox_status()
         self.load_aura_library_async()
+        if self._auto_updates_enabled:
+            QTimer.singleShot(6500, self.check_for_updates)
 
     def register_intro_button(self, button):
         """Hide a control initially so it can expand smoothly during startup."""
@@ -4406,6 +4418,162 @@ class JaneWindow(QMainWindow):
         layout.addWidget(card, 1)
         return page
 
+
+    def save_auto_updates_preference(self, enabled):
+        self._auto_updates_enabled = bool(enabled)
+        self.user_settings.setValue(
+            "updates/automatic", self._auto_updates_enabled
+        )
+        self.user_settings.sync()
+
+    def check_for_updates(self, manual=False):
+        if self._update_check_worker is not None:
+            if manual:
+                QMessageBox.information(
+                    self, "Update check", "Jane is already checking GitHub."
+                )
+            return
+
+        self._manual_update_check = bool(manual)
+        worker = FunctionWorker(lambda: check_for_update(BASE_DIR))
+        worker.signals.finished.connect(self._on_update_check_finished)
+        worker.signals.failed.connect(self._on_update_check_failed)
+        self._update_check_worker = worker
+        self.thread_pool.start(worker)
+
+    def _on_update_check_finished(self, result):
+        self._update_check_worker = None
+        manual = self._manual_update_check
+        self._manual_update_check = False
+
+        if not isinstance(result, dict):
+            if manual:
+                QMessageBox.warning(
+                    self, "Update check", "Jane received an invalid update response."
+                )
+            return
+
+        if not result.get("available"):
+            if manual:
+                QMessageBox.information(
+                    self, "Jane is up to date",
+                    "You already have the latest version from GitHub."
+                )
+            return
+
+        if not manual and not self._auto_updates_enabled:
+            return
+
+        self._pending_update_info = result
+        self._show_update_available_dialog()
+
+    def _on_update_check_failed(self, message):
+        self._update_check_worker = None
+        manual = self._manual_update_check
+        self._manual_update_check = False
+        if manual:
+            QMessageBox.warning(self, "Update check failed", str(message))
+
+    def _show_update_available_dialog(self):
+        update = self._pending_update_info
+        if not update:
+            return
+
+        estimate = format_data_size(update.get("estimated_bytes"))
+        if update.get("estimated_bytes") is None:
+            size_line = (
+                "Estimated download size: unavailable. Jane could not read the "
+                "private repository's file-size details, but GitHub access is "
+                "still available through Git."
+            )
+        else:
+            size_line = f"Estimated download: about {estimate}"
+
+        messages = update.get("commit_messages") or []
+        changes = "\\n".join(f"• {item}" for item in messages[:3])
+        details = (
+            f"GitHub version: {update.get('remote_sha', '')[:7]}\\n"
+            f"Commits to install: {update.get('ahead_by', 'unknown')}\\n"
+            f"{size_line}\\n\\n"
+            "Jane will close, update its files, preserve your local aura library, "
+            "and reopen automatically."
+        )
+        if changes:
+            details += f"\\n\\nWhat's included:\\n{changes}"
+
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Jane update available")
+        dialog.setIcon(QMessageBox.Icon.Information)
+        dialog.setText("A newer version of Jane is available on GitHub.")
+        dialog.setInformativeText(details)
+        update_button = dialog.addButton(
+            "Update & restart", QMessageBox.ButtonRole.AcceptRole
+        )
+        dialog.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        dialog.exec()
+
+        if dialog.clickedButton() == update_button:
+            self.start_update_install(update)
+
+    def start_update_install(self, update):
+        if self.monitoring_active:
+            QMessageBox.information(
+                self, "Stop monitoring first",
+                "Stop Jane's Roblox monitoring before installing an update."
+            )
+            return
+
+        if (
+            self.cutscene_import_process is not None
+            and self.cutscene_import_process.state()
+            != QProcess.ProcessState.NotRunning
+        ):
+            QMessageBox.information(
+                self, "Import in progress",
+                "Let the local video import finish before updating Jane."
+            )
+            return
+
+        helper_path = BASE_DIR / "tools" / "update_helper.py"
+        target_sha = str(update.get("remote_sha") or "")
+        if not helper_path.is_file() or len(target_sha) != 40:
+            QMessageBox.warning(
+                self, "Update unavailable",
+                "Jane could not prepare the update helper. No files were changed."
+            )
+            return
+
+        command = [
+            sys.executable,
+            str(helper_path),
+            "--parent-pid", str(os.getpid()),
+            "--target-sha", target_sha,
+            "--restart-args", json.dumps(sys.argv[1:]),
+        ]
+        creation_flags = 0
+        if sys.platform == "win32":
+            creation_flags = (
+                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                | getattr(subprocess, "DETACHED_PROCESS", 0)
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            )
+
+        try:
+            subprocess.Popen(
+                command,
+                cwd=str(BASE_DIR),
+                close_fds=True,
+                creationflags=creation_flags,
+            )
+        except OSError as exc:
+            QMessageBox.warning(
+                self, "Could not start updater",
+                f"Jane could not start its update helper.\\n\\n{exc}"
+            )
+            return
+
+        self.close()
+
     def build_settings(self):
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -4506,6 +4674,32 @@ class JaneWindow(QMainWindow):
         import_cutscene_note.setObjectName("SmallMuted")
         import_cutscene_note.setWordWrap(True)
 
+
+        updates_title = QLabel("Jane updates")
+        updates_title.setObjectName("CardTitle")
+        updates_note = QLabel(
+            "Jane can check GitHub for new versions and update itself. "
+            "Updates show an estimated download size before installation."
+        )
+        updates_note.setObjectName("Muted")
+        updates_note.setWordWrap(True)
+
+        self.auto_updates_checkbox = QCheckBox(
+            "Automatically check GitHub for Jane updates"
+        )
+        self.auto_updates_checkbox.setChecked(self._auto_updates_enabled)
+        self.auto_updates_checkbox.toggled.connect(
+            self.save_auto_updates_preference
+        )
+
+        check_updates_button = MotionButton("Check for updates now")
+        check_updates_button.setObjectName("SecondaryButton")
+        check_updates_button.set_motion_icon_size(16)
+        check_updates_button.setFixedWidth(230)
+        check_updates_button.clicked.connect(
+            lambda: self.check_for_updates(manual=True)
+        )
+
         self.settings_saved_note = QLabel(
             "Configuration saved."
             if self.user_settings.value("macro/configured", False, type=bool)
@@ -4523,6 +4717,11 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(appearance_note)
         card_layout.addLayout(mode_row)
         card_layout.addWidget(self.appearance_mode_note)
+        card_layout.addSpacing(6)
+        card_layout.addWidget(updates_title)
+        card_layout.addWidget(updates_note)
+        card_layout.addWidget(self.auto_updates_checkbox)
+        card_layout.addWidget(check_updates_button, 0, Qt.AlignLeft)
         card_layout.addSpacing(6)
         card_layout.addWidget(title)
         card_layout.addWidget(note)
