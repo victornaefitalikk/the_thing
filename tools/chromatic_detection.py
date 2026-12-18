@@ -541,19 +541,22 @@ def inspect_star_frame(
     if path is None or not path.is_file():
         result["reason"] = "Star template file not found"
         return result
-    template_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-    if template_image is None:
-        result["reason"] = "Star template could not be loaded"
-        return result
-    template_crop = _extract_star_crop(template_image)
-    if template_crop is None:
-        result["reason"] = "Could not crop the star from the template"
-        return result
-
-    variants = [("general", template_crop)]
-    chromatic_crop = _load_chromatic_star_template()
-    if chromatic_crop is not None:
-        variants.append(("Chromatic", chromatic_crop))
+    sol_crop = _load_sol_star_template()
+    if sol_crop is not None:
+        variants = [("Sol", sol_crop)]
+    else:
+        template_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if template_image is None:
+            result["reason"] = "Star template could not be loaded"
+            return result
+        template_crop = _extract_star_crop(template_image)
+        if template_crop is None:
+            result["reason"] = "Could not crop the star from the template"
+            return result
+        variants = [("general", template_crop)]
+        chromatic_crop = _load_chromatic_star_template()
+        if chromatic_crop is not None:
+            variants.append(("Chromatic", chromatic_crop))
 
     best = None
     for variant_name, variant_crop in variants:
@@ -569,6 +572,19 @@ def inspect_star_frame(
 
     score, box, template_name, matched_template = best
     x, y, width, height = box
+    if min(width, height) < 20:
+        result["reason"] = "Matched region is too small to verify the full star silhouette"
+        return result
+    try:
+        from tools.session_detection import _star_silhouette_check
+        silhouette = _star_silhouette_check(
+            frame, box, matched_template
+        )
+    except ImportError:
+        silhouette = {"valid": True}
+    if not silhouette.get("valid"):
+        result["reason"] = "Matched region is not the supplied eight-ray star silhouette"
+        return result
     crop = frame[y:y + height, x:x + width].copy()
     result.update({
         "detected": score >= MINIMUM_STAR_TEMPLATE_SCORE,
