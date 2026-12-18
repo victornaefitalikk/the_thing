@@ -720,6 +720,11 @@ def detect_chromatic_star(
         sol_reference = _load_sol_star_template()
         if sol_reference is not None:
             template_images.append(("Sol", sol_reference))
+            # Keep the Chromatic swatch as its hue-phase anchor even though
+            # the Sol silhouette is now the only geometric template.
+            has_chromatic_reference = (
+                _load_chromatic_star_template() is not None
+            )
         else:
             # Older installations without the supplied image keep a safe
             # compatibility fallback until the app update is installed.
