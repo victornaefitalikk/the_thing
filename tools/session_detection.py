@@ -1023,14 +1023,14 @@ def detect_virtual_fatal_error(
         "candidate": bool(candidate),
         "star_trace": [
             {"color": item["star_label"] or "other", "rgb": item["star_rgb"]}
-            for item in stable[:64]
+            for item in stable
         ],
         "background_trace": [
             {
                 "color": item["background_label"] or "other",
                 "rgb": item["background_rgb"],
             }
-            for item in stable[:64]
+            for item in stable
         ],
         "stable_frames": len(stable),
         "votes": len(stable),
@@ -1208,6 +1208,16 @@ def analyze_star_color_gradient(frame_rgb, box) -> dict:
 
     x, y, width, height = (int(value) for value in box)
     image_height, image_width = frame_rgb.shape[:2]
+    # The template matcher can return a tight box around the star core while
+    # the colored rays extend beyond it. Expand small boxes for gradient
+    # analysis so the outer color ring includes those rays, not just the core.
+    if max(width, height) < 80:
+        center_x = x + width / 2.0
+        center_y = y + height / 2.0
+        width = int(round(width * 2.0))
+        height = int(round(height * 2.0))
+        x = int(round(center_x - width / 2.0))
+        y = int(round(center_y - height / 2.0))
     x0, y0 = max(0, x), max(0, y)
     x1, y1 = min(image_width, x + width), min(image_height, y + height)
     if x1 - x0 < 16 or y1 - y0 < 16:
