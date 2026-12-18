@@ -724,7 +724,10 @@ def _ambient_levels_for_mode(mode):
     if 840.0 <= minute < 1110.0:
         progress = (minute - 840.0) / 270.0
         daylight = 1.0 - 0.18 * _smoothstep(progress)
-        warmth = math.sin(math.pi * progress) * 0.72
+        warmth = (
+            0.25 * progress
+            + 0.45 * math.sin(math.pi * progress)
+        )
         return daylight, warmth
 
     if 1110.0 <= minute < 1140.0:
@@ -1159,11 +1162,11 @@ class AmbientBackground(QWidget):
             )
             glow.setColorAt(
                 0.0,
-                QColor(62, 177, 205, round(58 * daylight)),
+                QColor(62, 177, 205, round(35 + 23 * daylight)),
             )
             glow.setColorAt(
                 0.46,
-                QColor(29, 125, 162, round(34 * daylight)),
+                QColor(29, 125, 162, round(18 + 16 * daylight)),
             )
             glow.setColorAt(1.0, QColor(29, 145, 190, 0))
             painter.fillRect(bounds, glow)
@@ -1173,7 +1176,7 @@ class AmbientBackground(QWidget):
             )
             lower.setColorAt(
                 0.0,
-                QColor(22, 120, 151, round(39 * daylight)),
+                QColor(22, 120, 151, round(25 + 14 * daylight)),
             )
             lower.setColorAt(1.0, QColor(19, 137, 174, 0))
             painter.fillRect(bounds, lower)
