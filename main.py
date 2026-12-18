@@ -123,7 +123,7 @@ def recognize_chromatic_or_library(
         virtual_fatal = detect_virtual_fatal_error(
             frames,
             include_diagnostics=True,
-            sample_interval_seconds=0.05,
+            sample_interval_seconds=0.025,
             frame_timestamps_seconds=frame_times,
             white_reference=white_reference,
             include_frame_images=bool(final_check),
@@ -2237,7 +2237,7 @@ class JaneWindow(QMainWindow):
         self.roblox_timer.start()
 
         self.roll_detection_timer = QTimer(self)
-        # Analyze the 50ms pre-roll more often so the opening white star is
+        # Analyze the 25ms pre-roll more often so the opening white star is
         # acted on promptly instead of waiting for the next long UI poll.
         self.roll_detection_timer.setInterval(150)
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
@@ -2744,7 +2744,7 @@ class JaneWindow(QMainWindow):
             )
 
     def capture_star_scan_frame(self):
-        """Capture a small RGB/grayscale pre-roll at 20 FPS while monitoring."""
+        """Capture a small RGB/grayscale pre-roll at up to 40 FPS while monitoring."""
         if (
             not self.monitoring_active
             or self._aura_reveal_pending
@@ -2876,7 +2876,7 @@ class JaneWindow(QMainWindow):
             best_debug = None
             best_debug_score = -1.0
 
-            # Frames are captured every 50ms, independently of this slower
+            # Frames are captured every 25ms, independently of this slower
             # worker. A 380ms polling interval therefore cannot skip a brief
             # white opening star in the reference cutscene.
             for index, record in enumerate(buffered_records):
