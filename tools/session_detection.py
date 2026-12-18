@@ -114,6 +114,7 @@ def detect_star_cutscene(
     frame_gray,
     minimum_template_score: float = 0.36,
     search_phase: str = "normal",
+    previous_box=None,
 ) -> dict:
     """Detect the star-on-obscured-background reveal without using the Roll UI.
 
@@ -195,7 +196,15 @@ def detect_star_cutscene(
             return_all_candidates=True,
         ) or []
         candidates.extend(
-            (score, box, name, template) for score, box in matches
+            (score, box, name, template)
+            for score, box in matches
+            if _is_growth_compatible(
+                box,
+                previous_box,
+                keep_largest=(
+                    search_phase == "approach_wide"
+                ),
+            )
         )
 
     if not candidates:
@@ -665,6 +674,22 @@ def _sequence_switches(labels, allowed):
     ), sequence
 
 
+def _is_growth_compatible(box, previous_box, keep_largest=False) -> bool:
+    """Reject smaller re-matches while a tracked reveal star is approaching."""
+    if not keep_largest or previous_box is None:
+        return True
+    try:
+        previous_width = int(previous_box[2])
+        previous_height = int(previous_box[3])
+        width = int(box[2])
+        height = int(box[3])
+    except (TypeError, ValueError, IndexError):
+        return True
+    # The search uses discrete scales, so a strict lower bound prevents a
+    # high-scoring smaller core match from shrinking the visible tracking box.
+    return width >= previous_width and height >= previous_height
+
+
 def detect_virtual_fatal_error(
     frames: list[np.ndarray],
     template_images=None,
@@ -787,14 +812,25 @@ def detect_virtual_fatal_error(
                         0.10, 0.14, 0.18, 0.24, 0.32,
                         0.42, 0.55, 0.68, 0.78,
                     )
-                match = _match_star(
+                matches = _match_star(
                     frame,
                     crop,
                     search_full_frame=True,
                     target_height_ratios=phase_ratios,
-                )
-                if match is not None and (best is None or match[0] > best[0]):
-                    best = (match[0], match[1], name, mask, crop)
+                    return_all_candidates=True,
+                ) or []
+                for match_score, match_box in matches:
+                    if not _is_growth_compatible(
+                        match_box,
+                        tracked_box,
+                        keep_largest=elapsed >= 2.65,
+                    ):
+                        continue
+                    candidate = (
+                        match_score, match_box, name, mask, crop
+                    )
+                    if best is None or candidate[0] > best[0]:
+                        best = candidate
 
         frame_height, frame_width = frame.shape[:2]
         accepted_match = None
