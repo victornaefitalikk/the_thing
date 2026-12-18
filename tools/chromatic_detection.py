@@ -579,14 +579,15 @@ def inspect_star_frame(
             x, y, width, height = (
                 int(value) for value in candidate_box
             )
-            if min(width, height) < 20:
-                continue
-            if _star_silhouette_check is not None:
-                shape = _star_silhouette_check(
-                    frame, candidate_box, variant_crop
-                )
-                if not shape.get("valid"):
+            if variant_name == "Sol":
+                if min(width, height) < 20:
                     continue
+                if _star_silhouette_check is not None:
+                    shape = _star_silhouette_check(
+                        frame, candidate_box, variant_crop
+                    )
+                    if not shape.get("valid"):
+                        continue
             if best is None or score > best[0]:
                 best = (
                     score, candidate_box, variant_name, variant_crop
@@ -677,8 +678,8 @@ def detect_chromatic_star(
         "frame_trace": [],
         "thresholds": {
             "minimum_template_score": float(minimum_template_score),
-            "minimum_star_box_size_px": 20,
-            "requires_eight_ray_silhouette": True,
+            "sol_minimum_star_box_size_px": 20,
+            "sol_requires_eight_ray_silhouette": True,
             "minimum_stable_frames": "max(5, min(12, ceil(total_frames * 0.12)))",
             "candidate": {
                 "median_saturation": 60.0,
@@ -787,6 +788,11 @@ def detect_chromatic_star(
         _star_silhouette_check = None
 
     def valid_star_candidate(frame, box, variant):
+        # The strict full-silhouette rule is specifically for the supplied
+        # Sol reference. Preserve compatibility for explicitly supplied
+        # legacy templates while automatic mode always selects Sol.
+        if variant.get("name") != "Sol":
+            return True
         if min(int(box[2]), int(box[3])) < 20:
             return False
         if _star_silhouette_check is None:
