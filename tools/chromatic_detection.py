@@ -35,6 +35,51 @@ def _default_template_path() -> Path | None:
     return next((path for path in candidates if path.is_file()), None)
 
 
+def _load_sol_star_template() -> np.ndarray | None:
+    """Load the supplied Sol reveal star as a clean, isolated silhouette."""
+    path = Path(__file__).resolve().parents[1] / "the_sol_star.png"
+    image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if image is None or image.size == 0:
+        return None
+
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    # The supplied reference has a green backdrop and a white eight-ray star.
+    # Select only the neutral bright foreground so the backdrop never becomes
+    # part of the matching template.
+    foreground = (
+        (hsv[:, :, 2] >= 170)
+        & (hsv[:, :, 1] <= 82)
+    ).astype(np.uint8)
+    count, labels, stats, _centroids = cv2.connectedComponentsWithStats(
+        foreground, connectivity=8
+    )
+    if count <= 1:
+        return None
+
+    component_areas = stats[1:, cv2.CC_STAT_AREA]
+    selected = 1 + int(np.argmax(component_areas))
+    if int(stats[selected, cv2.CC_STAT_AREA]) < 500:
+        return None
+
+    component = (labels == selected).astype(np.uint8) * 255
+    x = int(stats[selected, cv2.CC_STAT_LEFT])
+    y = int(stats[selected, cv2.CC_STAT_TOP])
+    width = int(stats[selected, cv2.CC_STAT_WIDTH])
+    height = int(stats[selected, cv2.CC_STAT_HEIGHT])
+    margin = max(10, int(round(max(width, height) * 0.055)))
+    side = max(width, height) + margin * 2
+
+    # A square black canvas preserves the full asymmetric eight-ray shape
+    # with a little breathing room around its longest horizontal/vertical rays.
+    template = np.zeros((side, side), dtype=np.uint8)
+    crop = component[y:y + height, x:x + width]
+    offset_x = (side - width) // 2
+    offset_y = (side - height) // 2
+    template[offset_y:offset_y + height, offset_x:offset_x + width] = crop
+    template = cv2.GaussianBlur(template, (3, 3), 0.55)
+    return template
+
+
 def _load_chromatic_star_template() -> np.ndarray | None:
     """Load the user-provided Chromatic star crop stored as a text asset."""
     path = Path(__file__).resolve().parents[1] / "assets" / "chromatic_star_template.png.b64"
@@ -647,25 +692,26 @@ def detect_chromatic_star(
                 if primary_crop is not None:
                     template_images.append(("general", primary_crop))
     else:
-        # In normal app mode the dedicated Chromatic template takes priority.
-        # Using only one template keeps the tracked box/mask consistent across
-        # frames and prevents per-frame template switching from moving the crop.
-        chromatic_reference = _load_chromatic_star_template()
-        if chromatic_reference is not None:
-            template_images.append(("Chromatic", chromatic_reference))
-            has_chromatic_reference = True
-
-        # Keep the general reveal-star crop as a secondary shape reference.
-        # Inspect Star has always compared both templates; automatic Chromatic
-        # recognition should not fail solely because the dedicated crop scores
-        # poorly after Roblox scaling, glow, or window capture.
-        path = _default_template_path()
-        if path is not None and path.is_file():
-            primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-            if primary_image is not None:
-                primary_crop = _extract_star_crop(primary_image)
-                if primary_crop is not None:
-                    template_images.append(("general", primary_crop))
+        # The supplied Sol silhouette is the single source of truth for
+        # automatic reveal matching. Do not let unrelated generic templates
+        # or tiny bright dots outrank the requested eight-ray star.
+        sol_reference = _load_sol_star_template()
+        if sol_reference is not None:
+            template_images.append(("Sol", sol_reference))
+        else:
+            # Older installations without the supplied image keep a safe
+            # compatibility fallback until the app update is installed.
+            chromatic_reference = _load_chromatic_star_template()
+            if chromatic_reference is not None:
+                template_images.append(("Chromatic", chromatic_reference))
+                has_chromatic_reference = True
+            path = _default_template_path()
+            if path is not None and path.is_file():
+                primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+                if primary_image is not None:
+                    primary_crop = _extract_star_crop(primary_image)
+                    if primary_crop is not None:
+                        template_images.append(("general", primary_crop))
 
     if not template_images:
         return failed("star template file not found or could not be loaded")
