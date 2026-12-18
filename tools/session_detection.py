@@ -1040,6 +1040,8 @@ def detect_virtual_fatal_error(
                     return_all_candidates=True,
                 ) or []
                 matches.sort(key=lambda item: item[0], reverse=True)
+
+                compatible = []
                 for match_score, match_box in matches:
                     if not _is_growth_compatible(
                         match_box,
@@ -1048,19 +1050,45 @@ def detect_virtual_fatal_error(
                     ):
                         continue
                     # Validate the first lock as a real star silhouette.
-                    # Without this, a tiny white highlight can win template
-                    # matching, then the full star looks like false growth.
-                    if tracked_box is None:
+                    # During approach, also validate larger re-matches before
+                    # allowing a new scale to replace the previous star box.
+                    if tracked_box is None or (
+                        elapsed >= 2.65
+                        and match_box[2] > tracked_box[2]
+                        and match_box[3] > tracked_box[3]
+                    ):
                         silhouette = _star_silhouette_check(
                             frame, match_box, crop
                         )
                         if not silhouette["valid"]:
                             continue
-                    candidate = (
-                        match_score, match_box, name, mask, crop
+                    compatible.append((
+                        float(match_score), match_box, name, mask, crop
+                    ))
+
+                if not compatible:
+                    continue
+                if elapsed >= 2.65 and tracked_box is not None:
+                    # Correlation often prefers the bright inner core even
+                    # after the whole star has expanded. Keep near-best
+                    # correlations, then choose the largest valid silhouette
+                    # so the tracking box follows the approaching star.
+                    top_score = max(item[0] for item in compatible)
+                    near_best = [
+                        item for item in compatible
+                        if item[0] >= max(0.34, top_score - 0.16)
+                    ]
+                    candidate = max(
+                        near_best,
+                        key=lambda item: (
+                            int(item[1][2]) * int(item[1][3]),
+                            item[0],
+                        ),
                     )
-                    if best is None or candidate[0] > best[0]:
-                        best = candidate
+                else:
+                    candidate = max(compatible, key=lambda item: item[0])
+                if best is None or candidate[0] > best[0]:
+                    best = candidate
 
         frame_height, frame_width = frame.shape[:2]
         accepted_match = None
@@ -1079,8 +1107,8 @@ def detect_virtual_fatal_error(
                         - np.asarray(tracked_center, dtype=np.float32)
                     ))
                     allowed_drift = max(
-                        24.0,
-                        min(frame_width, frame_height) * 0.16,
+                        32.0,
+                        min(frame_width, frame_height) * 0.34,
                     )
                     if distance <= allowed_drift:
                         accepted_match = (score, box, name, mask, crop)
