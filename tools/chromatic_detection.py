@@ -520,6 +520,31 @@ def detect_chromatic_star(
         "rgb_color_steps": 0,
         "chromatic_candidate": False,
         "rgb_trace": [],
+        "frame_trace": [],
+        "thresholds": {
+            "minimum_template_score": float(minimum_template_score),
+            "minimum_stable_frames": "max(5, min(12, ceil(total_frames * 0.12)))",
+            "candidate": {
+                "median_saturation": 60.0,
+                "rgb_color_shift": 48.0,
+                "rgb_color_path": 70.0,
+                "rgb_color_steps": 3,
+                "hue_span": 22.0,
+                "hue_sectors": 2,
+                "hue_motion": 24.0,
+                "sequential_hue_steps": 3,
+            },
+            "confirmed": {
+                "median_saturation": 60.0,
+                "rgb_color_shift": 72.0,
+                "rgb_color_path": 110.0,
+                "rgb_color_steps": 4,
+                "hue_span": 35.0,
+                "hue_sectors": 3,
+                "hue_motion": 36.0,
+                "sequential_hue_steps": 4,
+            },
+        },
         "samples": len(frames) if isinstance(frames, (list, tuple)) else 0,
     }
 
@@ -591,7 +616,7 @@ def detect_chromatic_star(
     matched_frames = 0
     color_failures = 0
 
-    for frame in frames:
+    for frame_index, frame in enumerate(frames):
         if not isinstance(frame, np.ndarray) or frame.size == 0:
             continue
         best_match = None
@@ -620,8 +645,9 @@ def detect_chromatic_star(
             continue
 
         observations.append({
-            "score": template_score,
-            "box": box,
+            "frame": int(frame_index),
+            "score": float(template_score),
+            "box": [int(value) for value in box],
             "template_name": selected_variant["name"],
             "rgb": color_sample[0],
             "hue": color_sample[1],
@@ -632,6 +658,29 @@ def detect_chromatic_star(
     diagnostics["template_score"] = max(0.0, float(best_score))
     diagnostics["matched_frames"] = matched_frames
     diagnostics["color_frames"] = len(observations)
+    trace_count = min(64, len(observations))
+    trace_indices = (
+        np.linspace(0, len(observations) - 1, num=trace_count, dtype=int)
+        if trace_count else []
+    )
+    diagnostics["frame_trace"] = [
+        {
+            "frame_index": int(item["frame"]),
+            "template_score": float(item["score"]),
+            "template": str(item["template_name"]),
+            "box": item["box"],
+            "rgb": [
+                int(round(float(channel))) for channel in item["rgb"]
+            ],
+            "hue": (
+                round(float(item["hue"]), 2)
+                if item["hue"] is not None else None
+            ),
+            "saturation": round(float(item["saturation"]), 2),
+        }
+        for index, item in enumerate(observations)
+        if index in set(int(value) for value in trace_indices)
+    ]
     if len(observations) < 3:
         if matched_frames < 3:
             return failed(
@@ -847,5 +896,7 @@ def detect_chromatic_star(
         "observed_rgb": median_rgb,
         "match_position": match_position,
         "match_box": [int(value) for value in first_box],
+        "frame_trace": diagnostics["frame_trace"],
+        "thresholds": diagnostics["thresholds"],
     }
     return result
