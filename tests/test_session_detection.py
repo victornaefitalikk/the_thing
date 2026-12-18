@@ -437,12 +437,12 @@ class RevealTransitionTests(unittest.TestCase):
             angle = -np.pi / 2 + index * np.pi / 8
             radius = 67 if index % 2 == 0 else 22
             points.append([
-                round(500 + radius * np.cos(angle)),
-                round(180 + radius * np.sin(angle)),
+                round(80 + radius * np.cos(angle)),
+                round(80 + radius * np.sin(angle)),
             ])
         base_points = np.asarray(points, dtype=np.float32)
         scaled_points = (
-            base_points - np.array([500.0, 180.0], dtype=np.float32)
+            base_points - np.array([80.0, 80.0], dtype=np.float32)
         ) * (66.0 / 160.0)
         polygon = np.round(
             scaled_points + np.array([500.0, 180.0], dtype=np.float32)
