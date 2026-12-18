@@ -153,14 +153,27 @@ class RevealTransitionTests(unittest.TestCase):
 
         diagnostics = []
         source_index = -1
+        first_detected_frame = None
         while True:
             ok, bgr = capture.read()
             if not ok:
                 break
             source_index += 1
-            # Sample the opening reveal at a cadence similar to live monitoring.
-            if source_index < 27 or (source_index - 27) % 10:
+            # Match Jane's live 560px capture size and sample frequently
+            # enough to prove the gate catches the white opening phase.
+            if source_index < 27 or (source_index - 27) % 5:
                 continue
+            height, width = bgr.shape[:2]
+            scale = min(1.0, 560.0 / max(width, height))
+            if scale < 1.0:
+                bgr = cv2.resize(
+                    bgr,
+                    (
+                        max(1, round(width * scale)),
+                        max(1, round(height * scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
             result = detect_star_cutscene(gray)
             diagnostics.append({
@@ -171,15 +184,22 @@ class RevealTransitionTests(unittest.TestCase):
                 "box": result["box"],
                 "dark_ratio": result["dark_ratio"],
                 "background_edges": result["background_edge_ratio"],
+                "white_star_brightness": result.get("white_star_brightness"),
             })
             if result["detected"]:
+                first_detected_frame = source_index
                 break
-            if len(diagnostics) >= 48:
+            if len(diagnostics) >= 72:
                 break
         capture.release()
-        self.assertTrue(
-            any(item["detected"] for item in diagnostics),
-            diagnostics,
+        self.assertIsNotNone(
+            first_detected_frame,
+            f"No cutscene trigger in reference frames: {diagnostics}",
+        )
+        self.assertLessEqual(
+            first_detected_frame,
+            117,
+            f"Jane only triggered after the white opening-star phase: {diagnostics}",
         )
 
     def test_star_silhouette_check_rejects_a_round_glow(self):
