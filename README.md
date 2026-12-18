@@ -71,3 +71,12 @@ Jane does not sync aura images, query the Sol's RNG Wiki, download remote refere
 - Some GPU-rendered windows may stop producing fresh frames when parked off-screen or minimized. Jane reports capture failures rather than treating a frozen frame as current.
 - F7 and F8 are registered as global hotkeys while Jane is running.
 - Jane performs visual recognition only. It does not click the Roll button, send game inputs, inspect Roblox memory, or modify the game.
+
+## Automatic GitHub updates
+
+Jane can check the `main` branch of this repository when it starts. When a newer commit is available, Jane shows the estimated download size and the recent commit messages before you choose **Update & restart**. The updater then closes Jane, fetches the update, applies it as a fast-forward, and reopens the app.
+
+In **Settings → Jane updates**, you can disable automatic update checks or press **Check for updates now** to check manually. The size is an estimate based on the changed files; Git's compression can make the actual transfer smaller or slightly different.
+
+Automatic updating is for the Git checkout used to run `py main.py`. Git must be installed and signed in to the same GitHub account that can access this private repository. The updater refuses to overwrite locally edited project code and temporarily moves `assets/aura_library` out of the way so custom aura references, imported cutscenes, and local metadata survive the update.
+
