@@ -1071,8 +1071,9 @@ class AmbientBackground(QWidget):
                     "rotation": self._animation_elapsed * 5.0,
                     "scale": breathing,
                     "age": 0.0,
-                    "duration": 1.00,
-                    "opacity": 0.072 * night_amount,
+                    # Let each trail linger and fade away gradually.
+                    "duration": 2.00,
+                    "opacity": 0.042 * night_amount,
                 })
             for afterimage in self._abyssal_afterimages:
                 afterimage["age"] += delta
