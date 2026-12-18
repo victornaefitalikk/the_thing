@@ -4031,6 +4031,29 @@ class JaneWindow(QMainWindow):
             foreground, orange_foreground, orange_mix
         )
 
+        # Warm the containers and their outlines too, not just the buttons.
+        panel_top = _mix_color(
+            QColor("#0a2231"), QColor("#4b2b19"), orange_mix
+        )
+        panel_bottom = _mix_color(
+            QColor("#05141f"), QColor("#28190f"), orange_mix
+        )
+        row_surface = _mix_color(
+            QColor("#081e2c"), QColor("#3b2416"), orange_mix
+        )
+        input_surface = _mix_color(
+            QColor("#051622"), QColor("#2b1a10"), orange_mix
+        )
+        accent = _mix_color(
+            QColor("#91eaff"), QColor("#ffc078"), orange_mix
+        )
+        muted_accent = _mix_color(
+            QColor("#7293a8"), QColor("#d7a06a"), orange_mix
+        )
+        count_text = _mix_color(
+            QColor("#b5edff"), QColor("#ffd2a0"), orange_mix
+        )
+
         stylesheet = self._base_ambience_stylesheet + f"""
             QPushButton {{
                 background: {secondary.name()};
@@ -4117,6 +4140,51 @@ class JaneWindow(QMainWindow):
             }}
             #NavButton:pressed {{
                 background: {primary_end.darker(108).name()};
+            }}
+
+            /* Afternoon accents extend to the containers and their outlines. */
+            #Sidebar {{
+                background: qlineargradient(x1:0, y1:0, x2:0.9, y2:1,
+                    stop:0 rgba({panel_top.red()}, {panel_top.green()}, {panel_top.blue()}, 218),
+                    stop:1 rgba({panel_bottom.red()}, {panel_bottom.green()}, {panel_bottom.blue()}, 202));
+                border: 1px solid {border.name()};
+            }}
+            #Card {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 rgba({panel_top.red()}, {panel_top.green()}, {panel_top.blue()}, 190),
+                    stop:1 rgba({panel_bottom.red()}, {panel_bottom.green()}, {panel_bottom.blue()}, 178));
+                border: 1px solid {border.name()};
+            }}
+            #AuraSessionRow {{
+                background: {row_surface.name()};
+                border: 1px solid {border.name()};
+            }}
+            #AuraSessionCount {{
+                color: {count_text.name()};
+                background: {secondary.name()};
+            }}
+            #TextInput {{
+                background: {input_surface.name()};
+                color: {foreground.name()};
+                border: 1px solid {border.name()};
+            }}
+            QCheckBox::indicator {{
+                background: {input_surface.name()};
+                border: 1px solid {border.name()};
+            }}
+            QCheckBox::indicator:checked {{
+                background: {primary_end.name()};
+                border-color: {primary_start.name()};
+            }}
+            #BrandMark {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
+            }}
+            #EyebrowAccent, #HotkeyHint {{
+                color: {accent.name()};
+            }}
+            #Eyebrow, #SectionLabel, #Footer {{
+                color: {muted_accent.name()};
             }}
         """
         if stylesheet != self._applied_ambience_stylesheet:
