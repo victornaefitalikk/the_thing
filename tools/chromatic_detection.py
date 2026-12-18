@@ -291,6 +291,74 @@ def _match_star(
         return None
     return best_score, best_box
 
+def _match_star_near_box(
+    frame: np.ndarray,
+    template_crop: np.ndarray,
+    template_feature: np.ndarray,
+    previous_box,
+    scale_factors=(0.72, 0.84, 0.96, 1.08, 1.22, 1.40),
+):
+    """Track the already-found star in a compact region instead of rescanning the screen."""
+    if (
+        not isinstance(frame, np.ndarray)
+        or frame.size == 0
+        or frame.ndim not in (2, 3)
+        or not isinstance(previous_box, (tuple, list))
+        or len(previous_box) != 4
+    ):
+        return None
+
+    frame_height, frame_width = frame.shape[:2]
+    px, py, previous_width, previous_height = (
+        int(value) for value in previous_box
+    )
+    if previous_width <= 0 or previous_height <= 0:
+        return None
+
+    # Keep a generous local search window so natural movement and growth do
+    # not require a costly full-screen template scan on every captured frame.
+    region_width = max(112, int(round(max(previous_width, previous_height) * 6.0)))
+    region_height = max(112, int(round(max(previous_width, previous_height) * 6.0)))
+    center_x = px + previous_width / 2.0
+    center_y = py + previous_height / 2.0
+    left = max(0, min(frame_width - 1, int(round(center_x - region_width / 2.0))))
+    top = max(0, min(frame_height - 1, int(round(center_y - region_height / 2.0))))
+    right = min(frame_width, left + region_width)
+    bottom = min(frame_height, top + region_height)
+
+    # Shift the crop back inside the frame when the star is near an edge.
+    left = max(0, right - region_width)
+    top = max(0, bottom - region_height)
+    region = frame[top:bottom, left:right]
+    region_h, region_w = region.shape[:2]
+    if region_h < 80 or region_w < 80:
+        return None
+
+    target_height_ratios = tuple(
+        max(12.0, previous_height * float(factor)) / float(region_h)
+        for factor in scale_factors
+    )
+    match = _match_star(
+        region,
+        template_crop,
+        template_feature,
+        search_full_frame=True,
+        target_height_ratios=target_height_ratios,
+    )
+    if match is None:
+        return None
+    score, (match_x, match_y, match_width, match_height) = match
+    return (
+        float(score),
+        (
+            int(left + match_x),
+            int(top + match_y),
+            int(match_width),
+            int(match_height),
+        ),
+    )
+
+
 def _sample_star_rgb(
     frame: np.ndarray,
     box: tuple[int, int, int, int],
@@ -623,19 +691,79 @@ def detect_chromatic_star(
     best_score = -1.0
     matched_frames = 0
     color_failures = 0
+    tracked_box = None
+    tracked_variant = None
+    local_track_matches = 0
+    full_search_matches = 0
+    local_search_attempts = 0
+    # A broad search initializes the track and periodically refreshes scale.
+    # Every intervening frame is sampled at a locally tracked box, preserving
+    # fast hue changes without repeatedly scanning the complete Roblox window.
+    full_search_interval = 8
 
     for frame_index, frame in enumerate(frames):
         if not isinstance(frame, np.ndarray) or frame.size == 0:
             continue
         best_match = None
-        for variant in template_variants:
-            match = _match_star(
-                frame, variant["crop"], variant["feature"]
+        use_full_search = (
+            tracked_box is None
+            or tracked_variant is None
+            or frame_index % full_search_interval == 0
+        )
+
+        if not use_full_search:
+            local_search_attempts += 1
+            local_match = _match_star_near_box(
+                frame,
+                tracked_variant["crop"],
+                tracked_variant["feature"],
+                tracked_box,
             )
-            if match is not None and (
-                best_match is None or match[0] > best_match[0]
-            ):
-                best_match = (match[0], match[1], variant)
+            if local_match is not None and local_match[0] >= minimum_template_score:
+                best_match = (
+                    local_match[0], local_match[1], tracked_variant
+                )
+                local_track_matches += 1
+
+        if use_full_search or best_match is None:
+            global_best = None
+            for variant in template_variants:
+                match = _match_star(
+                    frame, variant["crop"], variant["feature"]
+                )
+                if match is not None and (
+                    global_best is None or match[0] > global_best[0]
+                ):
+                    global_best = (match[0], match[1], variant)
+
+            if global_best is not None:
+                # If local tracking was still valid, do not let a periodic
+                # full-frame scan jump to an unrelated bright object.
+                if best_match is not None and tracked_box is not None:
+                    old_x, old_y, old_w, old_h = tracked_box
+                    new_x, new_y, new_w, new_h = global_best[1]
+                    old_center = np.asarray(
+                        [old_x + old_w / 2.0, old_y + old_h / 2.0],
+                        dtype=np.float32,
+                    )
+                    new_center = np.asarray(
+                        [new_x + new_w / 2.0, new_y + new_h / 2.0],
+                        dtype=np.float32,
+                    )
+                    max_refresh_drift = max(
+                        72.0, min(frame.shape[:2]) * 0.30
+                    )
+                    if float(np.linalg.norm(new_center - old_center)) <= max_refresh_drift:
+                        best_match = global_best
+                else:
+                    best_match = global_best
+                if best_match is global_best or (
+                    best_match is not None
+                    and best_match[2] is global_best[2]
+                    and best_match[1] == global_best[1]
+                ):
+                    full_search_matches += 1
+
         if best_match is None:
             continue
 
@@ -652,6 +780,12 @@ def detect_chromatic_star(
             color_failures += 1
             continue
 
+        # Reuse the matched template/scale on the next frame, so RGB is
+        # measured for every captured frame rather than waiting for another
+        # costly all-screen scan.
+        tracked_box = tuple(int(value) for value in box)
+        tracked_variant = selected_variant
+
         observations.append({
             "frame": int(frame_index),
             "score": float(template_score),
@@ -666,6 +800,13 @@ def detect_chromatic_star(
     diagnostics["template_score"] = max(0.0, float(best_score))
     diagnostics["matched_frames"] = matched_frames
     diagnostics["color_frames"] = len(observations)
+    diagnostics["tracking"] = {
+        "local_track_matches": int(local_track_matches),
+        "local_search_attempts": int(local_search_attempts),
+        "periodic_or_recovery_full_matches": int(full_search_matches),
+        "full_search_interval_frames": int(full_search_interval),
+        "sampling_policy": "Every captured frame is color-sampled; local ROI tracking between wider template searches.",
+    }
     trace_count = min(64, len(observations))
     trace_indices = (
         np.linspace(0, len(observations) - 1, num=trace_count, dtype=int)
