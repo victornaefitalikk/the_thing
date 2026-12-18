@@ -2,6 +2,7 @@ import base64
 import ctypes
 import sys
 import time
+from collections import deque
 
 import cv2
 cv2.setNumThreads(1)
@@ -781,6 +782,11 @@ class JaneWindow(QMainWindow):
         self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
         self._last_transition_metrics = {}
+        # Keep a short, high-frequency pre-roll so brief opening stars are
+        # still available when the slower template detector finishes a scan.
+        self._star_scan_frame_buffer = deque(maxlen=40)
+        self._star_scan_capture_sequence = 0
+        self._last_star_scan_processed_sequence = 0
         self._aura_reveal_frames = []
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
@@ -957,6 +963,10 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer = QTimer(self)
         self.roll_detection_timer.setInterval(380)
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
+
+        self.star_scan_capture_timer = QTimer(self)
+        self.star_scan_capture_timer.setInterval(50)
+        self.star_scan_capture_timer.timeout.connect(self.capture_star_scan_frame)
 
         self._aura_capture_default_interval_ms = 210
         self._virtual_fatal_error_capture_interval_ms = 50
@@ -1378,15 +1388,22 @@ class JaneWindow(QMainWindow):
         self._matrix_overdrive_frames = []
         self._matrix_overdrive_attempts = 0
         self._aura_reveal_frames = []
+        self._star_scan_frame_buffer.clear()
+        self._star_scan_capture_sequence = 0
+        self._last_star_scan_processed_sequence = 0
         self.aura_capture_timer.stop()
         self.update_start_button()
         self.set_monitor_status("Looking for the Roblox window…")
+        self.star_scan_capture_timer.start()
+        self.capture_star_scan_frame()
         self.roll_detection_timer.start()
         self.scan_for_roll_button()
 
     def stop_monitoring(self):
         self._scan_generation += 1
         self.roll_detection_timer.stop()
+        self.star_scan_capture_timer.stop()
+        self._star_scan_frame_buffer.clear()
         self.aura_capture_timer.stop()
         self.aura_capture_timer.setInterval(
             self._aura_capture_default_interval_ms
@@ -1436,9 +1453,75 @@ class JaneWindow(QMainWindow):
                 5500,
             )
 
+    def capture_star_scan_frame(self):
+        """Capture a small RGB/grayscale pre-roll at 20 FPS while monitoring."""
+        if (
+            not self.monitoring_active
+            or self._aura_reveal_pending
+            or self._virtual_fatal_error_pending
+            or self._virtual_fatal_error_buffering
+            or self._matrix_overdrive_pending
+            or self._aura_recognition_worker is not None
+        ):
+            return
+
+        window_handle = self.roblox_window_handle
+        if not window_handle or not window_is_valid(window_handle):
+            window_handle, _title = find_roblox_window()
+            self.roblox_window_handle = window_handle
+        if not window_handle:
+            return
+
+        gray, color, _source, _minimized = capture_window_frame(
+            window_handle,
+            include_color=True,
+        )
+        if gray is None or color is None:
+            return
+
+        height, width = gray.shape[:2]
+        display_scale = min(1.0, 960.0 / max(width, height))
+        if display_scale < 1.0:
+            gray = cv2.resize(
+                gray,
+                (
+                    max(1, round(width * display_scale)),
+                    max(1, round(height * display_scale)),
+                ),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        color_height, color_width = color.shape[:2]
+        color_scale = min(1.0, 560.0 / max(color_width, color_height))
+        if color_scale < 1.0:
+            color = cv2.resize(
+                color,
+                (
+                    max(1, round(color_width * color_scale)),
+                    max(1, round(color_height * color_scale)),
+                ),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        self._star_scan_capture_sequence += 1
+        self._star_scan_frame_buffer.append({
+            "sequence": self._star_scan_capture_sequence,
+            "captured_at": time.monotonic(),
+            "gray": gray,
+            "color": color,
+            "display_scale": display_scale,
+        })
+
     def scan_for_roll_button(self):
-        """Capture a lightweight frame, then match the Roll UI off the UI thread."""
-        if not self.monitoring_active or self._roll_scan_worker is not None:
+        """Analyze buffered frames so a brief opening star cannot fall between scans."""
+        if (
+            not self.monitoring_active
+            or self._roll_scan_worker is not None
+            or self._aura_reveal_pending
+            or self._virtual_fatal_error_pending
+            or self._virtual_fatal_error_buffering
+            or self._matrix_overdrive_pending
+        ):
             return
 
         window_handle = self.roblox_window_handle
@@ -1459,56 +1542,100 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Waiting for the Roblox window…")
             return
 
-        screenshot, _color, capture_source, _minimized = capture_window_frame(
-            window_handle, include_color=False
-        )
-        if screenshot is None:
+        buffered_records = [
+            record for record in self._star_scan_frame_buffer
+            if record["sequence"] > self._last_star_scan_processed_sequence
+        ]
+        if not buffered_records:
+            self.capture_star_scan_frame()
+            buffered_records = [
+                record for record in self._star_scan_frame_buffer
+                if record["sequence"] > self._last_star_scan_processed_sequence
+            ]
+        if not buffered_records:
             self.aura_result_label.setText(
-                f"Live scan: window capture failed · {capture_source}"
+                "Live scan: waiting for a fresh Roblox frame."
             )
-            self.set_monitor_status(capture_source)
             return
 
-        # Search a capped-size image. Resize the template by the same ratio so
-        # its relative scale remains identical while template matching uses
-        # substantially fewer pixels on high-resolution displays.
-        height, width = screenshot.shape[:2]
-        scale = min(1.0, 960.0 / max(width, height))
+        screenshot = buffered_records[-1]["gray"]
+        scale = buffered_records[-1]["display_scale"]
         template = self.roll_template
-        if scale < 1.0:
-            screenshot = cv2.resize(
-                screenshot,
-                (max(1, round(width * scale)), max(1, round(height * scale))),
+        if scale < 1.0 and template is not None:
+            template = cv2.resize(
+                template,
+                (
+                    max(1, round(template.shape[1] * scale)),
+                    max(1, round(template.shape[0] * scale)),
+                ),
                 interpolation=cv2.INTER_AREA,
             )
-            if template is not None:
-                template = cv2.resize(
-                    template,
-                    (max(1, round(template.shape[1] * scale)),
-                     max(1, round(template.shape[0] * scale))),
-                    interpolation=cv2.INTER_AREA,
-                )
 
         generation = self._scan_generation
         previous_star_box = self._last_star_cutscene_box
+        phase_started = self._star_search_phase_started_at
+        self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
 
         def inspect_roll_ui():
             matched, confidence = find_roll_button_match(screenshot, template)
-            # This is the primary trigger. It checks the star plus the dark,
-            # low-detail reveal backdrop and does not depend on Roll visibility.
-            search_phase = "normal"
-            phase_started = self._star_search_phase_started_at
-            if phase_started is not None:
-                elapsed = time.monotonic() - phase_started
-                if elapsed < 1.15:
-                    search_phase = "initial_wide"
-                elif elapsed >= 2.65:
-                    search_phase = "approach_wide"
-            star_cutscene = detect_star_cutscene(
-                screenshot,
-                search_phase=search_phase,
-                previous_box=previous_star_box,
-            )
+            first_detected = None
+            first_detected_index = None
+            detection_hits = 0
+            best_debug = None
+            best_debug_score = -1.0
+
+            # Frames are captured every 50ms, independently of this slower
+            # worker. A 380ms polling interval therefore cannot skip a brief
+            # white opening star in the reference cutscene.
+            for index, record in enumerate(buffered_records):
+                search_phase = "normal"
+                if phase_started is not None:
+                    elapsed = record["captured_at"] - phase_started
+                    if elapsed < 1.15:
+                        search_phase = "initial_wide"
+                    elif elapsed >= 2.65:
+                        search_phase = "approach_wide"
+
+                star_result = detect_star_cutscene(
+                    record["gray"],
+                    search_phase=search_phase,
+                    previous_box=previous_star_box,
+                )
+                score = float(star_result.get("template_score") or 0.0)
+                if star_result.get("detected"):
+                    detection_hits += 1
+                    if first_detected is None:
+                        first_detected = star_result
+                        first_detected_index = index
+                elif score > best_debug_score:
+                    best_debug = star_result
+                    best_debug_score = score
+
+            star_capture_frames = []
+            star_capture_started_at = None
+            if first_detected_index is not None:
+                star_cutscene = dict(first_detected)
+                star_cutscene["batch_hits"] = detection_hits
+                trigger_record = buffered_records[first_detected_index]
+                star_capture_started_at = trigger_record["captured_at"]
+                star_capture_frames = [
+                    {
+                        "captured_at": record["captured_at"],
+                        "color": record["color"],
+                    }
+                    for record in buffered_records[first_detected_index:]
+                ]
+            else:
+                star_cutscene = best_debug or {
+                    "detected": False,
+                    "reason": "No fresh star frames",
+                    "template_score": 0.0,
+                    "shape_similarity": 0.0,
+                    "dark_ratio": 0.0,
+                    "background_edge_ratio": 0.0,
+                    "box": None,
+                }
+
             return {
                 "generation": generation,
                 "window_title": window_title,
@@ -1516,6 +1643,8 @@ class JaneWindow(QMainWindow):
                 "matched": matched,
                 "confidence": confidence,
                 "star_cutscene": star_cutscene,
+                "star_capture_frames": star_capture_frames,
+                "star_capture_started_at": star_capture_started_at,
             }
 
         worker = FunctionWorker(inspect_roll_ui)
@@ -1554,8 +1683,9 @@ class JaneWindow(QMainWindow):
             score = float(star.get("template_score") or 0.0)
             shape = float(star.get("shape_similarity") or 0.0)
             strong_single_frame = score >= 0.58 and shape >= 0.40
+            buffered_confirmation = int(star.get("batch_hits") or 0) >= 1
             if (
-                (self._star_cutscene_streak >= 2 or strong_single_frame)
+                (self._star_cutscene_streak >= 2 or strong_single_frame or buffered_confirmation)
                 and not self._star_cutscene_latched
                 and not self._aura_reveal_pending
             ):
@@ -1606,7 +1736,24 @@ class JaneWindow(QMainWindow):
                 self.set_monitor_status(
                     "Reveal cutscene detected · sampling star/RGB frames"
                 )
-                self.begin_aura_reveal_capture()
+                # Keep the detected frame and all newer pre-roll frames. The
+                # opening white star can vanish before the worker returns.
+                pre_roll = list(result.get("star_capture_frames") or [])
+                latest_buffered = [
+                    record for record in self._star_scan_frame_buffer
+                    if record["sequence"] > self._last_star_scan_processed_sequence
+                ]
+                pre_roll.extend(
+                    {
+                        "captured_at": record["captured_at"],
+                        "color": record["color"],
+                    }
+                    for record in latest_buffered
+                )
+                self.begin_aura_reveal_capture(
+                    pre_roll_frames=pre_roll,
+                    reveal_started_at=result.get("star_capture_started_at"),
+                )
                 return
         else:
             self._star_cutscene_streak = 0
@@ -1891,17 +2038,33 @@ class JaneWindow(QMainWindow):
         )
         self.load_aura_library_async()
 
-    def begin_aura_reveal_capture(self):
+    def begin_aura_reveal_capture(
+        self,
+        pre_roll_frames=None,
+        reveal_started_at=None,
+    ):
         if self._aura_reveal_pending:
             return
         self._aura_reveal_pending = True
-        self._aura_reveal_frames = []
+        pre_roll_frames = list(pre_roll_frames or [])
+        self._aura_reveal_frames = [
+            item["color"]
+            for item in pre_roll_frames
+            if isinstance(item, dict)
+            and isinstance(item.get("color"), np.ndarray)
+            and item["color"].size
+        ]
         self._aura_reveal_attempts = 0
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
-        self._aura_reveal_started_at = time.monotonic()
+        self._star_scan_frame_buffer.clear()
+        self._aura_reveal_started_at = (
+            float(reveal_started_at)
+            if isinstance(reveal_started_at, (int, float))
+            else time.monotonic()
+        )
         # VFE has short ~100ms color pulses; sample fast enough not to alias them.
         self.aura_capture_timer.setInterval(
             self._virtual_fatal_error_capture_interval_ms
