@@ -709,7 +709,7 @@ def _ambient_levels_for_mode(mode):
     if mode == "day":
         return 1.0, 0.0
     if mode == "afternoon":
-        return 0.82, 0.68
+        return 0.94, 1.0
     if mode == "night":
         return 0.0, 0.0
 
@@ -733,17 +733,17 @@ def _ambient_levels_for_mode(mode):
     # smoothly into the original dark night palette.
     if 840.0 <= minute < 1110.0:
         progress = (minute - 840.0) / 270.0
-        daylight = 1.0 - 0.18 * _smoothstep(progress)
+        daylight = 1.0 - 0.10 * _smoothstep(progress)
         warmth = (
-            0.25 * progress
-            + 0.45 * math.sin(math.pi * progress)
+            0.32 * progress
+            + 0.60 * math.sin(math.pi * progress)
         )
         return daylight, warmth
 
     if 1110.0 <= minute < 1140.0:
         progress = (minute - 1110.0) / 30.0
-        daylight = 0.82 * (1.0 - _smoothstep(progress))
-        warmth = 0.25 * (1.0 - _smoothstep(progress))
+        daylight = 0.90 * (1.0 - _smoothstep(progress))
+        warmth = 0.32 * (1.0 - _smoothstep(progress))
         return daylight, warmth
 
     return 0.0, 0.0
@@ -1159,11 +1159,16 @@ class AmbientBackground(QWidget):
         warmth = self._afternoon_level
         night_amount = 1.0 - daylight
         if daylight > 0.02:
-            # The water itself stays dark; only small surface glints and beams show.
+            # Daylight lifts the water; afternoon adds a brighter warm-teal base.
             base_color = _mix_color(
                 QColor("#020d18"),
                 QColor("#082536"),
                 daylight,
+            )
+            base_color = _mix_color(
+                base_color,
+                QColor("#183b45"),
+                warmth * 0.48,
             )
             painter.fillRect(bounds, base_color)
             glow = QRadialGradient(
@@ -1194,16 +1199,32 @@ class AmbientBackground(QWidget):
             if warmth > 0.01:
                 sunset_glow = QRadialGradient(
                     QPointF(width * 0.78, height * 0.12),
-                    max(width, height) * 0.9,
+                    max(width, height) * 1.02,
                 )
                 sunset_glow.setColorAt(
-                    0.0, QColor(214, 132, 77, round(48 * warmth))
+                    0.0, QColor(244, 151, 91, round(82 * warmth))
                 )
                 sunset_glow.setColorAt(
-                    0.65, QColor(165, 88, 48, round(22 * warmth))
+                    0.65, QColor(201, 112, 67, round(42 * warmth))
                 )
-                sunset_glow.setColorAt(1.0, QColor(119, 66, 49, 0))
+                sunset_glow.setColorAt(1.0, QColor(150, 82, 54, 0))
                 painter.fillRect(bounds, sunset_glow)
+
+                # A wide, soft amber bounce warms more of the afternoon water.
+                warm_water_bounce = QRadialGradient(
+                    QPointF(width * 0.48, height * 0.63),
+                    max(width, height) * 0.82,
+                )
+                warm_water_bounce.setColorAt(
+                    0.0, QColor(226, 139, 86, round(34 * warmth))
+                )
+                warm_water_bounce.setColorAt(
+                    0.58, QColor(180, 99, 62, round(15 * warmth))
+                )
+                warm_water_bounce.setColorAt(
+                    1.0, QColor(150, 82, 54, 0)
+                )
+                painter.fillRect(bounds, warm_water_bounce)
 
             # Small, low-profile surface glints stay close to the top edge.
             surface_depth = max(25.0, height * 0.038)
@@ -1337,15 +1358,27 @@ class AmbientBackground(QWidget):
                 # Bright, soft caustic glow where the sunlight hits the water below.
                 pool_radius = max(54.0, width * 0.085) * (0.86 + 0.18 * pulse)
                 pool = QRadialGradient(bottom_point, pool_radius)
-                pool.setColorAt(
-                    0.0, QColor(194, 249, 255, round(58 * daylight))
+                pool_core = _mix_color(
+                    QColor(194, 249, 255),
+                    QColor(255, 204, 158),
+                    warmth,
                 )
-                pool.setColorAt(
-                    0.28, QColor(116, 226, 246, round(34 * daylight))
+                pool_mid = _mix_color(
+                    QColor(116, 226, 246),
+                    QColor(232, 157, 105),
+                    warmth,
                 )
-                pool.setColorAt(
-                    0.68, QColor(58, 177, 211, round(12 * daylight))
+                pool_edge = _mix_color(
+                    QColor(58, 177, 211),
+                    QColor(190, 111, 70),
+                    warmth,
                 )
+                pool_core.setAlpha(round(72 * daylight))
+                pool_mid.setAlpha(round(43 * daylight))
+                pool_edge.setAlpha(round(18 * daylight))
+                pool.setColorAt(0.0, pool_core)
+                pool.setColorAt(0.28, pool_mid)
+                pool.setColorAt(0.68, pool_edge)
                 pool.setColorAt(1.0, QColor(58, 177, 211, 0))
                 painter.fillRect(
                     QRectF(
@@ -1599,10 +1632,10 @@ class GradientPanel(QFrame):
         top_color = _mix_color(night_top, day_top, daylight)
         middle_color = _mix_color(night_middle, day_middle, daylight)
         bottom_color = _mix_color(night_bottom, day_bottom, daylight)
-        sunset_tint = QColor(220, 143, 83)
-        top_color = _mix_color(top_color, sunset_tint, warmth * 0.34)
-        middle_color = _mix_color(middle_color, sunset_tint, warmth * 0.28)
-        bottom_color = _mix_color(bottom_color, sunset_tint, warmth * 0.20)
+        sunset_tint = QColor(244, 155, 91)
+        top_color = _mix_color(top_color, sunset_tint, warmth * 0.48)
+        middle_color = _mix_color(middle_color, sunset_tint, warmth * 0.40)
+        bottom_color = _mix_color(bottom_color, sunset_tint, warmth * 0.30)
         gradient.setColorAt(0.0, top_color)
         gradient.setColorAt(0.52, middle_color)
         gradient.setColorAt(1.0, bottom_color)
@@ -3922,7 +3955,7 @@ class JaneWindow(QMainWindow):
         descriptions = {
             "real_time": "Follows local time: daylight, a brighter orange afternoon, then night.",
             "day": "Locks the scene to daylight with subtle surface glints and sun rays.",
-            "afternoon": "Previews a brighter, softly orange afternoon between day and night.",
+            "afternoon": "Previews brighter water with warm orange afternoon sunlight.",
             "night": "Darkens the controls while keeping the original ocean background, with the abyss and occasional fish.",
         }
         self.appearance_mode_note.setText(
