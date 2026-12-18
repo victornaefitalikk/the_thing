@@ -231,6 +231,59 @@ class RevealTransitionTests(unittest.TestCase):
         )
         self.assertFalse(rejected["valid"], rejected)
 
+    def test_small_star_match_is_not_forced_to_24_pixels(self):
+        from tools.chromatic_detection import _match_star
+
+        size = 96
+        template = np.zeros((size, size), dtype=np.uint8)
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 42 if index % 2 == 0 else 13
+            points.append([
+                round(size / 2 + radius * np.cos(angle)),
+                round(size / 2 + radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(template, [np.asarray(points, dtype=np.int32)], 245)
+
+        # An 18px reveal star positioned far from the window center.
+        small_star = cv2.resize(template, (18, 18), interpolation=cv2.INTER_AREA)
+        frame = np.zeros((240, 320), dtype=np.uint8)
+        frame[22:40, 268:286] = small_star
+        match = _match_star(
+            frame,
+            template,
+            search_full_frame=True,
+            target_height_ratios=(18 / 240,),
+        )
+        self.assertIsNotNone(match)
+        score, box = match
+        self.assertGreater(score, 0.30)
+        self.assertEqual(box, (268, 22, 18, 18))
+
+    def test_star_silhouette_check_allows_an_off_center_small_star(self):
+        from tools.session_detection import _star_silhouette_check
+
+        size = 96
+        template = np.zeros((size, size), dtype=np.uint8)
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 42 if index % 2 == 0 else 13
+            points.append([
+                round(size / 2 + radius * np.cos(angle)),
+                round(size / 2 + radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(template, [np.asarray(points, dtype=np.int32)], 245)
+
+        # Put the small star noticeably above/right of the matched-box center.
+        small_star = cv2.resize(template, (18, 18), interpolation=cv2.INTER_AREA)
+        frame = np.zeros((180, 240), dtype=np.uint8)
+        frame[42:82, 102:142] = 0
+        frame[44:62, 120:138] = small_star
+        result = _star_silhouette_check(frame, (102, 42, 40, 40), template)
+        self.assertTrue(result["valid"], result)
+
     @staticmethod
     def _solid_rgb_frame(hue, saturation=220, value=220):
         hsv = np.uint8([[[hue, saturation, value]]])
