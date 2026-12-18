@@ -96,15 +96,14 @@ def _load_cutscene_star_templates():
         _load_sol_star_template,
     )
 
-    # The user-supplied Sol image is the canonical cutscene star silhouette.
-    # When present, do not mix in generic star/glow references that can
-    # correlate more strongly with a tiny isolated dot.
+    # The user-supplied Sol image is the primary cutscene star silhouette.
+    # Keep the older references as secondary candidates for VFE footage whose
+    # star rendering differs; every candidate still passes the silhouette
+    # validator before it can become the tracked star.
+    templates = []
     sol = _load_sol_star_template()
     if sol is not None:
-        return (("Sol", sol),)
-
-    # Compatibility fallback for older installations missing the Sol image.
-    templates = []
+        templates.append(("Sol", sol))
     general_path = _default_template_path()
     if general_path is not None and general_path.is_file():
         image = cv2.imread(str(general_path), cv2.IMREAD_COLOR)
