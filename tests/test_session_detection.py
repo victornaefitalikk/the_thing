@@ -257,6 +257,22 @@ class RevealTransitionTests(unittest.TestCase):
             result["star_trace"],
         )
 
+    def test_virtual_fatal_error_detects_when_live_capture_misses_white_opening(self):
+        frames, template = self._virtual_fatal_frames()
+        # Jane confirms the cutscene over multiple scans, so the short initial
+        # white hold may have ended before color sampling begins.
+        result = detect_virtual_fatal_error(
+            frames[3:],
+            template_images=[("test", template)],
+        )
+        self.assertFalse(result["white_start"], result)
+        self.assertTrue(result["candidate"], result)
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["star_red_blue_switches"], 2)
+        self.assertGreaterEqual(result["star_blue_green_switches"], 2)
+        self.assertTrue(result["background_phase_started_after_star"])
+        self.assertTrue(result["final_green_background"])
+
     def test_virtual_fatal_error_waits_for_late_background_flash(self):
         frames, template = self._virtual_fatal_frames()
         # Keep the early star phases and its final green hold, but omit the
