@@ -729,11 +729,11 @@ class GradientPanel(QFrame):
         gradient = QLinearGradient(
             QPointF(rect.topLeft()), QPointF(rect.bottomRight())
         )
-        gradient.setColorAt(0.0, QColor("#19172d"))
-        gradient.setColorAt(0.52, QColor("#241e39"))
-        gradient.setColorAt(1.0, QColor("#302448"))
+        gradient.setColorAt(0.0, QColor("#12435d"))
+        gradient.setColorAt(0.52, QColor("#0b3048"))
+        gradient.setColorAt(1.0, QColor("#071e31"))
         painter.setBrush(gradient)
-        painter.setPen(QPen(QColor("#403458"), 1))
+        painter.setPen(QPen(QColor("#21617e"), 1))
         painter.drawRoundedRect(rect, 16, 16)
         painter.end()
 
