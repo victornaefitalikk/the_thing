@@ -1555,11 +1555,67 @@ def detect_virtual_fatal_error(
         and height_growth >= 1.20
     )
 
+    # The recorded VFE animation has a second strong signature even when
+    # template matching only follows its small bright core: an early red/blue
+    # flicker, then a sustained green hold as the star approaches, and finally
+    # blue again. This ordered progression is an alternative to box growth;
+    # a simple static-size RGB sweep still cannot pass on color presence alone.
+    pre_approach_window = [
+        item for item in stable
+        if reference_elapsed
+        <= item["elapsed_seconds"]
+        <= reference_elapsed + 1.35
+    ]
+    pre_red_blue_labels = [
+        item["star_label"] for item in pre_approach_window
+        if item["star_label"] in ("red", "blue")
+    ]
+    pre_red_blue_switches, pre_red_blue_sequence = _sequence_switches(
+        pre_red_blue_labels, {"red", "blue"}
+    )
+
+    longest_green_hold = 0.0
+    green_run_start = None
+    green_run_last = None
+    for item in target_window:
+        sample_time = float(item["elapsed_seconds"])
+        if item["star_label"] == "green":
+            if (
+                green_run_last is None
+                or sample_time - green_run_last > 0.18
+            ):
+                if green_run_start is not None and green_run_last is not None:
+                    longest_green_hold = max(
+                        longest_green_hold,
+                        green_run_last - green_run_start,
+                    )
+                green_run_start = sample_time
+            green_run_last = sample_time
+        elif green_run_start is not None:
+            longest_green_hold = max(
+                longest_green_hold,
+                green_run_last - green_run_start,
+            )
+            green_run_start = None
+            green_run_last = None
+    if green_run_start is not None and green_run_last is not None:
+        longest_green_hold = max(
+            longest_green_hold,
+            green_run_last - green_run_start,
+        )
+
+    ordered_late_sequence = (
+        late_start
+        and pre_red_blue_switches >= 2
+        and len(set(pre_red_blue_sequence)) == 2
+        and longest_green_hold >= 1.0
+    )
+
     if late_start:
         final_color_at_target = (
             len(final_color_samples) >= 2
             and final_color_ratio >= 0.45
-            and growth_confirmed
+            and (growth_confirmed or ordered_late_sequence)
         )
     else:
         final_color_at_target = (
@@ -1587,6 +1643,8 @@ def detect_virtual_fatal_error(
         "reason": (
             "Virtual: Fatal Error white-to-blue/green transition confirmed"
             if detected else
+            "VFE red/blue flicker followed by a green hold confirmed"
+            if detected and ordered_late_sequence else
             "VFE star growth with late blue/green phase confirmed"
             if detected else
             "Late red/blue VFE star found · waiting for green/blue approach growth"
@@ -1606,6 +1664,9 @@ def detect_virtual_fatal_error(
         "width_growth_ratio": float(width_growth),
         "height_growth_ratio": float(height_growth),
         "growth_confirmed": bool(growth_confirmed),
+        "ordered_late_sequence": bool(ordered_late_sequence),
+        "pre_red_blue_switches": int(pre_red_blue_switches),
+        "green_hold_seconds": float(longest_green_hold),
         "final_color_at_target": bool(final_color_at_target),
         "white_reference_saved": bool(opening_white_reference is not None),
         "white_reference_rgb": (
