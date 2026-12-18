@@ -323,6 +323,112 @@ class RevealTransitionTests(unittest.TestCase):
             frames.append(frame)
         return frames, template
 
+    @staticmethod
+    def _virtual_fatal_late_start_frames(
+        start_color="blue",
+        final_color="green",
+        grow=True,
+    ):
+        """Create a red/blue late-start sequence with a star approaching."""
+        size = 160
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 67 if index % 2 == 0 else 22
+            points.append([
+                round(size / 2 + radius * np.cos(angle)),
+                round(size / 2 + radius * np.sin(angle)),
+            ])
+        points = np.asarray(points, dtype=np.float32)
+        template = np.zeros((size, size), dtype=np.uint8)
+        cv2.fillPoly(
+            template,
+            [points.astype(np.int32)],
+            255,
+        )
+        palette = {
+            "white": (255, 255, 255),
+            "red": (204, 61, 61),
+            "blue": (61, 75, 204),
+            "green": (61, 204, 75),
+        }
+        frames = []
+        for frame_index in range(300):
+            elapsed = frame_index / 30.0
+            if elapsed < 1.5:
+                color_name = start_color
+            elif elapsed < 3.0:
+                color_name = "red" if start_color == "blue" else "blue"
+            elif elapsed < 6.5:
+                color_name = "blue"
+            else:
+                color_name = final_color
+
+            star_size = (
+                66 + round(min(1.0, elapsed / 8.0) * 72)
+                if grow else 66
+            )
+            scaled = (
+                (points - np.array([size / 2, size / 2], dtype=np.float32))
+                * (star_size / size)
+            )
+            center = np.array([500.0, 180.0], dtype=np.float32)
+            polygon = np.round(scaled + center).astype(np.int32)
+            frame = np.empty((360, 640, 3), dtype=np.uint8)
+            frame[:] = (6, 6, 19)
+            cv2.fillPoly(frame, [polygon], palette[color_name])
+            frames.append(frame)
+        return frames, template
+
+    def test_virtual_fatal_error_detects_late_blue_to_green_with_growth(self):
+        for start_color, final_color in (
+            ("blue", "green"),
+            ("red", "blue"),
+            ("blue", "blue"),
+        ):
+            with self.subTest(start_color=start_color, final_color=final_color):
+                frames, template = self._virtual_fatal_late_start_frames(
+                    start_color=start_color,
+                    final_color=final_color,
+                    grow=True,
+                )
+                result = detect_virtual_fatal_error(
+                    frames,
+                    template_images=[("late-vfe", template)],
+                    sample_interval_seconds=1.0 / 30.0,
+                )
+                self.assertTrue(result["late_start"], result)
+                self.assertFalse(result["white_start"], result)
+                self.assertTrue(result["growth_confirmed"], result)
+                self.assertGreaterEqual(result["size_growth_ratio"], 1.28)
+                self.assertTrue(result["detected"], result)
+
+    def test_virtual_fatal_error_does_not_claim_static_chromatic_like_cycle(self):
+        from tools.session_detection import choose_reveal_detection
+
+        frames, template = self._virtual_fatal_late_start_frames(
+            start_color="blue",
+            final_color="green",
+            grow=False,
+        )
+        result = detect_virtual_fatal_error(
+            frames,
+            template_images=[("static-rgb", template)],
+            sample_interval_seconds=1.0 / 30.0,
+            final_check=True,
+        )
+        self.assertTrue(result["late_start"], result)
+        self.assertFalse(result["growth_confirmed"], result)
+        self.assertFalse(result["detected"], result)
+        self.assertEqual(
+            choose_reveal_detection(
+                {"detected": True},
+                result,
+                final_check=True,
+            ),
+            "chromatic",
+        )
+
     def test_virtual_fatal_error_matches_white_to_green_transition(self):
         frames, template = self._virtual_fatal_frames()
         result = detect_virtual_fatal_error(
@@ -560,16 +666,18 @@ class RevealTransitionTests(unittest.TestCase):
             "chromatic",
         )
 
-    def test_virtual_fatal_error_requires_white_at_the_start(self):
+    def test_virtual_fatal_error_late_red_blue_anchor_needs_star_growth(self):
         frames, template = self._virtual_fatal_frames()
         result = detect_virtual_fatal_error(
-            frames[60:],  # Start after the opening white star has passed.
+            frames[60:],  # Starts after white, with green/red/blue phases.
             template_images=[("test", template)],
             sample_interval_seconds=1.0 / 30.0,
         )
         self.assertFalse(result["detected"], result)
         self.assertFalse(result["white_start"])
-        self.assertFalse(result["candidate"])
+        self.assertTrue(result["late_start"], result)
+        self.assertTrue(result["candidate"], result)
+        self.assertFalse(result["growth_confirmed"], result)
 
     def test_virtual_fatal_error_rejects_green_before_but_not_during_target_window(self):
         frames, template = self._virtual_fatal_frames()
