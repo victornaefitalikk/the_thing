@@ -771,6 +771,8 @@ class AmbientBackground(QWidget):
         )
         self._abyssal_scaled_pixmap = QPixmap()
         self._abyssal_scaled_size = (0, 0)
+        self._abyssal_afterimages = []
+        self._abyssal_afterimage_spawn_elapsed = 0.0
 
         # Only one fish swims through the scene at a time. A small minority
         # are curious and react calmly when the user clicks or hovers over them.
@@ -929,6 +931,7 @@ class AmbientBackground(QWidget):
 
         if self._daytime:
             self._fish_particle = None
+            self._abyssal_afterimages.clear()
         elif was_daytime:
             self._fish_spawn_remaining = random.uniform(6.0, 13.0)
         self.update()
@@ -965,6 +968,35 @@ class AmbientBackground(QWidget):
         delta = max(0.0, min(0.12, now - self._last_animation_tick))
         self._last_animation_tick = now
         self._animation_elapsed += delta
+
+        night_amount = 1.0 - self._daylight_level
+        if night_amount > 0.05 and not self._abyssal_source.isNull():
+            self._abyssal_afterimage_spawn_elapsed += delta
+            if self._abyssal_afterimage_spawn_elapsed >= 0.16:
+                self._abyssal_afterimage_spawn_elapsed %= 0.16
+                breathing = 1.0 + 0.014 * math.sin(
+                    self._animation_elapsed * 0.17
+                )
+                self._abyssal_afterimages.append({
+                    "pixmap": self._abyssal_scaled_pixmap,
+                    "center_x": self.width() / 2.0,
+                    "center_y": self.height() / 2.0,
+                    "rotation": self._animation_elapsed * 3.0,
+                    "scale": breathing,
+                    "age": 0.0,
+                    "duration": 0.78,
+                    "opacity": 0.026 * night_amount,
+                })
+            for afterimage in self._abyssal_afterimages:
+                afterimage["age"] += delta
+            self._abyssal_afterimages = [
+                afterimage
+                for afterimage in self._abyssal_afterimages
+                if afterimage["age"] < afterimage["duration"]
+            ]
+        else:
+            self._abyssal_afterimages.clear()
+            self._abyssal_afterimage_spawn_elapsed = 0.0
 
         self._bubble_spawn_remaining -= delta
         if self._bubble_spawn_remaining <= 0.0:
@@ -1305,6 +1337,37 @@ class AmbientBackground(QWidget):
 
                 abyss = self._abyssal_scaled_pixmap
                 if not abyss.isNull():
+                    # Fading copies preserve the exact transform from the
+                    # moment they were created. They sit behind the live image
+                    # and are discarded as soon as their fade reaches zero.
+                    for afterimage in self._abyssal_afterimages:
+                        ghost = afterimage["pixmap"]
+                        if ghost.isNull():
+                            continue
+                        fade = max(
+                            0.0,
+                            1.0 - afterimage["age"] / afterimage["duration"],
+                        )
+                        painter.save()
+                        painter.setOpacity(
+                            afterimage["opacity"] * fade * fade
+                        )
+                        painter.translate(
+                            afterimage["center_x"],
+                            afterimage["center_y"],
+                        )
+                        painter.rotate(afterimage["rotation"])
+                        painter.scale(
+                            afterimage["scale"],
+                            afterimage["scale"],
+                        )
+                        painter.drawPixmap(
+                            QPointF(-ghost.width() / 2.0,
+                                    -ghost.height() / 2.0),
+                            ghost,
+                        )
+                        painter.restore()
+
                     breathing = 1.0 + 0.014 * math.sin(
                         self._animation_elapsed * 0.17
                     )
@@ -1316,7 +1379,7 @@ class AmbientBackground(QWidget):
                     painter.save()
                     painter.setOpacity(abyss_opacity)
                     painter.translate(width / 2.0, height / 2.0)
-                    painter.rotate(self._animation_elapsed * 2.1)
+                    painter.rotate(self._animation_elapsed * 3.0)
                     painter.scale(breathing, breathing)
                     painter.drawPixmap(
                         QPointF(-abyss.width() / 2.0, -abyss.height() / 2.0),
