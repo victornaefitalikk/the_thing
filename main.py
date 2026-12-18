@@ -128,6 +128,15 @@ def recognize_chromatic_or_library(
         if isinstance(virtual_fatal, dict)
         else None
     ) or white_reference
+    virtual_debug = (
+        {
+            key: value
+            for key, value in virtual_fatal.items()
+            if key != "_white_reference"
+        }
+        if isinstance(virtual_fatal, dict)
+        else {}
+    )
 
     # Chromatic has explicit priority. VFE is still evaluated on the same
     # frames and kept as diagnostics, but cannot override a confirmed cycle.
@@ -143,8 +152,7 @@ def recognize_chromatic_or_library(
             if metadata is not None:
                 chromatic["tier"] = metadata.get("tier")
                 chromatic["rarity"] = metadata.get("rarity")
-        chromatic["_virtual_fatal_error_diagnostics"] = virtual_fatal
-        chromatic["_virtual_fatal_error_reference"] = saved_reference
+        chromatic["_virtual_fatal_error_diagnostics"] = virtual_debug
         return chromatic
 
     if virtual_fatal.get("detected"):
@@ -158,7 +166,7 @@ def recognize_chromatic_or_library(
             "stability": 1.0,
             "votes": virtual_fatal.get("votes", 0),
             "samples": virtual_fatal.get("samples", len(frames)),
-            "virtual_sequence": virtual_fatal,
+            "virtual_sequence": virtual_debug,
             "_chromatic_diagnostics": chromatic,
         }
         if library is not None:
@@ -185,7 +193,7 @@ def recognize_chromatic_or_library(
         return {
             "name": None,
             "_virtual_fatal_error_candidate": True,
-            "_virtual_fatal_error_diagnostics": virtual_fatal,
+            "_virtual_fatal_error_diagnostics": virtual_debug,
             "_virtual_fatal_error_reference": saved_reference,
             "_chromatic_diagnostics": chromatic,
         }
@@ -197,7 +205,8 @@ def recognize_chromatic_or_library(
         return {
             "name": None,
             "_chromatic_diagnostics": chromatic,
-            "_virtual_fatal_error_diagnostics": virtual_fatal,
+            "_virtual_fatal_error_diagnostics": virtual_debug,
+            "_virtual_fatal_error_reference": saved_reference,
         }
 
     # Ordinary aura matching is safe only after Chromatic-like cycling has
@@ -212,16 +221,18 @@ def recognize_chromatic_or_library(
                 return {
                     "name": None,
                     "_chromatic_diagnostics": chromatic,
-                    "_virtual_fatal_error_diagnostics": virtual_fatal,
+                    "_virtual_fatal_error_diagnostics": virtual_debug,
+                    "_virtual_fatal_error_reference": saved_reference,
                 }
             ordinary["_chromatic_diagnostics"] = chromatic
-            ordinary["_virtual_fatal_error_diagnostics"] = virtual_fatal
+            ordinary["_virtual_fatal_error_diagnostics"] = virtual_debug
             return ordinary
 
     return {
         "name": None,
         "_chromatic_diagnostics": chromatic,
-        "_virtual_fatal_error_diagnostics": virtual_fatal,
+        "_virtual_fatal_error_diagnostics": virtual_debug,
+        "_virtual_fatal_error_reference": saved_reference,
     }
 
 
@@ -3397,12 +3408,18 @@ class JaneWindow(QMainWindow):
             if self._chromatic_verification_pending:
                 self.finish_chromatic_verification()
 
-    def begin_chromatic_verification(self, virtual_diagnostics=None):
+    def begin_chromatic_verification(
+        self,
+        virtual_diagnostics=None,
+        white_reference=None,
+    ):
         """Wait for the complete reveal when the early Chromatic scan is inconclusive."""
         if self._chromatic_verification_pending:
             return
         self._chromatic_verification_pending = True
         self._chromatic_virtual_diagnostics = virtual_diagnostics
+        if isinstance(white_reference, dict):
+            self._virtual_fatal_error_reference = white_reference
         self.aura_result_label.setText(
             "Chromatic not confirmed yet · capturing the rest of the color sequence…"
         )
@@ -3728,7 +3745,8 @@ class JaneWindow(QMainWindow):
             has_more_reveal_frames = buffered_count > initial_count
             if self._virtual_fatal_error_buffering or has_more_reveal_frames:
                 self.begin_chromatic_verification(
-                    result.get("_virtual_fatal_error_diagnostics")
+                    result.get("_virtual_fatal_error_diagnostics"),
+                    result.get("_virtual_fatal_error_reference"),
                 )
                 return
 
