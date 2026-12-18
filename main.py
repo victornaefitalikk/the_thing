@@ -99,11 +99,20 @@ def load_app_icon() -> QIcon:
     return QIcon(str(APP_ICON_PATH)) if APP_ICON_PATH.is_file() else QIcon()
 
 
-def recognize_chromatic_or_library(frames, library=None):
+def recognize_chromatic_or_library(
+    frames,
+    library=None,
+    virtual_diagnostics=None,
+):
     """Run Chromatic recognition, then the ordinary local aura matcher."""
+    def attach_virtual_diagnostics(result):
+        if virtual_diagnostics is not None:
+            result["_virtual_fatal_error_diagnostics"] = virtual_diagnostics
+        return result
+
     chromatic = detect_chromatic_star(
         frames,
-        minimum_template_score=0.42,
+        minimum_template_score=0.34,
         include_diagnostics=True,
     )
     if chromatic.get("detected"):
@@ -118,7 +127,7 @@ def recognize_chromatic_or_library(frames, library=None):
             if metadata is not None:
                 chromatic["tier"] = metadata.get("tier")
                 chromatic["rarity"] = metadata.get("rarity")
-        return chromatic
+        return attach_virtual_diagnostics(chromatic)
 
     # A strong multi-color RGB trace is Chromatic-like evidence. Do not pass
     # these frames to the ordinary matcher, which could mislabel the aura.
@@ -126,10 +135,10 @@ def recognize_chromatic_or_library(frames, library=None):
         chromatic["reason"] = (
             "strong RGB color cycling detected; ordinary aura fallback suppressed"
         )
-        return {
+        return attach_virtual_diagnostics({
             "name": None,
             "_chromatic_diagnostics": chromatic,
-        }
+        })
 
     # Ordinary aura matching is safe only after Chromatic-like cycling has
     # been ruled out. The local library must never award Chromatic by itself.
@@ -140,17 +149,17 @@ def recognize_chromatic_or_library(frames, library=None):
                 chromatic["reason"] = (
                     "ordinary color match is not enough to confirm Chromatic"
                 )
-                return {
+                return attach_virtual_diagnostics({
                     "name": None,
                     "_chromatic_diagnostics": chromatic,
-                }
+                })
             ordinary["_chromatic_diagnostics"] = chromatic
-            return ordinary
+            return attach_virtual_diagnostics(ordinary)
 
-    return {
+    return attach_virtual_diagnostics({
         "name": None,
         "_chromatic_diagnostics": chromatic,
-    }
+    })
 
 
 
@@ -3468,7 +3477,11 @@ class JaneWindow(QMainWindow):
         # prove the aura is VFE. If that sequence fails, reuse the captured
         # frames for Chromatic and ordinary recognition instead of ending here.
         def recognize_after_vfe_check():
-            return recognize_chromatic_or_library(frames, library)
+            return recognize_chromatic_or_library(
+                frames,
+                library,
+                virtual_diagnostics=diagnostic,
+            )
 
         worker = FunctionWorker(recognize_after_vfe_check)
         self._aura_recognition_worker = worker
@@ -3757,7 +3770,11 @@ class JaneWindow(QMainWindow):
                     "_virtual_fatal_error_diagnostics": virtual_fatal,
                 }
 
-            return recognize_chromatic_or_library(frames, library)
+            return recognize_chromatic_or_library(
+                frames,
+                library,
+                virtual_diagnostics=virtual_fatal,
+            )
 
         worker = FunctionWorker(recognize_reveal)
         self._aura_recognition_worker = worker
@@ -3821,16 +3838,31 @@ class JaneWindow(QMainWindow):
 
         virtual_debug = result.get("_virtual_fatal_error_diagnostics")
         if not result.get("name") and virtual_debug:
-            self.aura_result_label.setText(
+            vfe_summary = (
                 "Virtual: Fatal Error not confirmed · "
                 + str(virtual_debug.get("reason", "sequence incomplete"))
                 + "\n"
                 + f"White opening star: {bool(virtual_debug.get('white_start'))} · "
-                + f"Blue/green samples at 7–8.25s: {int(virtual_debug.get('blue_window_samples', 0)) + int(virtual_debug.get('green_window_samples', 0))} · "
-                + f"Final-color ratio: {round(float(virtual_debug.get('green_window_ratio') or 0.0) * 100)}% · "
-                + f"White-to-color RGB shift: {round(float(virtual_debug.get('white_to_green_rgb_shift') or 0.0))}"
+                + f"Stable samples: {int(virtual_debug.get('stable_frames', 0))} · "
+                + f"Green/blue samples in target window: "
+                + f"{int(virtual_debug.get('green_window_samples', 0)) + int(virtual_debug.get('blue_window_samples', 0))} · "
+                + f"White-to-color RGB shift: "
+                + f"{round(float(virtual_debug.get('white_to_green_rgb_shift') or 0.0))}"
             )
-            self.set_monitor_status("Reveal checked · Virtual: Fatal Error sequence incomplete")
+            if chromatic_debug:
+                vfe_summary += (
+                    "\nChromatic check: "
+                    + str(chromatic_debug.get("reason", "not confirmed"))
+                    + f" · template {round(float(chromatic_debug.get('template_score') or 0.0) * 100)}%"
+                    + f" · matched {int(chromatic_debug.get('matched_frames') or 0)}/"
+                    + f"{int(chromatic_debug.get('samples') or 0)}"
+                    + f" · color samples {int(chromatic_debug.get('color_frames') or 0)}"
+                    + f" · hue span {round(float(chromatic_debug.get('hue_span') or 0.0))}"
+                )
+            self.aura_result_label.setText(vfe_summary)
+            self.set_monitor_status(
+                "Reveal checked · VFE and Chromatic diagnostics available"
+            )
             self._virtual_fatal_error_initial_frames = []
             return
         if not result.get("name"):
