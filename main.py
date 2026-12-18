@@ -138,23 +138,9 @@ def recognize_chromatic_or_library(
         else {}
     )
 
-    # Chromatic has explicit priority. VFE is still evaluated on the same
-    # frames and kept as diagnostics, but cannot override a confirmed cycle.
-    if chromatic.get("detected"):
-        if library is not None:
-            metadata = next(
-                (
-                    aura for aura in library.auras
-                    if str(aura.get("name", "")).casefold() == "chromatic"
-                ),
-                None,
-            )
-            if metadata is not None:
-                chromatic["tier"] = metadata.get("tier")
-                chromatic["rarity"] = metadata.get("rarity")
-        chromatic["_virtual_fatal_error_diagnostics"] = virtual_debug
-        return chromatic
-
+    # Both recognizers inspect the same capture. A confirmed white-reference
+    # VFE sequence is more specific than a generic color cycle; otherwise
+    # Chromatic has priority over the local aura matcher.
     if virtual_fatal.get("detected"):
         result = {
             "name": "Virtual: Fatal Error",
@@ -183,8 +169,9 @@ def recognize_chromatic_or_library(
                 result["rarity"] = metadata.get("rarity")
         return result
 
-    # Only an early, non-final VFE candidate arms the delayed live capture.
-    # When a completed diagnostic is supplied, don't arm the same check again.
+    # A saved white-star anchor plus its later blue/green phase is a more
+    # specific VFE signature than a generic multi-color cycle. Arm that check
+    # before allowing an overlapping partial cycle to claim Chromatic.
     if (
         virtual_diagnostics is None
         and virtual_fatal.get("candidate")
@@ -197,6 +184,23 @@ def recognize_chromatic_or_library(
             "_virtual_fatal_error_reference": saved_reference,
             "_chromatic_diagnostics": chromatic,
         }
+
+    if chromatic.get("detected"):
+        if library is not None:
+            metadata = next(
+                (
+                    aura for aura in library.auras
+                    if str(aura.get("name", "")).casefold() == "chromatic"
+                ),
+                None,
+            )
+            if metadata is not None:
+                chromatic["tier"] = metadata.get("tier")
+                chromatic["rarity"] = metadata.get("rarity")
+        chromatic["_virtual_fatal_error_diagnostics"] = virtual_debug
+        return chromatic
+
+
 
     if chromatic.get("chromatic_candidate"):
         chromatic["reason"] = (
