@@ -297,6 +297,52 @@ class RevealTransitionTests(unittest.TestCase):
             _classify_virtual_fatal_color([7, 22, 8], allow_dark=True),
             "green",
         )
+    def test_repository_virtual_fatal_error_video_matches_ordered_sequence(self):
+        from pathlib import Path
+
+        video_path = (
+            Path(__file__).resolve().parents[1] / "virtual_fatal_error.mp4"
+        )
+        self.assertTrue(video_path.is_file(), video_path)
+
+        capture = cv2.VideoCapture(str(video_path))
+        self.assertTrue(capture.isOpened(), "Could not open reference video")
+        frames = []
+        source_index = -1
+        while True:
+            ok, bgr = capture.read()
+            if not ok:
+                break
+            source_index += 1
+            # The reveal star first appears at about 0.9 seconds (frame 27).
+            if source_index < 27:
+                continue
+            height, width = bgr.shape[:2]
+            scale = min(1.0, 560.0 / max(width, height))
+            if scale < 1.0:
+                bgr = cv2.resize(
+                    bgr,
+                    (
+                        max(1, round(width * scale)),
+                        max(1, round(height * scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
+            frames.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+        capture.release()
+
+        self.assertGreaterEqual(len(frames), 300)
+        result = detect_virtual_fatal_error(
+            frames,
+            include_diagnostics=True,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["star_red_blue_switches"], 2)
+        self.assertGreaterEqual(result["star_blue_green_switches"], 2)
+        self.assertTrue(result["background_followed_star"])
+        self.assertTrue(result["background_phase_started_after_star"])
+        self.assertTrue(result["final_green_background"])
+
     def test_flat_colored_star_is_not_misreported_as_gradient(self):
         frame = np.zeros((240, 240, 3), dtype=np.uint8)
         points = []
