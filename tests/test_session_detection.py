@@ -13,6 +13,35 @@ from tools.session_detection import (
 
 
 class RevealTransitionTests(unittest.TestCase):
+    def test_star_box_cannot_shrink_during_approach_phase(self):
+        from tools.session_detection import _is_growth_compatible
+
+        previous_box = (240, 120, 64, 64)
+        # A higher-scoring small core match must not replace the larger box.
+        self.assertFalse(
+            _is_growth_compatible(
+                (252, 132, 48, 48),
+                previous_box,
+                keep_largest=True,
+            )
+        )
+        # A genuinely larger match is accepted and can grow the box.
+        self.assertTrue(
+            _is_growth_compatible(
+                (230, 110, 84, 84),
+                previous_box,
+                keep_largest=True,
+            )
+        )
+        # The deliberate initial-wide -> normal phase may still resize it.
+        self.assertTrue(
+            _is_growth_compatible(
+                (252, 132, 48, 48),
+                previous_box,
+                keep_largest=False,
+            )
+        )
+
     def test_identical_frame_is_not_a_reveal(self):
         frame = np.full((360, 640), 80, dtype=np.uint8)
         result = detect_reveal_transition(frame, frame.copy())
