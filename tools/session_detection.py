@@ -1602,13 +1602,41 @@ def detect_virtual_fatal_error(
     location_limit = max(24.0, min(frame_width, frame_height) * 0.18)
     stable = []
     previous_center = None
+    pending_item = None
+    pending_center = None
     for item, center in zip(observations, centers):
-        if (
-            previous_center is None
-            or float(np.linalg.norm(center - previous_center)) <= location_limit
-        ):
+        if previous_center is None:
             stable.append(item)
             previous_center = center
+            continue
+
+        distance_from_track = float(
+            np.linalg.norm(center - previous_center)
+        )
+        if distance_from_track <= location_limit:
+            # If a one-frame jump was followed by the old position again,
+            # discard that pending outlier and keep the established track.
+            stable.append(item)
+            previous_center = center
+            pending_item = None
+            pending_center = None
+            continue
+
+        if (
+            pending_center is not None
+            and float(np.linalg.norm(center - pending_center)) <= location_limit
+        ):
+            # A new position that persists for consecutive samples is a real
+            # reacquisition, not a one-frame sparkle. Accept both samples and
+            # continue tracking from the new location.
+            stable.extend((pending_item, item))
+            previous_center = center
+            pending_item = None
+            pending_center = None
+        else:
+            pending_item = item
+            pending_center = center
+
     result["position_tolerance_px"] = float(location_limit)
     result["position_trace"] = [
         {
