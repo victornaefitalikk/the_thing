@@ -1013,9 +1013,12 @@ def detect_virtual_fatal_error(
 
     result["template_score"] = best_template_score
     result["samples"] = len(observations)
-    if len(observations) < 8:
+    # The opening white star may only be visible for a few samples before
+    # it blends into the dark reveal. One confirmed initial track is enough
+    # to arm the timed white-to-green verification.
+    if len(observations) < 2:
         result["reason"] = (
-            f"star was reliably sampled in only {len(observations)} frames"
+            f"opening star was sampled in only {len(observations)} frames"
         )
         return result
 
@@ -1034,7 +1037,7 @@ def detect_virtual_fatal_error(
         item for item, center in zip(observations, centers)
         if float(np.linalg.norm(center - median_center)) <= location_limit
     ]
-    if len(stable) < max(8, int(np.ceil(len(observations) * 0.70))):
+    if len(stable) < max(2, int(np.ceil(len(observations) * 0.70))):
         result["reason"] = "star position was not stable enough across the sequence"
         return result
 
@@ -1058,14 +1061,9 @@ def detect_virtual_fatal_error(
     ]
     white_start = bool(white_samples)
 
-    early_color_samples = [
-        item for item in stable
-        if (
-            0.8 <= item["elapsed_seconds"] <= 4.8
-            and item["star_label"] in ("red", "green", "blue")
-        )
-    ]
-    candidate = white_start and len(early_color_samples) >= 2
+    # The opening white sample is the VFE verification anchor. The star
+    # can become too dim to sample for several seconds before returning green.
+    candidate = white_start
 
     # The user-provided reference reaches its green-star phase near 8–9s.
     # Use a slightly forgiving window for capture scheduling and frame cadence.
