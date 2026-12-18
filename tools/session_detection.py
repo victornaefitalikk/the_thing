@@ -652,10 +652,20 @@ def detect_virtual_fatal_error(
             continue
 
         best = None
-        for name, crop, mask in prepared:
-            match = _match_star(frame, crop, search_full_frame=True)
-            if match is not None and (best is None or match[0] > best[0]):
-                best = (match[0], match[1], name, mask, crop)
+        should_relocate = tracked_box is None or frame_index % 6 == 0
+        if should_relocate:
+            search_templates = (
+                prepared
+                if tracked_template is None
+                else [
+                    item for item in prepared
+                    if item[0] == tracked_template
+                ]
+            )
+            for name, crop, mask in search_templates:
+                match = _match_star(frame, crop, search_full_frame=True)
+                if match is not None and (best is None or match[0] > best[0]):
+                    best = (match[0], match[1], name, mask, crop)
 
         frame_height, frame_width = frame.shape[:2]
         accepted_match = None
