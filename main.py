@@ -1515,13 +1515,18 @@ class JaneWindow(QMainWindow):
         window_title = result.get("window_title") or "Roblox"
         star = result.get("star_cutscene") or {}
 
-        # Confirm the star-cutscene conditions over consecutive scans to avoid
-        # reacting to a single accidental template correlation.
+        # The star silhouette + backdrop checks are already strong evidence.
+        # Start immediately on a high-confidence match so short reveal openings
+        # are not missed while waiting for a second scan; keep two-hit confirmation
+        # for weaker (but still valid) matches.
         if star.get("detected"):
             self._star_cutscene_streak += 1
             self._star_cutscene_misses = 0
+            score = float(star.get("template_score") or 0.0)
+            shape = float(star.get("shape_similarity") or 0.0)
+            strong_single_frame = score >= 0.58 and shape >= 0.40
             if (
-                self._star_cutscene_streak >= 2
+                (self._star_cutscene_streak >= 2 or strong_single_frame)
                 and not self._star_cutscene_latched
                 and not self._aura_reveal_pending
             ):
@@ -1615,12 +1620,18 @@ class JaneWindow(QMainWindow):
         star_reason = star.get("reason", "star not found")
         score = round(float(star.get("template_score") or 0.0) * 100)
         dark = round(float(star.get("dark_ratio") or 0.0) * 100)
+        shape = round(float(star.get("shape_similarity") or 0.0) * 100)
+        backdrop_edges = round(
+            float(star.get("background_edge_ratio") or 0.0) * 100
+        )
         self.set_monitor_status(
-            f"Waiting for star cutscene · {star_reason} · template {score}% · dark {dark}%"
+            f"Waiting for star cutscene · {star_reason} · template {score}% · "
+            f"shape {shape}% · dark {dark}%"
         )
         self.aura_result_label.setText(
-            f"Monitoring {window_title} · looking for the star plus obscured cutscene background. "
-            "The Roll button is not required."
+            f"Star scan: {star_reason} · template {score}% · "
+            f"shape {shape}% · dark {dark}% · background edges {backdrop_edges}%. "
+            "Roll button is not required."
         )
 
     def on_roll_scan_failed(self, message):
