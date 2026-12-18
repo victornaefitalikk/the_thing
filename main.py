@@ -75,7 +75,11 @@ from tools.session_detection import (
     detect_star_cutscene,
     detect_virtual_fatal_error,
 )
-from tools.chromatic_detection import detect_chromatic_star, inspect_star_frame
+from tools.chromatic_detection import (
+    MINIMUM_STAR_TEMPLATE_SCORE,
+    detect_chromatic_star,
+    inspect_star_frame,
+)
 from tools.auto_updater import check_for_update, format_data_size
 
 
@@ -186,7 +190,7 @@ def recognize_chromatic_or_library(
 
     chromatic = detect_chromatic_star(
         frames,
-        minimum_template_score=0.34,
+        minimum_template_score=0.20,
         include_diagnostics=True,
     )
     decision = choose_reveal_detection(
@@ -2243,7 +2247,9 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
 
         self.star_scan_capture_timer = QTimer(self)
-        self.star_scan_capture_timer.setInterval(25)
+        # 20 FPS is still dense enough for the multi-second reveal opening,
+        # while avoiding constant 40 FPS window capture on the UI thread.
+        self.star_scan_capture_timer.setInterval(50)
         self.star_scan_capture_timer.timeout.connect(self.capture_star_scan_frame)
 
         self._aura_capture_default_interval_ms = 210
@@ -2536,7 +2542,8 @@ class JaneWindow(QMainWindow):
 
         details = QLabel(
             f"Result: {result['reason']}\n"
-            f"Template correlation: {result['template_score']:.1%} (acceptance threshold: 42%)\n"
+            f"Template correlation: {result['template_score']:.1%} "
+        f"(acceptance threshold: {MINIMUM_STAR_TEMPLATE_SCORE:.0%})\n"
             f"Template: {result.get('template_name', 'unknown')}\n"
             f"Position / size: {result['box'] or 'not found'}\n"
             f"Sample RGB: {result['rgb'] or 'unavailable'}\n"
@@ -2744,7 +2751,7 @@ class JaneWindow(QMainWindow):
             )
 
     def capture_star_scan_frame(self):
-        """Capture a small RGB/grayscale pre-roll at up to 40 FPS while monitoring."""
+        """Capture a small RGB/grayscale pre-roll at up to 20 FPS while monitoring."""
         if (
             not self.monitoring_active
             or self._aura_reveal_pending
@@ -2850,6 +2857,19 @@ class JaneWindow(QMainWindow):
             )
             return
 
+        # A slow scan must not turn into an ever-growing queue of stale frames.
+        # Sample at most five frames evenly across the pending pre-roll, always
+        # including its newest frame so the detector stays close to real time.
+        if len(buffered_records) > 5:
+            last_index = len(buffered_records) - 1
+            sample_indices = sorted({
+                round(last_index * step / 4)
+                for step in range(5)
+            })
+            buffered_records = [
+                buffered_records[index] for index in sample_indices
+            ]
+
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
         template = self.roll_template
@@ -2876,9 +2896,9 @@ class JaneWindow(QMainWindow):
             best_debug = None
             best_debug_score = -1.0
 
-            # Frames are captured every 25ms, independently of this slower
-            # worker. A 380ms polling interval therefore cannot skip a brief
-            # white opening star in the reference cutscene.
+            # Frames are captured at 50ms intervals independently of this
+            # worker. The bounded batch above keeps matching work predictable
+            # even when one scan takes longer than the timer interval.
             for index, record in enumerate(buffered_records):
                 search_phase = "normal"
                 if phase_started is not None:
