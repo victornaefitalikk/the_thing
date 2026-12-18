@@ -1566,49 +1566,71 @@ def detect_virtual_fatal_error(
         <= item["elapsed_seconds"]
         <= reference_elapsed + 1.35
     ]
-    pre_red_blue_labels = [
+    star_pre_red_blue = [
         item["star_label"] for item in pre_approach_window
         if item["star_label"] in ("red", "blue")
     ]
-    pre_red_blue_switches, pre_red_blue_sequence = _sequence_switches(
-        pre_red_blue_labels, {"red", "blue"}
+    background_pre_red_blue = [
+        item["background_label"] for item in pre_approach_window
+        if item["background_label"] in ("red", "blue")
+    ]
+    star_pre_switches, star_pre_sequence = _sequence_switches(
+        star_pre_red_blue, {"red", "blue"}
+    )
+    background_pre_switches, background_pre_sequence = _sequence_switches(
+        background_pre_red_blue, {"red", "blue"}
     )
 
-    longest_green_hold = 0.0
-    green_run_start = None
-    green_run_last = None
-    for item in target_window:
-        sample_time = float(item["elapsed_seconds"])
-        if item["star_label"] == "green":
-            if (
-                green_run_last is None
-                or sample_time - green_run_last > 0.18
-            ):
-                if green_run_start is not None and green_run_last is not None:
-                    longest_green_hold = max(
-                        longest_green_hold,
-                        green_run_last - green_run_start,
-                    )
-                green_run_start = sample_time
-            green_run_last = sample_time
-        elif green_run_start is not None:
-            longest_green_hold = max(
-                longest_green_hold,
-                green_run_last - green_run_start,
-            )
-            green_run_start = None
-            green_run_last = None
-    if green_run_start is not None and green_run_last is not None:
-        longest_green_hold = max(
-            longest_green_hold,
-            green_run_last - green_run_start,
-        )
+    def longest_label_hold(items, field, expected):
+        longest = 0.0
+        run_start = None
+        run_last = None
+        for sample in items:
+            sample_time = float(sample["elapsed_seconds"])
+            if sample[field] == expected:
+                if run_last is None or sample_time - run_last > 0.18:
+                    if run_start is not None and run_last is not None:
+                        longest = max(longest, run_last - run_start)
+                    run_start = sample_time
+                run_last = sample_time
+            elif run_start is not None:
+                longest = max(longest, run_last - run_start)
+                run_start = None
+                run_last = None
+        if run_start is not None and run_last is not None:
+            longest = max(longest, run_last - run_start)
+        return longest
 
+    star_green_hold = longest_label_hold(
+        target_window, "star_label", "green"
+    )
+    background_green_hold = longest_label_hold(
+        target_window, "background_label", "green"
+    )
+    star_ordered_sequence = (
+        star_pre_switches >= 2
+        and len(set(star_pre_sequence)) == 2
+        and star_green_hold >= 1.0
+    )
+    background_ordered_sequence = (
+        background_pre_switches >= 2
+        and len(set(background_pre_sequence)) == 2
+        and background_green_hold >= 1.0
+    )
+    # The tracked box can shrink to the bright core while the real star/glow
+    # extends beyond it. In that case the immediately surrounding pixels
+    # retain the same cutscene color pulses. Accept that corroborating ring
+    # only when it independently carries the full early-flicker + green-hold
+    # sequence; a generic blue/green RGB cycle is still insufficient.
     ordered_late_sequence = (
         late_start
-        and pre_red_blue_switches >= 2
-        and len(set(pre_red_blue_sequence)) == 2
-        and longest_green_hold >= 1.0
+        and (star_ordered_sequence or background_ordered_sequence)
+    )
+    pre_red_blue_switches = max(
+        star_pre_switches, background_pre_switches
+    )
+    longest_green_hold = max(
+        star_green_hold, background_green_hold
     )
 
     if late_start:
@@ -1665,8 +1687,14 @@ def detect_virtual_fatal_error(
         "height_growth_ratio": float(height_growth),
         "growth_confirmed": bool(growth_confirmed),
         "ordered_late_sequence": bool(ordered_late_sequence),
+        "star_ordered_sequence": bool(star_ordered_sequence),
+        "background_ordered_sequence": bool(background_ordered_sequence),
         "pre_red_blue_switches": int(pre_red_blue_switches),
+        "star_pre_red_blue_switches": int(star_pre_switches),
+        "background_pre_red_blue_switches": int(background_pre_switches),
         "green_hold_seconds": float(longest_green_hold),
+        "star_green_hold_seconds": float(star_green_hold),
+        "background_green_hold_seconds": float(background_green_hold),
         "final_color_at_target": bool(final_color_at_target),
         "white_reference_saved": bool(opening_white_reference is not None),
         "white_reference_rgb": (
