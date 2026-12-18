@@ -689,16 +689,38 @@ def _classify_virtual_fatal_color(rgb, tolerance=78.0, allow_dark=False):
     )
     return name if distance <= tolerance else None
 
-def _classify_vfe_star_color(rgb, tolerance=94.0):
-    """Match the star against VFE's actual white/red/blue/green swatches."""
+def _classify_vfe_star_color(rgb, tolerance=58.0):
+    """Match VFE star colors by RGB proportions, even when captured dimly."""
     color = np.asarray(rgb, dtype=np.float32).reshape(-1)[:3]
     if color.size < 3:
         return None
     if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
         return "white"
-    return _classify_virtual_fatal_color(
-        color, tolerance=tolerance, allow_dark=False
+
+    # The star fades into the dark reveal as it approaches. Exposure and
+    # blending can scale all three channels down, so compare chromaticity
+    # (channel proportions) instead of raw brightness.
+    total = float(np.sum(np.maximum(color, 0.0)))
+    if total < 40.0:
+        return None
+    chromaticity = color * (255.0 / total)
+    palette = {
+        "red": np.array([0xCC, 0x3D, 0x3D], dtype=np.float32),
+        "blue": np.array([0x3D, 0x4B, 0xCC], dtype=np.float32),
+        "green": np.array([0x3D, 0xCC, 0x4B], dtype=np.float32),
+    }
+    normalized_palette = {
+        name: value * (255.0 / float(np.sum(value)))
+        for name, value in palette.items()
+    }
+    name, distance = min(
+        (
+            (key, float(np.linalg.norm(chromaticity - target)))
+            for key, target in normalized_palette.items()
+        ),
+        key=lambda item: item[1],
     )
+    return name if distance <= tolerance else None
 
 
 def _sequence_switches(labels, allowed):
