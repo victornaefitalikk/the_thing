@@ -7,6 +7,7 @@ import subprocess
 import random
 import sys
 import time
+import zipfile
 from datetime import datetime
 from collections import deque
 
@@ -46,7 +47,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
+    QPlainTextEdit,
     QDialog,
     QMessageBox,
     QScrollArea,
@@ -2034,6 +2038,15 @@ class JaneWindow(QMainWindow):
         self._last_star_scan_processed_sequence = 0
         self._aura_reveal_frames = []
         self._aura_reveal_frame_times = []
+        # Keep a small, local-only image trail for the Detection Debugger.
+        self._detection_debug_frames = []
+        self._detection_debug_sequence = 0
+        self._detection_debug_status = "Waiting for the next reveal capture."
+        self._detection_debug_vfe = {}
+        self._detection_debug_chromatic = {}
+        self._detection_debug_result = {}
+        self._detection_debug_analysis_frames = []
+        self._detection_debug_analysis_by_frame = {}
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
         self._aura_reveal_pending = False
@@ -2121,6 +2134,7 @@ class JaneWindow(QMainWindow):
             ("Auras", "auras.svg", 1),
             ("Inventory", "inventory.svg", 2),
             ("Settings", "settings.svg", 3),
+            ("Diagnostics", "overview.svg", 4),
         ]
         for label, icon_name, index in nav_items:
             button = self.register_intro_button(
@@ -2193,6 +2207,7 @@ class JaneWindow(QMainWindow):
             )
         )
         self.pages.addWidget(self.build_settings())
+        self.pages.addWidget(self.build_detection_debugger_page())
         content.addWidget(self.pages, 1)
 
         root_layout.addWidget(sidebar)
@@ -2292,6 +2307,7 @@ class JaneWindow(QMainWindow):
             ("Auras", "Your tracked auras."),
             ("Inventory", "Items, potions and gear."),
             ("Settings", "Jane preferences."),
+            ("Detection debugger", "Captured Roblox frames, star tracking and recognition measurements."),
         ]
         self.page_title.setText(titles[index][0])
         self.page_subtitle.setText(titles[index][1])
