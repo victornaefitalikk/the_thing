@@ -1096,7 +1096,7 @@ def detect_virtual_fatal_error(
         ):
             score, box, name, mask, crop = accepted_match
             bx, by, bw, bh = (int(value) for value in box)
-            if frame_elapsed > 6.5:
+            if frame_elapsed > 8.5:
                 accepted_match = None
             else:
                 snapshot = frame[by:by + bh, bx:bx + bw, :3].copy()
@@ -1451,7 +1451,7 @@ def detect_virtual_fatal_error(
         target_start = reference_elapsed + 4.25
     target_window = [
         item for item in stable
-        if target_start <= item["elapsed_seconds"] <= 10.2
+        if target_start <= item["elapsed_seconds"] <= 13.2
     ]
     target_color_samples = [
         item for item in target_window
