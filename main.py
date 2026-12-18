@@ -241,6 +241,18 @@ def recognize_chromatic_or_library(
                 chromatic["tier"] = metadata.get("tier")
                 chromatic["rarity"] = metadata.get("rarity")
         chromatic["_virtual_fatal_error_diagnostics"] = virtual_debug
+
+        # The opening scan is only 4.5 seconds. A late VFE red/blue anchor
+        # can appear after that, so an early Chromatic match stays provisional
+        # until the shared capture reaches the end of the VFE window.
+        if not final_check:
+            return {
+                "name": None,
+                "_chromatic_diagnostics": chromatic,
+                "_virtual_fatal_error_diagnostics": virtual_debug,
+                "_virtual_fatal_error_reference": saved_reference,
+                "_chromatic_confirmation_pending": True,
+            }
         return chromatic
 
     if decision == "chromatic_candidate":
@@ -3719,9 +3731,9 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Reveal checked · previous check still running")
             return
 
-        # Check the special Chromatic template + animated RGB signal first.
-        # This path does not depend on a user-added aura reference library.
-        # If it is not Chromatic, fall back to the ordinary local color matcher.
+        # Keep the special Chromatic result provisional until the full reveal.
+        # VFE can begin from a late red/blue anchor and must get the final
+        # opportunity before Chromatic is confirmed.
         library = self.aura_library
         frame_times = list(self._aura_reveal_frame_times)
 
@@ -3738,14 +3750,16 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            "Reveal captured · checking Chromatic star/RGB animation"
+            "Reveal captured · verifying VFE first, then Chromatic"
             + (
                 f" and {len(library.auras)} local auras…"
                 if library is not None and library.ready
                 else "…"
             )
         )
-        self.set_monitor_status("Checking star template and RGB animation · one pass")
+        self.set_monitor_status(
+            "Checking the full reveal · VFE first, Chromatic fallback"
+        )
         # Do not leave a capture gap while this worker searches the first
         # 4.5 seconds. The green VFE phase arrives later, so keep appending
         # frames from the same reveal timeline until its verification window.
