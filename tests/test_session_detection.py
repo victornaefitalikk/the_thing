@@ -380,6 +380,29 @@ class RevealTransitionTests(unittest.TestCase):
             frames.append(frame)
         return frames, template
 
+    def test_vfe_star_palette_matches_dimmed_hex_colors(self):
+        from tools.session_detection import _classify_vfe_star_color
+
+        samples = {
+            "blue": ([0x3D, 0x4B, 0xCC], [16, 17, 52]),
+            "red": ([0xCC, 0x3D, 0x3D], [50, 11, 15]),
+            "green": ([0x3D, 0xCC, 0x4B], [11, 47, 17]),
+        }
+        for expected, (bright, dim) in samples.items():
+            with self.subTest(color=expected, sample="bright"):
+                self.assertEqual(
+                    _classify_vfe_star_color(bright),
+                    expected,
+                )
+            with self.subTest(color=expected, sample="dim"):
+                self.assertEqual(
+                    _classify_vfe_star_color(dim),
+                    expected,
+                )
+
+        # Near-black capture noise must not be promoted to a palette color.
+        self.assertIsNone(_classify_vfe_star_color([6, 6, 19]))
+
     def test_virtual_fatal_error_detects_late_blue_to_green_with_growth(self):
         for start_color, final_color in (
             ("blue", "green"),
