@@ -5,6 +5,7 @@ import unittest
 from tools.auto_updater import (
     _estimate_transfer_bytes,
     _is_expected_remote,
+    _is_generated_local_path,
     _is_local_library_path,
     format_data_size,
 )
@@ -26,6 +27,11 @@ class AutoUpdaterTests(unittest.TestCase):
         self.assertFalse(
             _is_expected_remote("https://github.com/someone/another-repo.git")
         )
+
+    def test_ignores_python_cache_but_not_user_files(self):
+        self.assertTrue(_is_generated_local_path("tools/__pycache__/module.pyc"))
+        self.assertTrue(_is_generated_local_path(".venv/Lib/site-packages/module.py"))
+        self.assertFalse(_is_generated_local_path("custom_video.mp4"))
 
     def test_local_aura_library_is_the_only_preserved_path(self):
         self.assertTrue(_is_local_library_path("assets/aura_library/catalog.json"))
