@@ -698,6 +698,7 @@ def detect_virtual_fatal_error(
     template_images=None,
     include_diagnostics: bool = True,
     sample_interval_seconds: float = 1.0 / 30.0,
+    frame_timestamps_seconds=None,
 ) -> dict:
     """Recognize the ordered Virtual: Fatal Error reveal sequence.
 
@@ -797,8 +798,11 @@ def detect_virtual_fatal_error(
                 ]
             )
             for name, crop, mask in search_templates:
-                elapsed = frame_index * max(
-                    0.001, float(sample_interval_seconds)
+                elapsed = (
+                    float(frame_timestamps_seconds[frame_index])
+                    if frame_timestamps_seconds is not None
+                    and frame_index < len(frame_timestamps_seconds)
+                    else frame_index * max(0.001, float(sample_interval_seconds))
                 )
                 if elapsed < 1.15:
                     phase_ratios = (
@@ -1043,7 +1047,13 @@ def detect_virtual_fatal_error(
 
     sample_interval = max(0.001, float(sample_interval_seconds))
     for item in stable:
-        item["elapsed_seconds"] = float(item["frame"]) * sample_interval
+        frame_index = int(item["frame"])
+        item["elapsed_seconds"] = (
+            float(frame_timestamps_seconds[frame_index])
+            if frame_timestamps_seconds is not None
+            and frame_index < len(frame_timestamps_seconds)
+            else float(frame_index) * sample_interval
+        )
 
     star_labels = [item["star_label"] for item in stable]
     background_labels = [item["background_label"] for item in stable]
@@ -1069,7 +1079,7 @@ def detect_virtual_fatal_error(
     # Use a slightly forgiving window for capture scheduling and frame cadence.
     target_window = [
         item for item in stable
-        if 7.5 <= item["elapsed_seconds"] <= 9.5
+        if 7.0 <= item["elapsed_seconds"] <= 8.25
     ]
     target_color_samples = [
         item for item in target_window
@@ -1079,8 +1089,13 @@ def detect_virtual_fatal_error(
         item for item in target_window
         if item["star_label"] == "green"
     ]
-    green_ratio = (
-        len(green_samples) / len(target_color_samples)
+    blue_samples = [
+        item for item in target_window
+        if item["star_label"] == "blue"
+    ]
+    final_color_samples = green_samples + blue_samples
+    final_color_ratio = (
+        len(final_color_samples) / len(target_color_samples)
         if target_color_samples else 0.0
     )
 
@@ -1094,28 +1109,28 @@ def detect_virtual_fatal_error(
         )
         if white_samples else None
     )
-    green_rgb = (
+    final_rgb = (
         np.median(
             np.asarray(
-                [item["star_rgb"] for item in green_samples],
+                [item["star_rgb"] for item in final_color_samples],
                 dtype=np.float32,
             ),
             axis=0,
         )
-        if green_samples else None
+        if final_color_samples else None
     )
-    white_to_green_shift = (
-        float(np.linalg.norm(green_rgb - white_rgb))
-        if white_rgb is not None and green_rgb is not None
+    white_to_final_shift = (
+        float(np.linalg.norm(final_rgb - white_rgb))
+        if white_rgb is not None and final_rgb is not None
         else 0.0
     )
 
-    green_at_target = (
-        len(green_samples) >= 2
-        and green_ratio >= 0.45
-        and white_to_green_shift >= 60.0
+    final_color_at_target = (
+        len(final_color_samples) >= 2
+        and final_color_ratio >= 0.45
+        and white_to_final_shift >= 60.0
     )
-    detected = candidate and green_at_target and len(stable) >= 8
+    detected = candidate and final_color_at_target and len(stable) >= 8
 
     red_blue_sequence = [
         label for label in star_labels if label in ("red", "blue")
@@ -1133,18 +1148,20 @@ def detect_virtual_fatal_error(
         "detected": bool(detected),
         "candidate": bool(candidate),
         "reason": (
-            "Virtual: Fatal Error white-to-green transition confirmed"
+            "Virtual: Fatal Error white-to-blue/green transition confirmed"
             if detected else
-            "White opening star tracked · waiting for green near 8–9 seconds"
+            "White opening star tracked · waiting for blue/green near 7–8.25 seconds"
             if candidate else
             "Initial white star and early color transition not confirmed"
         ),
         "white_start": bool(white_start),
-        "final_green_star": bool(green_at_target),
-        "green_at_target": bool(green_at_target),
+        "final_green_star": bool(bool(green_samples) and final_color_at_target),
+        "green_at_target": bool(final_color_at_target),
+        "blue_at_target": bool(len(blue_samples) >= 2 and final_color_at_target),
         "green_window_samples": len(green_samples),
-        "green_window_ratio": float(green_ratio),
-        "white_to_green_rgb_shift": float(white_to_green_shift),
+        "blue_window_samples": len(blue_samples),
+        "green_window_ratio": float(final_color_ratio),
+        "white_to_green_rgb_shift": float(white_to_final_shift),
         "star_red_blue_switches": int(star_red_blue_switches),
         "star_red_green_switches": int(star_red_green_switches),
         "background_followed_star": False,
