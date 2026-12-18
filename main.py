@@ -1143,18 +1143,17 @@ class AmbientBackground(QWidget):
             )
             line_color.setAlpha(round(line_color.alpha() * daylight))
             glints = (
-                (0.08, 0.034, 0.15),
-                (0.27, 0.026, 1.05),
-                (0.49, 0.038, 2.15),
-                (0.72, 0.030, 0.75),
-                (0.91, 0.025, 1.8),
+                (0.11, 0.018, 0.15),
+                (0.37, 0.014, 1.05),
+                (0.66, 0.020, 2.15),
+                (0.89, 0.015, 0.75),
             )
             for index, (position, length_ratio, phase) in enumerate(glints):
                 sway = math.sin(
                     self._animation_elapsed * 0.34 + phase
-                ) * max(2.0, width * 0.004)
+                ) * max(1.5, width * 0.0025)
                 center_x = width * position + sway
-                half_length = max(8.0, width * length_ratio * 0.5)
+                half_length = max(5.0, width * length_ratio * 0.5)
                 start_x = max(0.0, center_x - half_length)
                 end_x = min(float(width), center_x + half_length)
                 fragment = QPainterPath()
@@ -1178,16 +1177,21 @@ class AmbientBackground(QWidget):
             reflection_color.setAlpha(
                 round(reflection_color.alpha() * daylight)
             )
-            for index, position in enumerate((0.19, 0.63, 0.84)):
+            for index, position in enumerate((0.23, 0.77)):
                 drift = math.sin(
                     self._animation_elapsed * 0.25 + index * 1.7
-                ) * 4.0
+                ) * 2.0
                 x = width * position + drift
                 tiny = QPainterPath()
-                tiny.moveTo(x, surface_wave(x, 0.72) - 2.5)
-                tiny.lineTo(x + max(5.0, width * 0.009),
-                            surface_wave(x + max(5.0, width * 0.009), 0.72) - 2.5)
-                painter.setPen(QPen(reflection_color, 0.8, Qt.SolidLine, Qt.RoundCap))
+                tiny_length = max(3.0, width * 0.005)
+                tiny.moveTo(x, surface_wave(x, 0.72) - 1.8)
+                tiny.lineTo(
+                    x + tiny_length,
+                    surface_wave(x + tiny_length, 0.72) - 1.8,
+                )
+                painter.setPen(QPen(
+                    reflection_color, 0.7, Qt.SolidLine, Qt.RoundCap
+                ))
                 painter.drawPath(tiny)
 
             # Light pools spread where each beam reaches deeper water.
