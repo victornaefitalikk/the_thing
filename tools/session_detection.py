@@ -1804,6 +1804,22 @@ def detect_virtual_fatal_error(
     result.update({
         "detected": bool(detected),
         "candidate": bool(candidate),
+        "thresholds": {
+            "minimum_template_score": 0.34,
+            "minimum_stable_samples": 8,
+            "initial_anchor_max_seconds": 8.5,
+            "late_target_start_after_anchor_seconds": 2.0,
+            "late_target_start_not_before_seconds": 5.5,
+            "target_window_end_seconds": 13.2,
+            "minimum_late_color_samples": 2,
+            "minimum_late_color_ratio": 0.45,
+            "minimum_late_growth_ratio": 1.28,
+            "minimum_width_height_growth_ratio": 1.20,
+            "minimum_early_red_blue_switches": 2,
+            "minimum_green_hold_seconds": 1.0,
+            "white_to_later_color_shift": 60.0,
+            "star_rgb_chromaticity_tolerance": 45.0,
+        },
         "reason": (
             "VFE red/blue flicker followed by a green hold confirmed"
             if detected and ordered_late_sequence else
