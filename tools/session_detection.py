@@ -313,6 +313,18 @@ def detect_star_cutscene(
             "star_contrast": star_contrast,
         })
 
+        # The VFE opening is a bright white star on a dark, star-speckled
+        # backdrop. That backdrop can have more edges than the later smooth
+        # blue phase, so give a genuinely bright, high-contrast star its own
+        # carefully bounded path instead of waiting for the blue transition.
+        white_star_brightness = float(np.percentile(star_patch, 92))
+        white_star_bright_ratio = float(np.mean(star_patch >= 185.0))
+        bright_white_star = (
+            white_star_brightness >= 205.0
+            and white_star_bright_ratio >= 0.12
+            and float(shape_check["shape_similarity"]) >= 0.44
+        )
+
         dark_backdrop = (
             dark_ratio >= 0.42
             and background_mean <= 112.0
@@ -324,7 +336,16 @@ def detect_star_cutscene(
             and background_std <= 48.0
             and star_contrast >= 12.0
         )
-        if dark_backdrop or smooth_colored_backdrop:
+        white_star_dark_backdrop = (
+            bright_white_star
+            and dark_ratio >= 0.36
+            and background_mean <= 118.0
+            and background_edge_ratio <= 0.24
+            and star_contrast >= 48.0
+        )
+        candidate["white_star_brightness"] = white_star_brightness
+        candidate["white_star_bright_ratio"] = white_star_bright_ratio
+        if dark_backdrop or smooth_colored_backdrop or white_star_dark_backdrop:
             candidate["detected"] = True
             candidate["reason"] = "Star cutscene conditions matched"
             rank = (
