@@ -693,6 +693,9 @@ def detect_virtual_fatal_error(
         "background_trace": [],
         "star_blue_green_switches": 0,
         "star_red_blue_switches": 0,
+        "star_red_green_switches": 0,
+        "final_white_star": False,
+        "final_blue_background": False,
         "background_blue_green_switches": 0,
         "background_red_green_switches": 0,
         "white_start": False,
@@ -1065,6 +1068,99 @@ def detect_virtual_fatal_error(
         and has_star_red_blue_flicker
         and background_follows_star
     )
+
+    # The repository VFE recording uses a second, equally distinctive route:
+    # the star and backdrop alternate green/red together, then the star resolves
+    # to white while the backdrop settles to blue. Detect this independently
+    # from the older blue/red -> green -> red/green-background sequence.
+    red_green_star_sequence = [
+        label for label in star_labels if label in ("red", "green")
+    ]
+    star_red_green_switches, _ = _sequence_switches(
+        red_green_star_sequence, {"red", "green"}
+    )
+    red_green_pairs = [
+        index for index, (star_label, background_label) in enumerate(
+            zip(star_labels, background_labels)
+        )
+        if (
+            star_label in ("red", "green")
+            and background_label in ("red", "green")
+        )
+    ]
+    red_green_follow_ratio = (
+        sum(
+            star_labels[index] == background_labels[index]
+            for index in red_green_pairs
+        ) / len(red_green_pairs)
+        if red_green_pairs else 0.0
+    )
+    red_green_candidate = (
+        star_red_green_switches >= 3
+        and len(red_green_pairs) >= 8
+        and red_green_follow_ratio >= 0.70
+    )
+
+    last_red_green_star = max(
+        (
+            index for index, label in enumerate(star_labels)
+            if label in ("red", "green")
+        ),
+        default=None,
+    )
+    final_white_run = 0
+    for label in reversed(star_labels):
+        if label == "white":
+            final_white_run += 1
+        else:
+            break
+    final_white_star = (
+        final_white_run >= 6
+        and last_red_green_star is not None
+        and len(star_labels) - final_white_run > last_red_green_star
+    )
+
+    final_blue_run = 0
+    for label in reversed(background_labels):
+        if label == "blue":
+            final_blue_run += 1
+        else:
+            break
+    final_blue_background = (
+        final_blue_run >= 8
+        and last_red_green_star is not None
+        and len(background_labels) - final_blue_run
+        >= last_red_green_star - 5
+    )
+
+    if red_green_candidate:
+        actual_vfe_detected = (
+            final_white_star
+            and final_blue_background
+            and len(stable) >= 12
+        )
+        result.update({
+            "candidate": True,
+            "detected": bool(actual_vfe_detected),
+            "star_red_green_switches": int(star_red_green_switches),
+            "background_followed_star": True,
+            "background_follow_ratio": float(red_green_follow_ratio),
+            "final_white_star": bool(final_white_star),
+            "final_blue_background": bool(final_blue_background),
+            "background_phase_started_after_star": bool(
+                final_white_star and final_blue_background
+            ),
+            "final_green_star": False,
+            "final_green_background": False,
+            "confidence": 0.98 if actual_vfe_detected else 0.72,
+            "reason": (
+                "Virtual: Fatal Error color sequence confirmed"
+                if actual_vfe_detected else
+                "Virtual: Fatal Error candidate · waiting for final white star and blue backdrop"
+            ),
+        })
+        return result
+
     result.update({
         "white_start": bool(white_start),
         "star_red_blue_switches": int(star_red_blue_switches),
