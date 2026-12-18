@@ -605,7 +605,9 @@ class RevealTransitionTests(unittest.TestCase):
         )
         self.assertFalse(result.get("white_reference_saved", False), result)
         self.assertFalse(result["white_start"], result)
-        self.assertFalse(result["candidate"], result)
+        self.assertTrue(result["late_start"], result)
+        self.assertTrue(result["candidate"], result)
+        self.assertFalse(result["growth_confirmed"], result)
         self.assertFalse(result["detected"], result)
 
     def test_virtual_fatal_error_overlap_uses_white_reference_arbitration(self):
