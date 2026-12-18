@@ -1994,6 +1994,9 @@ class JaneWindow(QMainWindow):
             diagnostic = detect_virtual_fatal_error(
                 self._virtual_fatal_error_frames,
                 include_diagnostics=True,
+                sample_interval_seconds=(
+                    self._virtual_fatal_error_capture_interval_ms / 1000.0
+                ),
             )
             if diagnostic.get("detected"):
                 self.finish_virtual_fatal_error_verification(diagnostic)
@@ -2021,6 +2024,9 @@ class JaneWindow(QMainWindow):
             diagnostic = detect_virtual_fatal_error(
                 frames,
                 include_diagnostics=True,
+                sample_interval_seconds=(
+                    self._virtual_fatal_error_capture_interval_ms / 1000.0
+                ),
             )
 
         if diagnostic.get("detected"):
@@ -2133,6 +2139,9 @@ class JaneWindow(QMainWindow):
         virtual_fatal = detect_virtual_fatal_error(
             combined_frames,
             include_diagnostics=True,
+            sample_interval_seconds=(
+                self._virtual_fatal_error_capture_interval_ms / 1000.0
+            ),
         )
         if virtual_fatal.get("detected"):
             virtual_result = {
@@ -2260,6 +2269,9 @@ class JaneWindow(QMainWindow):
             virtual_fatal = detect_virtual_fatal_error(
                 frames,
                 include_diagnostics=True,
+                sample_interval_seconds=(
+                    self._virtual_fatal_error_capture_interval_ms / 1000.0
+                ),
             )
             if virtual_fatal.get("detected"):
                 virtual_fatal.update({
