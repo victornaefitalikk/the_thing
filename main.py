@@ -2017,6 +2017,7 @@ class JaneWindow(QMainWindow):
                 self._virtual_fatal_error_initial_frames
             )
         self._virtual_fatal_error_buffering = False
+        self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
         # The initial reveal capture already sampled the opening white star.
         # Keep tracking until the reference's green phase at roughly 8–9 seconds
@@ -2473,6 +2474,13 @@ class JaneWindow(QMainWindow):
     def on_aura_recognition_finished(self, result):
         self._aura_recognition_worker = None
         if result is None:
+            self._virtual_fatal_error_buffering = False
+            self._virtual_fatal_error_buffer_deadline = 0.0
+            self._virtual_fatal_error_frames = []
+            self.aura_capture_timer.stop()
+            self.aura_capture_timer.setInterval(
+                self._aura_capture_default_interval_ms
+            )
             self._virtual_fatal_error_initial_frames = []
             self.aura_result_label.setText(
                 "Aura not identified · no Chromatic RGB animation or reliable local color match."
