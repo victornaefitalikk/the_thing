@@ -772,6 +772,15 @@ def detect_chromatic_star(
         from tools.session_detection import _star_silhouette_check
     except ImportError:
         _star_silhouette_check = None
+
+    def valid_star_candidate(frame, box, variant):
+        if min(int(box[2]), int(box[3])) < 20:
+            return False
+        if _star_silhouette_check is None:
+            return True
+        shape = _star_silhouette_check(frame, box, variant["crop"])
+        return bool(shape.get("valid"))
+
     tracked_variant = None
     local_track_matches = 0
     full_search_matches = 0
@@ -799,22 +808,49 @@ def detect_chromatic_star(
                 tracked_variant["feature"],
                 tracked_box,
             )
-            if local_match is not None and local_match[0] >= minimum_template_score:
-                best_match = (
-                    local_match[0], local_match[1], tracked_variant
-                )
-                local_track_matches += 1
+            if (
+                local_match is not None
+                and local_match[0] >= minimum_template_score
+            ):
+                if valid_star_candidate(
+                    frame, local_match[1], tracked_variant
+                ):
+                    best_match = (
+                        local_match[0], local_match[1], tracked_variant
+                    )
+                    local_track_matches += 1
+                else:
+                    silhouette_rejections += 1
 
         if use_full_search or best_match is None:
             global_best = None
             for variant in template_variants:
-                match = _match_star(
-                    frame, variant["crop"], variant["feature"]
-                )
-                if match is not None and (
-                    global_best is None or match[0] > global_best[0]
-                ):
-                    global_best = (match[0], match[1], variant)
+                # Ask for all scale candidates: the highest correlation can
+                # be a tiny cutscene dot. Keep searching until the actual
+                # eight-ray silhouette passes validation.
+                matches = _match_star(
+                    frame,
+                    variant["crop"],
+                    variant["feature"],
+                    return_all_candidates=True,
+                ) or []
+                matches.sort(key=lambda item: item[0], reverse=True)
+                for match_score, match_box in matches:
+                    if match_score < minimum_template_score:
+                        break
+                    if not valid_star_candidate(
+                        frame, match_box, variant
+                    ):
+                        silhouette_rejections += 1
+                        continue
+                    candidate = (match_score, match_box, variant)
+                    if (
+                        global_best is None
+                        or candidate[0] > global_best[0]
+                    ):
+                        global_best = candidate
+                    # Matches are sorted descending for this template.
+                    break
 
             if global_best is not None:
                 # If local tracking was still valid, do not let a periodic
@@ -851,22 +887,6 @@ def detect_chromatic_star(
         best_score = max(best_score, template_score)
         if template_score < minimum_template_score:
             continue
-
-        # A match must be large enough to preserve the eight-ray silhouette.
-        # At tiny sizes, a single bright dot can correlate with the star's
-        # central core and produce a false color trace.
-        if min(int(box[2]), int(box[3])) < 20:
-            silhouette_rejections += 1
-            continue
-        if _star_silhouette_check is not None:
-            silhouette = _star_silhouette_check(
-                frame,
-                box,
-                selected_variant["crop"],
-            )
-            if not silhouette.get("valid"):
-                silhouette_rejections += 1
-                continue
         matched_frames += 1
 
         color_sample = _sample_star_rgb(
