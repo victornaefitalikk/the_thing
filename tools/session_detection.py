@@ -1152,6 +1152,20 @@ def detect_virtual_fatal_error(
             ),
             "final_green_star": False,
             "final_green_background": False,
+            "stable_frames": len(stable),
+            "votes": len(stable),
+            "star_box": list(stable[-1]["box"]),
+            "star_trace": [
+                {"color": item["star_label"] or "other", "rgb": item["star_rgb"]}
+                for item in stable
+            ],
+            "background_trace": [
+                {
+                    "color": item["background_label"] or "other",
+                    "rgb": item["background_rgb"],
+                }
+                for item in stable
+            ],
             "confidence": 0.98 if actual_vfe_detected else 0.72,
             "reason": (
                 "Virtual: Fatal Error color sequence confirmed"
