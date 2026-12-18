@@ -1480,7 +1480,9 @@ class JaneWindow(QMainWindow):
             return
 
         height, width = gray.shape[:2]
-        display_scale = min(1.0, 960.0 / max(width, height))
+        # The reference-video detector works at 560px maximum; keeping the
+        # monitoring pre-roll at that size makes each buffered frame cheap.
+        display_scale = min(1.0, 560.0 / max(width, height))
         if display_scale < 1.0:
             gray = cv2.resize(
                 gray,
@@ -1596,6 +1598,10 @@ class JaneWindow(QMainWindow):
                     elif elapsed >= 2.65:
                         search_phase = "approach_wide"
 
+                # The VFE opening is a mostly dark scene. Skip expensive
+                # template matching on ordinary bright gameplay frames.
+                if float(np.mean(record["gray"])) > 145.0:
+                    continue
                 star_result = detect_star_cutscene(
                     record["gray"],
                     search_phase=search_phase,
@@ -1603,11 +1609,11 @@ class JaneWindow(QMainWindow):
                 )
                 score = float(star_result.get("template_score") or 0.0)
                 if star_result.get("detected"):
-                    detection_hits += 1
-                    if first_detected is None:
-                        first_detected = star_result
-                        first_detected_index = index
-                elif score > best_debug_score:
+                    detection_hits = 1
+                    first_detected = star_result
+                    first_detected_index = index
+                    break
+                if score > best_debug_score:
                     best_debug = star_result
                     best_debug_score = score
 
