@@ -280,9 +280,22 @@ def check_for_update(repo_path: str | Path) -> dict:
             "commit_messages": [],
         }
 
-    compare = _github_json(
-        f"/repos/{REPOSITORY_SLUG}/compare/{local_sha}...{remote_sha}", token
-    )
+    try:
+        compare = _github_json(
+            f"/repos/{REPOSITORY_SLUG}/compare/{local_sha}...{remote_sha}", token
+        )
+    except UpdateError:
+        # Git may be authenticated over SSH, or the stored API token may have
+        # narrower permissions. Keep update detection working; only the size
+        # preview becomes unavailable.
+        return {
+            "available": True,
+            "local_sha": local_sha,
+            "remote_sha": remote_sha,
+            "estimated_bytes": None,
+            "commit_messages": [],
+        }
+
     if compare.get("status") != "ahead" or int(compare.get("ahead_by", 0)) <= 0:
         raise UpdateError(
             "The local Jane checkout and GitHub have diverged. "
@@ -293,15 +306,18 @@ def check_for_update(repo_path: str | Path) -> dict:
     if not isinstance(changed_files, list) or len(changed_files) >= 300:
         estimate = None
     else:
-        tree = _github_json(
-            f"/repos/{REPOSITORY_SLUG}/git/trees/{remote_sha}?recursive=1", token
-        )
-        if tree.get("truncated"):
-            estimate = None
-        else:
-            estimate = _estimate_transfer_bytes(
-                changed_files, tree.get("tree", [])
+        try:
+            tree = _github_json(
+                f"/repos/{REPOSITORY_SLUG}/git/trees/{remote_sha}?recursive=1", token
             )
+            if tree.get("truncated"):
+                estimate = None
+            else:
+                estimate = _estimate_transfer_bytes(
+                    changed_files, tree.get("tree", [])
+                )
+        except UpdateError:
+            estimate = None
 
     commit_messages = []
     for commit in compare.get("commits", [])[:4]:
