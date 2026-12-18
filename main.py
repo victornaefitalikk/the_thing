@@ -2241,8 +2241,8 @@ class JaneWindow(QMainWindow):
         self.roblox_timer.start()
 
         self.roll_detection_timer = QTimer(self)
-        # Analyze the 25ms pre-roll more often so the opening white star is
-        # acted on promptly instead of waiting for the next long UI poll.
+        # Poll the 50ms pre-roll often enough to catch the short opening star
+        # without doing expensive template matching on every captured frame.
         self.roll_detection_timer.setInterval(150)
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
 
@@ -2543,7 +2543,7 @@ class JaneWindow(QMainWindow):
         details = QLabel(
             f"Result: {result['reason']}\n"
             f"Template correlation: {result['template_score']:.1%} "
-        f"(acceptance threshold: {MINIMUM_STAR_TEMPLATE_SCORE:.0%})\n"
+            f"(acceptance threshold: {MINIMUM_STAR_TEMPLATE_SCORE:.0%})\n"
             f"Template: {result.get('template_name', 'unknown')}\n"
             f"Position / size: {result['box'] or 'not found'}\n"
             f"Sample RGB: {result['rgb'] or 'unavailable'}\n"
@@ -2858,13 +2858,13 @@ class JaneWindow(QMainWindow):
             return
 
         # A slow scan must not turn into an ever-growing queue of stale frames.
-        # Sample at most five frames evenly across the pending pre-roll, always
+        # Sample at most three frames evenly across the pending pre-roll, always
         # including its newest frame so the detector stays close to real time.
-        if len(buffered_records) > 5:
+        if len(buffered_records) > 3:
             last_index = len(buffered_records) - 1
             sample_indices = sorted({
-                round(last_index * step / 4)
-                for step in range(5)
+                round(last_index * step / 2)
+                for step in range(3)
             })
             buffered_records = [
                 buffered_records[index] for index in sample_indices
