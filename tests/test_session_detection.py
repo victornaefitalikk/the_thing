@@ -340,6 +340,59 @@ class RevealTransitionTests(unittest.TestCase):
             320,
         )
 
+    def test_virtual_fatal_error_prefers_white_core_over_color_specks(self):
+        frames, template = self._virtual_fatal_frames()
+        # Simulate colored compression/noise specks inside the white star mask.
+        # The bright neutral core must remain the opening white anchor.
+        for frame_index in range(30):
+            frame = frames[frame_index].copy()
+            for offset_y in range(-16, 17, 5):
+                for offset_x in range(-16, 17, 5):
+                    if offset_x * offset_x + offset_y * offset_y <= 16 * 16:
+                        cv2.circle(
+                            frame,
+                            (500 + offset_x, 115 + offset_y),
+                            1,
+                            (48, 75, 220),
+                            thickness=-1,
+                        )
+            frames[frame_index] = frame
+
+        result = detect_virtual_fatal_error(
+            frames,
+            template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertTrue(result["white_start"], result)
+
+    def test_virtual_fatal_error_accepts_green_phase_starting_earlier(self):
+        frames, template = self._virtual_fatal_frames()
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 67 if index % 2 == 0 else 22
+            points.append([
+                round(500 + radius * np.cos(angle)),
+                round(115 + radius * np.sin(angle)),
+            ])
+        polygon = np.asarray(points, dtype=np.int32)
+        # Shift only the green return earlier by roughly 0.8 seconds.
+        for frame_index in range(200, 225):
+            cv2.fillPoly(
+                frames[frame_index],
+                [polygon],
+                (45, 220, 70),
+            )
+
+        result = detect_virtual_fatal_error(
+            frames,
+            template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertTrue(result["green_at_target"])
+
     def test_virtual_fatal_error_accepts_blue_in_the_7_to_8_25_second_window(self):
         frames, template = self._virtual_fatal_frames()
         for index in range(210, 248):  # 7.0–8.23 seconds.
