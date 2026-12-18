@@ -787,14 +787,14 @@ class AmbientBackground(QWidget):
         width, height = bounds.width(), bounds.height()
 
         if self._daytime:
-            painter.fillRect(bounds, QColor("#092438"))
+            painter.fillRect(bounds, QColor("#061b2a"))
             glow = QRadialGradient(QPointF(width * 0.80, height * 0.08), max(width, height) * 0.92)
-            glow.setColorAt(0.0, QColor(77, 202, 231, 62))
-            glow.setColorAt(0.48, QColor(29, 145, 190, 32))
+            glow.setColorAt(0.0, QColor(48, 153, 184, 48))
+            glow.setColorAt(0.48, QColor(20, 104, 145, 25))
             glow.setColorAt(1.0, QColor(29, 145, 190, 0))
             painter.fillRect(bounds, glow)
             lower = QRadialGradient(QPointF(width * 0.18, height * 0.92), max(width, height) * 0.72)
-            lower.setColorAt(0.0, QColor(19, 137, 174, 40))
+            lower.setColorAt(0.0, QColor(12, 91, 127, 30))
             lower.setColorAt(1.0, QColor(19, 137, 174, 0))
             painter.fillRect(bounds, lower)
 
@@ -893,10 +893,10 @@ class GradientPanel(QFrame):
         rect = self.rect().adjusted(0, 0, -1, -1)
         gradient = QLinearGradient(QPointF(rect.topLeft()), QPointF(rect.bottomRight()))
         if self._daytime:
-            gradient.setColorAt(0.0, QColor("#15516a"))
-            gradient.setColorAt(0.52, QColor("#0e3b55"))
-            gradient.setColorAt(1.0, QColor("#092b43"))
-            border = QColor("#28728e")
+            gradient.setColorAt(0.0, QColor(14, 57, 75, 205))
+            gradient.setColorAt(0.52, QColor(9, 43, 62, 198))
+            gradient.setColorAt(1.0, QColor(6, 31, 48, 188))
+            border = QColor(40, 114, 142, 175)
         else:
             gradient.setColorAt(0.0, QColor("#0a2b40"))
             gradient.setColorAt(0.52, QColor("#071f33"))
@@ -3675,7 +3675,7 @@ class JaneWindow(QMainWindow):
             QLabel { background: transparent; }
             #Sidebar {
                 background: qlineargradient(x1:0, y1:0, x2:0.9, y2:1,
-                    stop:0 #0b2638, stop:1 #071a28);
+                    stop:0 rgba(8, 28, 42, 218), stop:1 rgba(5, 18, 29, 202));
                 border: 1px solid #123e55;
                 border-radius: 16px;
             }
@@ -3726,7 +3726,7 @@ class JaneWindow(QMainWindow):
             }
             #Card {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #102d40, stop:1 #091f2e);
+                    stop:0 rgba(10, 34, 49, 190), stop:1 rgba(5, 20, 31, 178));
                 border: 1px solid #17445b;
                 border-radius: 14px;
             }
@@ -3848,7 +3848,7 @@ class JaneWindow(QMainWindow):
                 font-weight: 700;
             }
             #AuraSessionRow {
-                background: #0d293a;
+                background: rgba(8, 30, 44, 178);
                 border: 1px solid #1b4257;
                 border-radius: 9px;
             }
@@ -3862,7 +3862,7 @@ class JaneWindow(QMainWindow):
             }
             #AuraSessionCount {
                 color: #b5edff;
-                background: #10364e;
+                background: rgba(12, 48, 68, 188);
                 border-radius: 7px;
                 padding: 5px 10px;
                 font-weight: 750;
@@ -3870,7 +3870,7 @@ class JaneWindow(QMainWindow):
             }
             #EmptyState { color: #727d94; font-size: 11pt; }
             #QuickButton {
-                background: #102c3d;
+                background: rgba(8, 31, 45, 188);
                 color: #c6cde0;
                 border: 1px solid #1b4257;
                 border-radius: 9px;
@@ -3908,7 +3908,7 @@ class JaneWindow(QMainWindow):
                 font-weight: 600;
             }
             #TextInput {
-                background: #081b29;
+                background: rgba(5, 22, 34, 196);
                 border: 1px solid #245066;
                 border-radius: 8px;
                 padding: 10px;
