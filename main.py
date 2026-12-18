@@ -1958,15 +1958,22 @@ class JaneWindow(QMainWindow):
             self._virtual_fatal_error_initial_frames
         )
         self._virtual_fatal_error_attempts = 0
-        self._virtual_fatal_error_deadline = time.monotonic() + 6.5
+        # The initial reveal capture already sampled the opening white star.
+        # Keep tracking until the reference's green phase at roughly 8–9 seconds
+        # from the original reveal start, rather than adding another full delay.
+        target_deadline = self._aura_reveal_started_at + 9.5
+        self._virtual_fatal_error_deadline = max(
+            time.monotonic() + 0.25,
+            target_deadline,
+        )
         self.aura_capture_timer.setInterval(
             self._virtual_fatal_error_capture_interval_ms
         )
         self.aura_result_label.setText(
-            "Possible Virtual: Fatal Error · waiting for the green star hold and late background flash…"
+            "Possible Virtual: Fatal Error · checking for the green star near 8–9 seconds…"
         )
         self.set_monitor_status(
-            "Virtual: Fatal Error candidate · tracking the offset star before the background transition"
+            "Virtual: Fatal Error candidate · comparing the opening white star with its later color"
         )
         self.aura_capture_timer.start()
 
@@ -2404,10 +2411,10 @@ class JaneWindow(QMainWindow):
                 "Virtual: Fatal Error not confirmed · "
                 + str(virtual_debug.get("reason", "sequence incomplete"))
                 + "\n"
-                + f"Star red/blue switches: {virtual_debug.get('star_red_blue_switches', 0)} · "
-                + f"Background red/green switches: {virtual_debug.get('background_red_green_switches', 0)} · "
-                + f"Background followed star: {bool(virtual_debug.get('background_followed_star'))} · "
-                + f"Final green star: {bool(virtual_debug.get('final_green_star'))}"
+                + f"White opening star: {bool(virtual_debug.get('white_start'))} · "
+                + f"Green samples at 8–9s: {virtual_debug.get('green_window_samples', 0)} · "
+                + f"Green ratio: {round(float(virtual_debug.get('green_window_ratio') or 0.0) * 100)}% · "
+                + f"White-to-green RGB shift: {round(float(virtual_debug.get('white_to_green_rgb_shift') or 0.0))}"
             )
             self.set_monitor_status("Reveal checked · Virtual: Fatal Error sequence incomplete")
             self._virtual_fatal_error_initial_frames = []
