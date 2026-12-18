@@ -426,6 +426,53 @@ class RevealTransitionTests(unittest.TestCase):
                 self.assertGreaterEqual(result["size_growth_ratio"], 1.28)
                 self.assertTrue(result["detected"], result)
 
+    def test_virtual_fatal_error_late_ordered_color_sequence_can_confirm_without_growth(self):
+        frames, template = self._virtual_fatal_late_start_frames(
+            start_color="blue",
+            final_color="green",
+            grow=False,
+        )
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 67 if index % 2 == 0 else 22
+            points.append([
+                round(500 + radius * np.cos(angle)),
+                round(180 + radius * np.sin(angle)),
+            ])
+        polygon = np.asarray(points, dtype=np.int32)
+        palette = {
+            "blue": (61, 75, 204),
+            "red": (204, 61, 61),
+            "green": (61, 204, 75),
+        }
+
+        # Multiple early red/blue flickers, then a long green approach hold
+        # and a final blue phase, all without any size change.
+        for frame_index, frame in enumerate(frames):
+            elapsed = frame_index / 30.0
+            if elapsed < 1.2:
+                color_name = "blue" if int(elapsed / 0.15) % 2 == 0 else "red"
+            elif elapsed < 5.5:
+                color_name = "blue"
+            elif elapsed < 9.5:
+                color_name = "green"
+            else:
+                color_name = "blue"
+            cv2.fillPoly(frame, [polygon], palette[color_name])
+
+        result = detect_virtual_fatal_error(
+            frames,
+            template_images=[("ordered-static-vfe", template)],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertTrue(result["late_start"], result)
+        self.assertFalse(result["growth_confirmed"], result)
+        self.assertTrue(result["ordered_late_sequence"], result)
+        self.assertGreaterEqual(result["pre_red_blue_switches"], 2)
+        self.assertGreaterEqual(result["green_hold_seconds"], 1.0)
+        self.assertTrue(result["detected"], result)
+
     def test_virtual_fatal_error_does_not_claim_static_chromatic_like_cycle(self):
         from tools.session_detection import choose_reveal_detection
 
@@ -441,6 +488,7 @@ class RevealTransitionTests(unittest.TestCase):
         )
         self.assertTrue(result["late_start"], result)
         self.assertFalse(result["growth_confirmed"], result)
+        self.assertFalse(result["ordered_late_sequence"], result)
         self.assertFalse(result["detected"], result)
         self.assertEqual(
             choose_reveal_detection(
@@ -856,8 +904,15 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(result["green_at_target"], result)
         self.assertGreaterEqual(result["green_window_samples"], 2)
         if result["late_start"]:
-            self.assertTrue(result["growth_confirmed"], result)
-            self.assertGreaterEqual(result["size_growth_ratio"], 1.28)
+            self.assertTrue(
+                result["growth_confirmed"] or result["ordered_late_sequence"],
+                result,
+            )
+            if result["growth_confirmed"]:
+                self.assertGreaterEqual(result["size_growth_ratio"], 1.28)
+            else:
+                self.assertGreaterEqual(result["pre_red_blue_switches"], 2)
+                self.assertGreaterEqual(result["green_hold_seconds"], 1.0)
         else:
             self.assertGreaterEqual(
                 result["white_to_green_rgb_shift"], 60.0
