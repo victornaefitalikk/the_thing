@@ -2247,9 +2247,9 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
 
         self.star_scan_capture_timer = QTimer(self)
-        # 20 FPS is still dense enough for the multi-second reveal opening,
-        # while avoiding constant 40 FPS window capture on the UI thread.
-        self.star_scan_capture_timer.setInterval(50)
+        # Capture at approximately 30 FPS: responsive enough for the opening
+        # star without putting the UI thread under a constant 40 FPS workload.
+        self.star_scan_capture_timer.setInterval(33)
         self.star_scan_capture_timer.timeout.connect(self.capture_star_scan_frame)
 
         self._aura_capture_default_interval_ms = 210
@@ -2751,7 +2751,7 @@ class JaneWindow(QMainWindow):
             )
 
     def capture_star_scan_frame(self):
-        """Capture a small RGB/grayscale pre-roll at up to 20 FPS while monitoring."""
+        """Capture a small RGB/grayscale pre-roll at approximately 30 FPS."""
         if (
             not self.monitoring_active
             or self._aura_reveal_pending
@@ -2896,8 +2896,8 @@ class JaneWindow(QMainWindow):
             best_debug = None
             best_debug_score = -1.0
 
-            # Frames are captured at 50ms intervals independently of this
-            # worker. The bounded batch above keeps matching work predictable
+            # Frames are captured at approximately 33ms intervals independently
+            # of this worker. The bounded batch keeps matching work predictable
             # even when one scan takes longer than the timer interval.
             for index, record in enumerate(buffered_records):
                 search_phase = "normal"
