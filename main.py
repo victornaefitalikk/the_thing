@@ -3362,19 +3362,55 @@ class JaneWindow(QMainWindow):
             frame for frame in self._virtual_fatal_error_frames
             if isinstance(frame, np.ndarray) and frame.size
         ]
+        frame_times = list(self._virtual_fatal_error_frame_times)
         self._virtual_fatal_error_frames = []
         self._virtual_fatal_error_frame_times = []
         if not frames:
             frames = list(self._virtual_fatal_error_initial_frames)
+            frame_times = list(self._aura_reveal_frame_times)
         library = self.aura_library
-        virtual_diagnostics = self._chromatic_virtual_diagnostics
         self._chromatic_virtual_diagnostics = None
 
         def recognize_full_reveal():
+            # Re-run VFE against the complete sequence as well. The opening
+            # white star can be too brief or partially sampled in the first
+            # batch, while its later green phase is only available now.
+            virtual_fatal = detect_virtual_fatal_error(
+                frames,
+                include_diagnostics=True,
+                sample_interval_seconds=(
+                    self._virtual_fatal_error_capture_interval_ms / 1000.0
+                ),
+                frame_timestamps_seconds=frame_times,
+            )
+            if virtual_fatal.get("detected"):
+                virtual_fatal.update({
+                    "name": "Virtual: Fatal Error",
+                    "tier": None,
+                    "rarity": None,
+                    "recognition_basis": "virtual_fatal_error_sequence",
+                    "visual_score": virtual_fatal.get("confidence", 0.98),
+                    "stability": 1.0,
+                    "samples": virtual_fatal.get("samples", len(frames)),
+                })
+                if library is not None:
+                    metadata = next(
+                        (
+                            aura for aura in library.auras
+                            if str(aura.get("name", "")).casefold()
+                            in ("virtual: fatal error", "virtual fatal error")
+                        ),
+                        None,
+                    )
+                    if metadata is not None:
+                        virtual_fatal["tier"] = metadata.get("tier")
+                        virtual_fatal["rarity"] = metadata.get("rarity")
+                return virtual_fatal
+
             return recognize_chromatic_or_library(
                 frames,
                 library,
-                virtual_diagnostics=virtual_diagnostics,
+                virtual_diagnostics=virtual_fatal,
             )
 
         worker = FunctionWorker(recognize_full_reveal)
