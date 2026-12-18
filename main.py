@@ -3551,10 +3551,10 @@ class JaneWindow(QMainWindow):
             self._virtual_fatal_error_capture_interval_ms
         )
         self.aura_result_label.setText(
-            "White star saved · tracking the same star for blue/green…"
+            "VFE opening color saved · tracking the same star toward the screen…"
         )
         self.set_monitor_status(
-            "VFE reference saved · checking the same star's later color"
+            "VFE opening anchor saved · tracking the same star's growth and color"
         )
         self.aura_capture_timer.start()
 
@@ -3615,7 +3615,7 @@ class JaneWindow(QMainWindow):
                 ]
             if diagnostic.get("detected"):
                 self.set_monitor_status(
-                    "VFE blue/green phase found · completing white-reference verification"
+                    "VFE late blue/green phase found · checking star growth"
                 )
 
         now = time.monotonic()
@@ -3664,7 +3664,7 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            "Reveal captured · verifying the white-star VFE sequence…"
+            "Reveal captured · verifying the same-star VFE color and growth sequence…"
         )
         self.set_monitor_status(
             f"Final aura check · saved white reference · {len(frames)} frames"
