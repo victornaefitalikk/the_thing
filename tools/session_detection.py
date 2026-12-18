@@ -461,7 +461,10 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
             (center_x - patch_w / 2.0) / max(1.0, patch_w),
             (center_y - patch_h / 2.0) / max(1.0, patch_h),
         )
-        if offset > 0.22:
+        # The asymmetric rays can shift the star core away from the crop
+        # center. Permit that offset; the mask is translated to the measured
+        # center below before comparing the actual silhouette.
+        if offset > 0.38:
             continue
         area_ratio = area / patch_area
         area_penalty = abs(area_ratio - expected_area_ratio)
