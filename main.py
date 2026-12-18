@@ -952,8 +952,12 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer.setInterval(380)
         self.roll_detection_timer.timeout.connect(self.scan_for_roll_button)
 
+        self._aura_capture_default_interval_ms = 210
+        self._virtual_fatal_error_capture_interval_ms = 50
         self.aura_capture_timer = QTimer(self)
-        self.aura_capture_timer.setInterval(210)
+        self.aura_capture_timer.setInterval(
+            self._aura_capture_default_interval_ms
+        )
         self.aura_capture_timer.timeout.connect(self.capture_aura_reveal_frame)
 
         self._setup_tray_notifications()
@@ -1374,6 +1378,9 @@ class JaneWindow(QMainWindow):
         self._scan_generation += 1
         self.roll_detection_timer.stop()
         self.aura_capture_timer.stop()
+        self.aura_capture_timer.setInterval(
+            self._aura_capture_default_interval_ms
+        )
         self._aura_reveal_pending = False
         self._virtual_fatal_error_pending = False
         self._virtual_fatal_error_initial_frames = []
@@ -1842,6 +1849,10 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_frames = []
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = time.monotonic()
+        # VFE has short ~100ms color pulses; sample fast enough not to alias them.
+        self.aura_capture_timer.setInterval(
+            self._virtual_fatal_error_capture_interval_ms
+        )
         self.aura_capture_timer.start()
         self.set_monitor_status("Reveal screen detected · reading aura")
         self.aura_result_label.setText(
@@ -1881,14 +1892,14 @@ class JaneWindow(QMainWindow):
                 )
             self._aura_reveal_frames.append(color)
 
-        # Capture long enough to observe a gradual RGB sweep. Twenty
-        # frames at 210 ms cover about 4 seconds without repeated recognition.
-        if len(self._aura_reveal_frames) >= 20:
-            self.finish_aura_reveal()
-            return
-
+        # Keep the full early color sequence. The reference has brief pulses
+        # that are lost at the old 210ms cadence, so this batch runs at ~20 FPS.
         elapsed = time.monotonic() - self._aura_reveal_started_at
-        if elapsed >= 4.0 or self._aura_reveal_attempts >= 25:
+        if (
+            elapsed >= 4.5
+            or self._aura_reveal_attempts >= 100
+            or len(self._aura_reveal_frames) >= 100
+        ):
             self.finish_aura_reveal()
 
 
@@ -1902,9 +1913,12 @@ class JaneWindow(QMainWindow):
             self._virtual_fatal_error_initial_frames
         )
         self._virtual_fatal_error_attempts = 0
-        self._virtual_fatal_error_deadline = time.monotonic() + 6.0
+        self._virtual_fatal_error_deadline = time.monotonic() + 6.5
+        self.aura_capture_timer.setInterval(
+            self._virtual_fatal_error_capture_interval_ms
+        )
         self.aura_result_label.setText(
-            "Possible Virtual: Fatal Error · waiting for the star to settle green, then the background sequence…"
+            "Possible Virtual: Fatal Error · waiting for the green star hold and late background flash…"
         )
         self.set_monitor_status(
             "Virtual: Fatal Error candidate · tracking the offset star before the background transition"
@@ -1955,7 +1969,7 @@ class JaneWindow(QMainWindow):
         now = time.monotonic()
         if (
             now >= self._virtual_fatal_error_deadline
-            or self._virtual_fatal_error_attempts >= 32
+            or self._virtual_fatal_error_attempts >= 140
         ):
             self.finish_virtual_fatal_error_verification()
 
@@ -1964,6 +1978,9 @@ class JaneWindow(QMainWindow):
             return
 
         self.aura_capture_timer.stop()
+        self.aura_capture_timer.setInterval(
+            self._aura_capture_default_interval_ms
+        )
         self._virtual_fatal_error_pending = False
         frames = list(self._virtual_fatal_error_frames)
         self._virtual_fatal_error_frames = []
@@ -2159,6 +2176,9 @@ class JaneWindow(QMainWindow):
             return
 
         self.aura_capture_timer.stop()
+        self.aura_capture_timer.setInterval(
+            self._aura_capture_default_interval_ms
+        )
         self._aura_reveal_pending = False
         frames = [
             frame
@@ -2328,7 +2348,8 @@ class JaneWindow(QMainWindow):
                 + str(virtual_debug.get("reason", "sequence incomplete"))
                 + "\n"
                 + f"Star red/blue switches: {virtual_debug.get('star_red_blue_switches', 0)} · "
-                + f"Background green/blue switches: {virtual_debug.get('background_green_blue_switches', 0)} · "
+                + f"Background red/green switches: {virtual_debug.get('background_red_green_switches', 0)} · "
+                + f"Background followed star: {bool(virtual_debug.get('background_followed_star'))} · "
                 + f"Final green star: {bool(virtual_debug.get('final_green_star'))}"
             )
             self.set_monitor_status("Reveal checked · Virtual: Fatal Error sequence incomplete")
