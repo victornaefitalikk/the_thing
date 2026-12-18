@@ -110,7 +110,7 @@ def _load_cutscene_star_templates():
     return tuple(templates)
 
 
-def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.42) -> dict:
+def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.36) -> dict:
     """Detect the star-on-obscured-background reveal without using the Roll UI.
 
     A candidate must match a known star silhouette anywhere in the usable window
@@ -190,10 +190,10 @@ def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.42) -> di
     center_y = (y + box_height / 2.0) / max(1, height)
     aspect = box_width / max(1.0, float(box_height))
     height_ratio = box_height / max(1.0, float(height))
-    if not (0.06 <= center_x <= 0.94 and 0.06 <= center_y <= 0.94):
+    if not (0.02 <= center_x <= 0.98 and 0.02 <= center_y <= 0.98):
         result["reason"] = "Star is too close to the window edge"
         return result
-    if not (0.58 <= aspect <= 1.72 and 0.10 <= height_ratio <= 0.58):
+    if not (0.45 <= aspect <= 2.10 and 0.055 <= height_ratio <= 0.68):
         result["reason"] = "Star size or proportions do not match a reveal"
         return result
 
@@ -228,6 +228,7 @@ def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.42) -> di
 
     dark_ratio = float(np.mean(background <= 80))
     background_mean = float(np.mean(background))
+    background_std = float(np.std(background))
     edges = cv2.Canny(frame, 55, 125)
     background_edge_ratio = float(np.mean(edges[background_mask] > 0))
     star_patch = frame[y:y + box_height, x:x + box_width]
@@ -238,18 +239,27 @@ def detect_star_cutscene(frame_gray, minimum_template_score: float = 0.42) -> di
     result.update({
         "dark_ratio": dark_ratio,
         "background_mean": background_mean,
+        "background_std": background_std,
         "background_edge_ratio": background_edge_ratio,
         "star_contrast": star_contrast,
     })
 
-    # The reveal screen hides ordinary gameplay: mostly dark backdrop, few
-    # background details, and a bright, stable star as the dominant object.
-    conditions = (
-        dark_ratio >= 0.58
-        and background_mean <= 88.0
-        and background_edge_ratio <= 0.10
-        and star_contrast >= 35.0
+    # VFE and other reveals can switch to colored red/green/blue backdrops.
+    # Accept either the classic dark reveal screen or a smooth, low-detail
+    # colored backdrop. The shape match above remains mandatory, so this does
+    # not reduce the trigger to a generic background/color detector.
+    dark_backdrop = (
+        dark_ratio >= 0.42
+        and background_mean <= 112.0
+        and background_edge_ratio <= 0.14
+        and star_contrast >= 24.0
     )
+    smooth_colored_backdrop = (
+        background_edge_ratio <= 0.085
+        and background_std <= 48.0
+        and star_contrast >= 18.0
+    )
+    conditions = dark_backdrop or smooth_colored_backdrop
     result["detected"] = bool(conditions)
     result["reason"] = (
         "Star cutscene conditions matched"
