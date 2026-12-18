@@ -93,8 +93,17 @@ def _load_cutscene_star_templates():
         _default_template_path,
         _extract_star_crop,
         _load_chromatic_star_template,
+        _load_sol_star_template,
     )
 
+    # The user-supplied Sol image is the canonical cutscene star silhouette.
+    # When present, do not mix in generic star/glow references that can
+    # correlate more strongly with a tiny isolated dot.
+    sol = _load_sol_star_template()
+    if sol is not None:
+        return (("Sol", sol),)
+
+    # Compatibility fallback for older installations missing the Sol image.
     templates = []
     general_path = _default_template_path()
     if general_path is not None and general_path.is_file():
