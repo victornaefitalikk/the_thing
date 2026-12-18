@@ -714,6 +714,82 @@ def _is_growth_compatible(box, previous_box, keep_largest=False) -> bool:
     return width >= previous_width and height >= previous_height
 
 
+def _measure_white_star(crop, mask) -> dict:
+    """Confirm that the star silhouette itself is predominantly white.
+
+    A few white pixels inside an otherwise RGB-colored star are not a valid
+    VFE opening. Measure neutral-white coverage over the complete tracked
+    silhouette, as well as its visible-pixel saturation and median color.
+    """
+    result = {
+        "is_white": False,
+        "white_ratio": 0.0,
+        "white_visible_ratio": 0.0,
+        "median_saturation": 255.0,
+        "median_value": 0.0,
+        "median_rgb": None,
+        "pixels": 0,
+    }
+    if (
+        not isinstance(crop, np.ndarray)
+        or crop.size == 0
+        or crop.ndim != 3
+        or crop.shape[2] < 3
+        or not isinstance(mask, np.ndarray)
+        or mask.size == 0
+    ):
+        return result
+
+    rgb = np.asarray(crop[:, :, :3], dtype=np.uint8)
+    star_mask = np.asarray(mask, dtype=bool)
+    if star_mask.shape != rgb.shape[:2]:
+        star_mask = cv2.resize(
+            star_mask.astype(np.uint8),
+            (rgb.shape[1], rgb.shape[0]),
+            interpolation=cv2.INTER_NEAREST,
+        ) > 0
+    star_pixels = rgb[star_mask]
+    if star_pixels.shape[0] < 30:
+        return result
+
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    star_hsv = hsv[star_mask]
+    saturation = star_hsv[:, 1].astype(np.float32)
+    value = star_hsv[:, 2].astype(np.float32)
+    visible = value >= 100.0
+    neutral_white = (saturation <= 90.0) & (value >= 182.0)
+    visible_count = int(np.count_nonzero(visible))
+    white_count = int(np.count_nonzero(neutral_white))
+    white_ratio = white_count / max(1, star_pixels.shape[0])
+    white_visible_ratio = white_count / max(1, visible_count)
+    median_saturation = float(np.median(saturation))
+    median_value = float(np.median(value))
+    median_rgb = np.median(star_pixels.astype(np.float32), axis=0)
+    channel_spread = float(np.ptp(median_rgb))
+
+    # White must dominate the whole star, not just a tiny bright centre or
+    # several antialiased pixels. This deliberately rejects an RGB star that
+    # happens to contain a small white highlight.
+    is_white = (
+        white_count >= 30
+        and white_ratio >= 0.38
+        and white_visible_ratio >= 0.72
+        and median_saturation <= 72.0
+        and median_value >= 155.0
+        and channel_spread <= 65.0
+    )
+    result.update({
+        "is_white": bool(is_white),
+        "white_ratio": float(white_ratio),
+        "white_visible_ratio": float(white_visible_ratio),
+        "median_saturation": median_saturation,
+        "median_value": median_value,
+        "median_rgb": [float(value) for value in median_rgb],
+        "pixels": int(star_pixels.shape[0]),
+    })
+    return result
+
+
 def detect_virtual_fatal_error(
     frames: list[np.ndarray],
     template_images=None,
@@ -757,6 +833,8 @@ def detect_virtual_fatal_error(
         "final_green_background": False,
         "template_score": 0.0,
         "star_box": None,
+        "white_reference_white_ratio": 0.0,
+        "white_reference_neutral_ratio": 0.0,
     }
     if not isinstance(frames, (list, tuple)) or len(frames) < 8:
         return result
@@ -820,26 +898,38 @@ def detect_virtual_fatal_error(
             and len(reference_box) == 4
             and len(reference_rgb) == 3
         ):
-            reference_gray = (
-                cv2.cvtColor(reference_crop[:, :, :3], cv2.COLOR_RGB2GRAY)
-                if reference_crop.ndim == 3
-                else reference_crop.copy()
-            )
             reference_mask = np.asarray(reference_mask, dtype=bool)
-            if reference_mask.shape != reference_gray.shape[:2]:
-                reference_mask = cv2.resize(
-                    reference_mask.astype(np.uint8),
-                    (reference_gray.shape[1], reference_gray.shape[0]),
-                    interpolation=cv2.INTER_NEAREST,
-                ) > 0
-            opening_white_reference = {
-                "crop": reference_crop.copy(),
-                "mask": reference_mask.copy(),
-                "box": reference_box,
-                "rgb": reference_rgb,
-                "elapsed_seconds": reference_elapsed,
-            }
-            prepared = [("white-reference", reference_gray, reference_mask)]
+            white_metrics = _measure_white_star(
+                reference_crop, reference_mask
+            )
+            if white_metrics["is_white"]:
+                reference_gray = (
+                    cv2.cvtColor(
+                        reference_crop[:, :, :3], cv2.COLOR_RGB2GRAY
+                    )
+                    if reference_crop.ndim == 3
+                    else reference_crop.copy()
+                )
+                if reference_mask.shape != reference_gray.shape[:2]:
+                    reference_mask = cv2.resize(
+                        reference_mask.astype(np.uint8),
+                        (reference_gray.shape[1], reference_gray.shape[0]),
+                        interpolation=cv2.INTER_NEAREST,
+                    ) > 0
+                opening_white_reference = {
+                    "crop": reference_crop.copy(),
+                    "mask": reference_mask.copy(),
+                    "box": reference_box,
+                    "rgb": [
+                        float(value)
+                        for value in white_metrics["median_rgb"]
+                    ],
+                    "elapsed_seconds": reference_elapsed,
+                    "white_metrics": white_metrics,
+                }
+                prepared = [
+                    ("white-reference", reference_gray, reference_mask)
+                ]
 
     observations = []
     best_template_score = 0.0
@@ -965,19 +1055,13 @@ def detect_virtual_fatal_error(
                     (bw, bh),
                     interpolation=cv2.INTER_NEAREST,
                 ) > 0
-                snapshot_hsv = cv2.cvtColor(snapshot, cv2.COLOR_RGB2HSV)
-                bright_neutral = (
-                    snapshot_mask
-                    & (snapshot_hsv[:, :, 1] <= 90)
-                    & (snapshot_hsv[:, :, 2] >= 182)
+                white_metrics = _measure_white_star(
+                    snapshot, snapshot_mask
                 )
-                if int(np.count_nonzero(bright_neutral)) < 12:
+                if not white_metrics["is_white"]:
                     accepted_match = None
                 else:
-                    white_rgb = np.median(
-                        snapshot[bright_neutral].astype(np.float32),
-                        axis=0,
-                    )
+                    white_rgb = white_metrics["median_rgb"]
                     reference_gray = cv2.cvtColor(
                         snapshot, cv2.COLOR_RGB2GRAY
                     )
@@ -988,6 +1072,7 @@ def detect_virtual_fatal_error(
                         "box": tuple(int(value) for value in box),
                         "rgb": [float(value) for value in white_rgb],
                         "elapsed_seconds": float(frame_elapsed),
+                        "white_metrics": white_metrics,
                     }
                     prepared[:] = [(
                         "white-reference",
@@ -1170,6 +1255,14 @@ def detect_virtual_fatal_error(
 
     result["template_score"] = best_template_score
     result["samples"] = len(observations)
+    if opening_white_reference is not None:
+        white_metrics = opening_white_reference.get("white_metrics", {})
+        result["white_reference_white_ratio"] = float(
+            white_metrics.get("white_ratio", 0.0)
+        )
+        result["white_reference_neutral_ratio"] = float(
+            white_metrics.get("white_visible_ratio", 0.0)
+        )
     # The opening white star may only be visible for a few samples before
     # it blends into the dark reveal. One confirmed initial track is enough
     # to arm the timed white-to-green verification.
