@@ -840,6 +840,7 @@ def detect_virtual_fatal_error(
     sample_interval_seconds: float = 1.0 / 30.0,
     frame_timestamps_seconds=None,
     white_reference=None,
+    include_frame_images: bool = False,
 ) -> dict:
     """Recognize VFE from a white opening or late red/blue star anchor.
 
@@ -1349,20 +1350,160 @@ def detect_virtual_fatal_error(
             axis=0,
         )
 
+        background_label = _classify_virtual_fatal_color(
+            background_rgb, allow_dark=True
+        )
         observations.append({
             "frame": frame_index,
+            "elapsed_seconds": float(frame_elapsed),
             "center": tracked_center,
             "score": float(tracked_score),
+            "template": str(name),
             "star_label": _classify_vfe_star_color(star_rgb),
-            "background_label": _classify_virtual_fatal_color(
-                background_rgb, allow_dark=True
-            ),
+            "background_label": background_label,
             "star_rgb": [int(round(value)) for value in star_rgb],
             "background_rgb": [
                 int(round(value)) for value in background_rgb
             ],
             "box": [int(value) for value in box],
+            "background_box": [
+                int(x0), int(y0), int(x1 - x0), int(y1 - y0)
+            ],
+            "mask_pixels": int(np.count_nonzero(resized_mask)),
+            "sample_pixels": int(star_pixels.shape[0]),
+            "white_ratio": float(white_metrics.get("white_ratio", 0.0)),
+            "white_visible_ratio": float(
+                white_metrics.get("white_visible_ratio", 0.0)
+            ),
+            "median_saturation": float(
+                white_metrics.get("median_saturation", 0.0)
+            ),
+            "median_value": float(white_metrics.get("median_value", 0.0)),
         })
+
+    def attach_debug_frames(source_observations):
+        """Attach a small set of annotated real frames for the debugger UI."""
+        if not include_frame_images:
+            return
+        valid_frames = [
+            (index, frame)
+            for index, frame in enumerate(frames)
+            if (
+                isinstance(frame, np.ndarray)
+                and frame.size
+                and frame.ndim == 3
+                and frame.shape[2] >= 3
+            )
+        ]
+        if not valid_frames:
+            result["debug_frames"] = []
+            return
+
+        count = min(28, len(valid_frames))
+        selected_positions = np.linspace(
+            0, len(valid_frames) - 1, num=count, dtype=int
+        )
+        selected_indices = {
+            valid_frames[int(position)][0]
+            for position in selected_positions
+        }
+        by_frame = {
+            int(item["frame"]): item
+            for item in source_observations
+            if isinstance(item, dict) and "frame" in item
+        }
+        snapshots = []
+        for frame_index, frame in valid_frames:
+            if frame_index not in selected_indices:
+                continue
+            annotated = frame[:, :, :3].copy()
+            observation = by_frame.get(frame_index)
+            entry = {
+                "frame_index": int(frame_index),
+                "elapsed_seconds": (
+                    float(frame_timestamps_seconds[frame_index])
+                    if frame_timestamps_seconds is not None
+                    and frame_index < len(frame_timestamps_seconds)
+                    else float(frame_index) * max(
+                        0.001, float(sample_interval_seconds)
+                    )
+                ),
+                "image": annotated,
+                "matched": observation is not None,
+            }
+            if observation is not None:
+                x, y, width, height = (
+                    int(value) for value in observation["box"]
+                )
+                cv2.rectangle(
+                    annotated,
+                    (x, y),
+                    (x + width, y + height),
+                    (40, 238, 145),
+                    2,
+                )
+                background_box = observation.get("background_box")
+                if background_box and len(background_box) == 4:
+                    bx, by, bw, bh = (
+                        int(value) for value in background_box
+                    )
+                    cv2.rectangle(
+                        annotated,
+                        (bx, by),
+                        (bx + bw, by + bh),
+                        (255, 190, 55),
+                        1,
+                    )
+                center = observation.get("center")
+                if isinstance(center, (tuple, list)) and len(center) == 2:
+                    cv2.circle(
+                        annotated,
+                        (int(round(center[0])), int(round(center[1]))),
+                        3,
+                        (255, 255, 255),
+                        -1,
+                    )
+                label = (
+                    f'{observation.get("star_label") or "other"} '
+                    f'RGB {observation.get("star_rgb")} '
+                    f'{float(observation.get("score") or 0.0):.2f}'
+                )
+                cv2.putText(
+                    annotated,
+                    f'{entry["elapsed_seconds"]:.2f}s  {label}',
+                    (8, 20),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.42,
+                    (255, 255, 255),
+                    1,
+                    cv2.LINE_AA,
+                )
+                crop = frame[
+                    max(0, y):min(frame.shape[0], y + height),
+                    max(0, x):min(frame.shape[1], x + width),
+                    :3,
+                ]
+                entry.update({
+                    key: value
+                    for key, value in observation.items()
+                    if key not in ("center", "frame")
+                })
+                entry["star_crop"] = crop.copy() if crop.size else None
+            else:
+                cv2.putText(
+                    annotated,
+                    f'{entry["elapsed_seconds"]:.2f}s  no valid star match',
+                    (8, 20),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.42,
+                    (255, 255, 255),
+                    1,
+                    cv2.LINE_AA,
+                )
+            entry["image"] = annotated
+            snapshots.append(entry)
+        result["debug_frames"] = snapshots
+        result["debug_frame_count"] = len(snapshots)
 
     result["template_score"] = best_template_score
     result["samples"] = len(observations)
@@ -1394,6 +1535,7 @@ def detect_virtual_fatal_error(
             result["white_reference_elapsed_seconds"] = float(
                 opening_white_reference["elapsed_seconds"]
             )
+        attach_debug_frames(observations)
         return result
 
     centers = np.asarray(
@@ -1744,6 +1886,7 @@ def detect_virtual_fatal_error(
         ],
         "confidence": 0.98 if detected else 0.72 if candidate else 0.0,
     })
+    attach_debug_frames(stable)
     return result
 
 
