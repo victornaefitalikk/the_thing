@@ -122,6 +122,7 @@ def recognize_chromatic_or_library(
             sample_interval_seconds=0.05,
             frame_timestamps_seconds=frame_times,
             white_reference=white_reference,
+            include_frame_images=bool(final_check),
         )
 
     saved_reference = (
