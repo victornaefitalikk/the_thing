@@ -87,6 +87,12 @@ class FunctionWorker(QRunnable):
 BASE_DIR = Path(__file__).resolve().parent
 ICON_DIR = BASE_DIR / "assets" / "icons"
 HERO_IMAGE = BASE_DIR / "assets" / "hero-orb.svg"
+APP_ICON_PATH = BASE_DIR / "anchor_icon.png"
+
+
+def load_app_icon() -> QIcon:
+    """Load the anchor icon used by Jane’s window, app, and system tray."""
+    return QIcon(str(APP_ICON_PATH)) if APP_ICON_PATH.is_file() else QIcon()
 
 
 def icon(name: str) -> QIcon:
@@ -1610,6 +1616,7 @@ class JaneWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Jane")
+        self.setWindowIcon(load_app_icon())
         self.resize(1180, 760)
         self.setMinimumSize(900, 620)
 
@@ -2323,10 +2330,7 @@ class JaneWindow(QMainWindow):
     def _setup_tray_notifications(self):
         self.tray_icon = None
         if QSystemTrayIcon.isSystemTrayAvailable():
-            standard_icon = self.style().standardIcon(
-                QStyle.StandardPixmap.SP_ComputerIcon
-            )
-            self.tray_icon = QSystemTrayIcon(standard_icon, self)
+            self.tray_icon = QSystemTrayIcon(load_app_icon(), self)
             self.tray_icon.setToolTip("Jane")
             self.tray_icon.show()
 
@@ -4844,6 +4848,7 @@ def icon_from_path(path: Path) -> QIcon:
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    app.setWindowIcon(load_app_icon())
     app.setFont(QFont("Segoe UI", 10))
     window = JaneWindow()
     window.show()
