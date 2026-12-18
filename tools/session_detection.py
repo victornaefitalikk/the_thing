@@ -1273,7 +1273,10 @@ def detect_virtual_fatal_error(
                 + 0.7152 * template_pixels[:, 1]
                 + 0.0722 * template_pixels[:, 2]
             )
-            core_cutoff = float(np.percentile(template_luminance, 98.5))
+            # 98.5th-percentile pixels are too sparse on a tiny opening
+            # star and can let one bright speck pull the anchor sideways.
+            # Use a broader bright core and its median coordinate instead.
+            core_cutoff = float(np.percentile(template_luminance, 95.0))
             core_pixels = template_pixels[template_luminance >= core_cutoff]
             if core_pixels.shape[0] >= 4:
                 core_rgb = np.median(core_pixels, axis=0)
@@ -1292,8 +1295,8 @@ def detect_virtual_fatal_error(
                         # Store the anchor as a normalized offset so it
                         # follows the star as the detected box grows.
                         tracked_core_offset = (
-                            float(np.mean(core_x) / max(1.0, width) - 0.5),
-                            float(np.mean(core_y) / max(1.0, height) - 0.5),
+                            float(np.median(core_x) / max(1.0, width) - 0.5),
+                            float(np.median(core_y) / max(1.0, height) - 0.5),
                         )
 
         if tracked_core_offset is not None:
