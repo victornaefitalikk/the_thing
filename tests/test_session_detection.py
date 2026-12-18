@@ -440,7 +440,13 @@ class RevealTransitionTests(unittest.TestCase):
                 round(500 + radius * np.cos(angle)),
                 round(180 + radius * np.sin(angle)),
             ])
-        polygon = np.asarray(points, dtype=np.int32)
+        base_points = np.asarray(points, dtype=np.float32)
+        scaled_points = (
+            base_points - np.array([80.0, 80.0], dtype=np.float32)
+        ) * (66.0 / 160.0)
+        polygon = np.round(
+            scaled_points + np.array([500.0, 180.0], dtype=np.float32)
+        ).astype(np.int32)
         palette = {
             "blue": (61, 75, 204),
             "red": (204, 61, 61),
