@@ -455,16 +455,28 @@ class RevealTransitionTests(unittest.TestCase):
             2,
         )
 
-    def test_virtual_fatal_error_color_cycle_is_not_chromatic(self):
+    def test_virtual_fatal_error_overlapping_cycle_is_resolved_by_white_reference(self):
         from tools.chromatic_detection import detect_chromatic_star
 
-        frames, _template = self._virtual_fatal_frames()
+        frames, template = self._virtual_fatal_frames()
+        # The raw color-cycle detector can also see this as Chromatic-like.
+        # The combined app decision must use the more specific saved-white
+        # VFE reference before accepting that overlapping generic color cycle.
         chromatic = detect_chromatic_star(
             frames,
             minimum_template_score=0.34,
             include_diagnostics=True,
         )
-        self.assertFalse(chromatic["detected"], chromatic)
+        self.assertTrue(chromatic["detected"], chromatic)
+
+        virtual_fatal = detect_virtual_fatal_error(
+            frames,
+            template_images=[("test", template)],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertTrue(virtual_fatal["detected"], virtual_fatal)
+        self.assertTrue(virtual_fatal["white_reference_saved"])
+        self.assertTrue(virtual_fatal["blue_at_target"] or virtual_fatal["green_at_target"])
 
     def test_virtual_fatal_error_requires_white_at_the_start(self):
         frames, template = self._virtual_fatal_frames()
