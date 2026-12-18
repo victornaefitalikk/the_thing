@@ -231,6 +231,36 @@ class RevealTransitionTests(unittest.TestCase):
         )
         self.assertFalse(rejected["valid"], rejected)
 
+    def test_star_silhouette_marks_a_box_that_cuts_off_the_rays(self):
+        from tools.session_detection import _star_silhouette_check
+
+        size = 96
+        template = np.zeros((size, size), dtype=np.uint8)
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 43 if index % 2 == 0 else 14
+            points.append([
+                round(size / 2 + radius * np.cos(angle)),
+                round(size / 2 + radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(
+            template, [np.asarray(points, dtype=np.int32)], 245
+        )
+
+        # The entire star is visible in the frame, but the proposed match
+        # rectangle cuts through its long horizontal and vertical rays.
+        large_star = cv2.resize(
+            template, (120, 120), interpolation=cv2.INTER_NEAREST
+        )
+        frame = np.zeros((180, 180), dtype=np.uint8)
+        frame[30:150, 30:150] = large_star
+        result = _star_silhouette_check(
+            frame, (42, 42, 96, 96), template
+        )
+        self.assertFalse(result["valid"], result)
+        self.assertTrue(result["clipped"], result)
+
     def test_small_star_match_is_not_forced_to_24_pixels(self):
         from tools.chromatic_detection import _match_star
 
