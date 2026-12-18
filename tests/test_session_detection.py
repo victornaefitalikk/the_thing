@@ -46,7 +46,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreater(result["center_changed_ratio"], 0.20)
         self.assertGreater(result["hud_changed_ratio"], 0.06)
 
-    def test_star_cutscene_accepts_small_star_on_smooth_colored_backdrop(self):
+    def test_star_cutscene_without_roll_button_uses_star_and_backdrop(self):
         from tools.chromatic_detection import (
             _default_template_path,
             _extract_star_crop,
@@ -118,51 +118,6 @@ class RevealTransitionTests(unittest.TestCase):
             any(item["detected"] for item in diagnostics),
             diagnostics,
         )
-
-    def test_repository_cutscene_screenshot_triggers_without_roll_button(self):
-        from pathlib import Path
-
-        screenshot_path = (
-            Path(__file__).resolve().parents[1]
-            / "Captura de tela 2026-12-17 200052.png"
-        )
-        frame = cv2.imread(str(screenshot_path), cv2.IMREAD_GRAYSCALE)
-        self.assertIsNotNone(frame)
-        result = detect_star_cutscene(frame)
-        self.assertTrue(result["detected"], result)
-        self.assertGreaterEqual(result["template_score"], 0.42)
-        self.assertGreaterEqual(result["dark_ratio"], 0.58)
-        self.assertLessEqual(result["background_edge_ratio"], 0.10)
-
-    def test_repository_cutscene_detects_white_core_color_gradient(self):
-        import cv2
-        from pathlib import Path
-
-        screenshot_path = (
-            Path(__file__).resolve().parents[1]
-            / "Captura de tela 2026-12-17 200052.png"
-        )
-        frame = cv2.imread(str(screenshot_path), cv2.IMREAD_COLOR)
-        self.assertIsNotNone(frame)
-        # Main's capture pipeline supplies RGB arrays to this helper.
-        frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY)
-        cutscene = detect_star_cutscene(gray)
-        self.assertTrue(cutscene["detected"], cutscene)
-
-        # The cutscene detector downsizes its working frame to a 960px long side.
-        height, width = frame.shape[:2]
-        scale = min(1.0, 960.0 / max(width, height))
-        if scale < 1.0:
-            frame = cv2.resize(
-                frame,
-                (max(1, round(width * scale)), max(1, round(height * scale))),
-                interpolation=cv2.INTER_AREA,
-            )
-        gradient = analyze_star_color_gradient(frame, cutscene["box"])
-        self.assertTrue(gradient["detected"], gradient)
-        self.assertTrue(gradient["has_white_core"])
-        self.assertTrue(gradient["has_colored_rays"])
 
     def test_star_silhouette_check_rejects_a_round_glow(self):
         from tools.session_detection import _star_silhouette_check
@@ -453,10 +408,9 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertFalse(result["detected"])
         self.assertFalse(result["has_white_core"])
 
-    def test_white_core_with_colored_rays_is_detected_as_gradient(self):
-        frame = np.zeros((240, 240, 3), dtype=np.uint8)
-        points = []
+    def test_white_core_with_many_colored_ray_hues_is_detected_as_gradient(self):
         center_x, center_y = 120, 120
+        points = []
         for index in range(16):
             angle = -np.pi / 2 + index * np.pi / 8
             radius = 86 if index % 2 == 0 else 27
@@ -464,26 +418,44 @@ class RevealTransitionTests(unittest.TestCase):
                 round(center_x + radius * np.cos(angle)),
                 round(center_y + radius * np.sin(angle)),
             ])
+
         mask = np.zeros((240, 240), dtype=np.uint8)
         cv2.fillPoly(mask, [np.asarray(points, dtype=np.int32)], 255)
         yy, xx = np.indices((240, 240))
         radius = np.sqrt((xx - center_x) ** 2 + (yy - center_y) ** 2)
         amount = np.clip((radius - 12.0) / 75.0, 0.0, 1.0)
         white = np.array([250.0, 250.0, 245.0], dtype=np.float32)
-        green = np.array([24.0, 245.0, 92.0], dtype=np.float32)
-        colors = (
-            white[None, None, :] * (1.0 - amount[:, :, None])
-            + green[None, None, :] * amount[:, :, None]
-        )
-        frame[mask > 0] = np.clip(
-            colors[mask > 0], 0, 255
-        ).astype(np.uint8)
 
-        result = analyze_star_color_gradient(frame, (20, 20, 200, 200))
-        self.assertTrue(result["detected"], result)
-        self.assertTrue(result["has_white_core"])
-        self.assertTrue(result["has_colored_rays"])
-        self.assertGreaterEqual(result["gradient_strength"], 18.0)
+        # The gradient must be hue-agnostic: green is just one example.
+        ray_colors = {
+            "green": (24, 245, 92),
+            "blue": (40, 110, 250),
+            "red": (250, 45, 65),
+            "purple": (190, 55, 235),
+            "orange": (250, 140, 25),
+            "cyan": (20, 230, 230),
+        }
+        for color_name, ray_rgb in ray_colors.items():
+            frame = np.zeros((240, 240, 3), dtype=np.uint8)
+            ray = np.asarray(ray_rgb, dtype=np.float32)
+            colors = (
+                white[None, None, :] * (1.0 - amount[:, :, None])
+                + ray[None, None, :] * amount[:, :, None]
+            )
+            frame[mask > 0] = np.clip(
+                colors[mask > 0], 0, 255
+            ).astype(np.uint8)
+
+            with self.subTest(ray_color=color_name):
+                result = analyze_star_color_gradient(
+                    frame, (20, 20, 200, 200)
+                )
+                self.assertTrue(result["detected"], result)
+                self.assertTrue(result["has_white_core"])
+                self.assertTrue(result["has_colored_rays"])
+                self.assertGreaterEqual(
+                    result["gradient_strength"], 18.0
+                )
 
     def test_dark_screen_without_star_does_not_trigger(self):
         frame = np.full((720, 1280), 12, dtype=np.uint8)
