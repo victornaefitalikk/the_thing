@@ -415,7 +415,6 @@ class RevealTransitionTests(unittest.TestCase):
             frames,
             template_images=[("static-rgb", template)],
             sample_interval_seconds=1.0 / 30.0,
-            final_check=True,
         )
         self.assertTrue(result["late_start"], result)
         self.assertFalse(result["growth_confirmed"], result)
