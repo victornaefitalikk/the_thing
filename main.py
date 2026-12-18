@@ -689,18 +689,54 @@ class NavButton(MotionButton):
         self.set_motion_icon_size(18)
 
 
-def _is_local_daytime():
-    """Use the computer local timezone, including daylight-saving changes."""
-    return 7 <= datetime.now().astimezone().hour < 19
+def _smoothstep(value):
+    value = max(0.0, min(1.0, float(value)))
+    return value * value * (3.0 - 2.0 * value)
 
 
-def _daytime_for_mode(mode):
-    """Resolve the selected ambience mode into a day/night state."""
+def _ambient_levels_for_mode(mode):
+    """Return smoothly blended daylight and afternoon warmth levels."""
     if mode == "day":
-        return True
+        return 1.0, 0.0
+    if mode == "afternoon":
+        return 0.52, 0.92
     if mode == "night":
-        return False
-    return _is_local_daytime()
+        return 0.0, 0.0
+
+    local_time = datetime.now().astimezone()
+    minute = (
+        local_time.hour * 60
+        + local_time.minute
+        + local_time.second / 60.0
+    )
+
+    # A gradual dawn avoids an abrupt switch from night into daylight.
+    if 360.0 <= minute < 420.0:
+        return _smoothstep((minute - 360.0) / 60.0), 0.0
+
+    # Full daytime runs until the afternoon color starts to build.
+    if 420.0 <= minute < 840.0:
+        return 1.0, 0.0
+
+    # 14:00–19:00: slowly dim the water while a warm afternoon tint
+    # gently rises and falls, then disappears into the night palette.
+    if 840.0 <= minute < 1140.0:
+        progress = (minute - 840.0) / 300.0
+        daylight = 1.0 - _smoothstep(progress)
+        warmth = math.sin(math.pi * progress) * 0.92
+        return daylight, warmth
+
+    return 0.0, 0.0
+
+
+def _mix_color(first, second, amount):
+    amount = max(0.0, min(1.0, float(amount)))
+    return QColor(
+        round(first.red() + (second.red() - first.red()) * amount),
+        round(first.green() + (second.green() - first.green()) * amount),
+        round(first.blue() + (second.blue() - first.blue()) * amount),
+        round(first.alpha() + (second.alpha() - first.alpha()) * amount),
+    )
 
 
 class AmbientBackground(QWidget):
@@ -709,10 +745,13 @@ class AmbientBackground(QWidget):
     def __init__(self, parent=None, time_mode="real_time"):
         super().__init__(parent)
         self._time_mode = (
-            time_mode if time_mode in ("real_time", "day", "night")
+            time_mode if time_mode in ("real_time", "day", "afternoon", "night")
             else "real_time"
         )
-        self._daytime = _daytime_for_mode(self._time_mode)
+        self._daylight_level, self._afternoon_level = (
+            _ambient_levels_for_mode(self._time_mode)
+        )
+        self._daytime = self._daylight_level > 0.05
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(60_000)
         self._clock_timer.timeout.connect(self._refresh_time_of_day)
@@ -798,7 +837,7 @@ class AmbientBackground(QWidget):
 
     def _spawn_fish(self):
         if (
-            self._daytime
+            self._daylight_level > 0.05
             or self._fish_source.isNull()
             or self._fish_particle is not None
             or self.width() < 2
@@ -868,21 +907,31 @@ class AmbientBackground(QWidget):
         super().hideEvent(event)
 
     def set_time_mode(self, mode):
-        if mode not in ("real_time", "day", "night"):
+        if mode not in ("real_time", "day", "afternoon", "night"):
             return False
         self._time_mode = mode
         self._refresh_time_of_day()
         return True
 
     def _refresh_time_of_day(self):
-        daytime = _daytime_for_mode(self._time_mode)
-        if daytime != self._daytime:
-            self._daytime = daytime
-            if daytime:
-                self._fish_particle = None
-            else:
-                self._fish_spawn_remaining = random.uniform(6.0, 13.0)
-            self.update()
+        daylight, warmth = _ambient_levels_for_mode(self._time_mode)
+        changed = (
+            abs(daylight - self._daylight_level) > 0.0005
+            or abs(warmth - self._afternoon_level) > 0.0005
+        )
+        if not changed:
+            return
+
+        was_daytime = self._daytime
+        self._daylight_level = daylight
+        self._afternoon_level = warmth
+        self._daytime = daylight > 0.05
+
+        if self._daytime:
+            self._fish_particle = None
+        elif was_daytime:
+            self._fish_spawn_remaining = random.uniform(6.0, 13.0)
+        self.update()
 
     def _spawn_bubble(self):
         if self._bubble_source.isNull() or len(self._bubble_particles) >= 10:
@@ -922,7 +971,7 @@ class AmbientBackground(QWidget):
             self._spawn_bubble()
             self._bubble_spawn_remaining = random.uniform(1.15, 2.35)
 
-        if self._daytime:
+        if self._daylight_level > 0.05:
             self._fish_particle = None
         elif self._fish_particle is None:
             self._fish_spawn_remaining -= delta
@@ -1018,86 +1067,128 @@ class AmbientBackground(QWidget):
         bounds = self.rect()
         width, height = bounds.width(), bounds.height()
 
-        if self._daytime:
-            # Slightly clearer blue water, with a visible rippling surface above it.
-            painter.fillRect(bounds, QColor("#082536"))
-            glow = QRadialGradient(
-                QPointF(width * 0.76, height * 0.16),
-                max(width, height) * 0.98,
+        daylight = self._daylight_level
+        warmth = self._afternoon_level
+        night_amount = 1.0 - daylight
+        if daylight > 0.02:
+            # The water itself stays dark; only small surface glints and beams show.
+            base_color = _mix_color(
+                QColor("#01060d"),
+                QColor("#082536"),
+                daylight,
             )
-            glow.setColorAt(0.0, QColor(62, 177, 205, 58))
-            glow.setColorAt(0.46, QColor(29, 125, 162, 34))
+            painter.fillRect(bounds, base_color)
+            glow = QRadialGradient(
+                QPointF(width * 0.76, height * 0.13),
+                max(width, height) * 0.88,
+            )
+            glow.setColorAt(
+                0.0,
+                QColor(62, 177, 205, round(46 * daylight)),
+            )
+            glow.setColorAt(
+                0.46,
+                QColor(29, 125, 162, round(25 * daylight)),
+            )
             glow.setColorAt(1.0, QColor(29, 145, 190, 0))
             painter.fillRect(bounds, glow)
             lower = QRadialGradient(
                 QPointF(width * 0.22, height * 0.91),
                 max(width, height) * 0.76,
             )
-            lower.setColorAt(0.0, QColor(22, 120, 151, 39))
+            lower.setColorAt(
+                0.0,
+                QColor(22, 120, 151, round(24 * daylight)),
+            )
             lower.setColorAt(1.0, QColor(19, 137, 174, 0))
             painter.fillRect(bounds, lower)
 
-            # Draw the ocean surface as a softly lit, moving wave line at the top.
-            surface_depth = max(48.0, height * 0.082)
+            if warmth > 0.01:
+                sunset_glow = QRadialGradient(
+                    QPointF(width * 0.78, height * 0.12),
+                    max(width, height) * 0.9,
+                )
+                sunset_glow.setColorAt(
+                    0.0, QColor(172, 103, 62, round(25 * warmth))
+                )
+                sunset_glow.setColorAt(
+                    0.65, QColor(119, 66, 49, round(11 * warmth))
+                )
+                sunset_glow.setColorAt(1.0, QColor(119, 66, 49, 0))
+                painter.fillRect(bounds, sunset_glow)
+
+            # Small, low-profile surface glints stay close to the top edge.
+            surface_depth = max(25.0, height * 0.038)
 
             def surface_wave(x, phase_offset=0.0):
                 progress = x / max(1.0, float(width))
                 return (
-                    surface_depth * 0.64
+                    surface_depth * 0.56
                     + math.sin(progress * math.tau * 1.65
                                + self._animation_elapsed * 0.62
-                               + phase_offset) * surface_depth * 0.16
+                               + phase_offset) * surface_depth * 0.10
                     + math.sin(progress * math.tau * 3.1
                                - self._animation_elapsed * 0.38
-                               + phase_offset * 0.7) * surface_depth * 0.055
+                               + phase_offset * 0.7) * surface_depth * 0.035
                 )
 
-            surface_path = QPainterPath()
-            surface_path.moveTo(0.0, 0.0)
-            surface_path.lineTo(0.0, surface_wave(0.0))
-            surface_line = QPainterPath()
-            surface_line.moveTo(0.0, surface_wave(0.0))
-            step = max(8, int(width / 110))
-            for x in range(step, width + step, step):
-                sample_x = float(min(width, x))
-                wave_y = surface_wave(sample_x)
-                surface_path.lineTo(sample_x, wave_y)
-                surface_line.lineTo(sample_x, wave_y)
-                if sample_x >= width:
-                    break
-            surface_path.lineTo(float(width), 0.0)
-            surface_path.closeSubpath()
-
-            surface_gradient = QLinearGradient(
-                QPointF(0.0, 0.0),
-                QPointF(0.0, surface_depth * 1.35),
+            # Show only a handful of tiny glints at the very top.
+            # There is no filled water band and no continuous line across the UI.
+            daylight = self._daylight_level
+            warmth = self._afternoon_level
+            line_color = _mix_color(
+                QColor(163, 239, 247, 92),
+                QColor(255, 190, 133, 76),
+                warmth,
             )
-            # Keep the water body almost invisible; the thin moving contours
-            # are what should define the surface, not a large filled cyan band.
-            surface_gradient.setColorAt(0.0, QColor(91, 211, 230, 16))
-            surface_gradient.setColorAt(0.42, QColor(28, 139, 174, 8))
-            surface_gradient.setColorAt(1.0, QColor(9, 75, 111, 0))
-            painter.fillPath(surface_path, surface_gradient)
+            line_color.setAlpha(round(line_color.alpha() * daylight))
+            glints = (
+                (0.08, 0.034, 0.15),
+                (0.27, 0.026, 1.05),
+                (0.49, 0.038, 2.15),
+                (0.72, 0.030, 0.75),
+                (0.91, 0.025, 1.8),
+            )
+            for index, (position, length_ratio, phase) in enumerate(glints):
+                sway = math.sin(
+                    self._animation_elapsed * 0.34 + phase
+                ) * max(2.0, width * 0.004)
+                center_x = width * position + sway
+                half_length = max(8.0, width * length_ratio * 0.5)
+                start_x = max(0.0, center_x - half_length)
+                end_x = min(float(width), center_x + half_length)
+                fragment = QPainterPath()
+                fragment.moveTo(start_x, surface_wave(start_x, phase))
+                fragment.quadTo(
+                    center_x,
+                    surface_wave(center_x, phase) - 1.5,
+                    end_x,
+                    surface_wave(end_x, phase),
+                )
+                painter.setBrush(Qt.NoBrush)
+                painter.setPen(QPen(line_color, 1.05, Qt.SolidLine, Qt.RoundCap))
+                painter.drawPath(fragment)
 
-            painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(QColor(163, 239, 247, 98), 1.7))
-            painter.drawPath(surface_line)
-
-            # A second broken reflection makes the surface look glossy, not flat.
-            reflection = QPainterPath()
-            reflection_started = False
-            for x in range(0, width + 1, max(14, int(width / 65))):
-                if (x // max(14, int(width / 65))) % 7 == 5:
-                    reflection_started = False
-                    continue
-                y = surface_wave(float(x), 0.72) - 5.0
-                if not reflection_started:
-                    reflection.moveTo(float(x), y)
-                    reflection_started = True
-                else:
-                    reflection.lineTo(float(x), y)
-            painter.setPen(QPen(QColor(184, 246, 250, 35), 1.0))
-            painter.drawPath(reflection)
+            # A couple of even shorter, very faint secondary glimmers.
+            reflection_color = _mix_color(
+                QColor(184, 246, 250, 32),
+                QColor(255, 206, 159, 24),
+                warmth,
+            )
+            reflection_color.setAlpha(
+                round(reflection_color.alpha() * daylight)
+            )
+            for index, position in enumerate((0.19, 0.63, 0.84)):
+                drift = math.sin(
+                    self._animation_elapsed * 0.25 + index * 1.7
+                ) * 4.0
+                x = width * position + drift
+                tiny = QPainterPath()
+                tiny.moveTo(x, surface_wave(x, 0.72) - 2.5)
+                tiny.lineTo(x + max(5.0, width * 0.009),
+                            surface_wave(x + max(5.0, width * 0.009), 0.72) - 2.5)
+                painter.setPen(QPen(reflection_color, 0.8, Qt.SolidLine, Qt.RoundCap))
+                painter.drawPath(tiny)
 
             # Light pools spread where each beam reaches deeper water.
             rays = [
@@ -1129,9 +1220,23 @@ class AmbientBackground(QWidget):
                     QPointF(top_center, top_y),
                     bottom_point,
                 )
-                beam_alpha = int(alpha * (0.76 + 0.24 * pulse))
-                beam_gradient.setColorAt(0.0, QColor(178, 244, 250, beam_alpha))
-                beam_gradient.setColorAt(0.48, QColor(109, 215, 239, beam_alpha // 2))
+                beam_alpha = int(
+                    alpha * daylight * (0.76 + 0.24 * pulse)
+                )
+                beam_top = _mix_color(
+                    QColor(178, 244, 250),
+                    QColor(255, 202, 149),
+                    warmth,
+                )
+                beam_middle = _mix_color(
+                    QColor(109, 215, 239),
+                    QColor(218, 157, 116),
+                    warmth,
+                )
+                beam_top.setAlpha(beam_alpha)
+                beam_middle.setAlpha(beam_alpha // 2)
+                beam_gradient.setColorAt(0.0, beam_top)
+                beam_gradient.setColorAt(0.48, beam_middle)
                 beam_gradient.setColorAt(1.0, QColor(114, 224, 245, 4))
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(beam_gradient)
@@ -1140,9 +1245,15 @@ class AmbientBackground(QWidget):
                 # Bright, soft caustic glow where the sunlight hits the water below.
                 pool_radius = max(54.0, width * 0.085) * (0.86 + 0.18 * pulse)
                 pool = QRadialGradient(bottom_point, pool_radius)
-                pool.setColorAt(0.0, QColor(194, 249, 255, 78))
-                pool.setColorAt(0.28, QColor(116, 226, 246, 48))
-                pool.setColorAt(0.68, QColor(58, 177, 211, 18))
+                pool.setColorAt(
+                    0.0, QColor(194, 249, 255, round(58 * daylight))
+                )
+                pool.setColorAt(
+                    0.28, QColor(116, 226, 246, round(34 * daylight))
+                )
+                pool.setColorAt(
+                    0.68, QColor(58, 177, 211, round(12 * daylight))
+                )
                 pool.setColorAt(1.0, QColor(58, 177, 211, 0))
                 painter.fillRect(
                     QRectF(
@@ -1154,15 +1265,21 @@ class AmbientBackground(QWidget):
                     pool,
                 )
         else:
-            painter.fillRect(bounds, QColor("#020d18"))
-            glow = QRadialGradient(QPointF(width * 0.82, height * 0.12), max(width, height) * 0.78)
-            glow.setColorAt(0.0, QColor(13, 104, 157, 35))
-            glow.setColorAt(0.52, QColor(5, 56, 96, 18))
-            glow.setColorAt(1.0, QColor(5, 56, 96, 0))
+            painter.fillRect(bounds, QColor("#01050b"))
+            glow = QRadialGradient(
+                QPointF(width * 0.82, height * 0.12),
+                max(width, height) * 0.76,
+            )
+            glow.setColorAt(0.0, QColor(7, 42, 66, 15))
+            glow.setColorAt(0.52, QColor(3, 22, 39, 7))
+            glow.setColorAt(1.0, QColor(3, 22, 39, 0))
             painter.fillRect(bounds, glow)
-            lower = QRadialGradient(QPointF(width * 0.18, height * 0.90), max(width, height) * 0.68)
-            lower.setColorAt(0.0, QColor(0, 55, 102, 25))
-            lower.setColorAt(1.0, QColor(0, 55, 102, 0))
+            lower = QRadialGradient(
+                QPointF(width * 0.18, height * 0.90),
+                max(width, height) * 0.68,
+            )
+            lower.setColorAt(0.0, QColor(0, 25, 48, 9))
+            lower.setColorAt(1.0, QColor(0, 25, 48, 0))
             painter.fillRect(bounds, lower)
 
         if not self._daytime:
@@ -1187,8 +1304,10 @@ class AmbientBackground(QWidget):
                     breathing = 1.0 + 0.014 * math.sin(
                         self._animation_elapsed * 0.17
                     )
-                    abyss_opacity = 0.145 + 0.025 * (
-                        0.5 + 0.5 * math.sin(self._animation_elapsed * 0.13)
+                    abyss_opacity = night_amount * (
+                        0.085 + 0.012 * (
+                            0.5 + 0.5 * math.sin(self._animation_elapsed * 0.13)
+                        )
                     )
                     painter.save()
                     painter.setOpacity(abyss_opacity)
@@ -1247,7 +1366,7 @@ class AmbientBackground(QWidget):
                 1.0,
                 max(0.0, (y + size) / max(1.0, height * 0.22)),
             )
-            night_visibility = 0.58 if not self._daytime else 1.0
+            night_visibility = 1.0 - night_amount * 0.38
             painter.save()
             painter.setOpacity(
                 bubble["opacity"] * fade_in * fade_out * night_visibility
@@ -1268,26 +1387,33 @@ class GradientPanel(QFrame):
         self.setObjectName("Hero")
         self.setAttribute(Qt.WA_StyledBackground, False)
         self._time_mode = (
-            time_mode if time_mode in ("real_time", "day", "night")
+            time_mode if time_mode in ("real_time", "day", "afternoon", "night")
             else "real_time"
         )
-        self._daytime = _daytime_for_mode(self._time_mode)
+        self._daylight_level, self._afternoon_level = (
+            _ambient_levels_for_mode(self._time_mode)
+        )
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(60_000)
         self._clock_timer.timeout.connect(self._refresh_time_of_day)
         self._clock_timer.start()
 
     def set_time_mode(self, mode):
-        if mode not in ("real_time", "day", "night"):
+        if mode not in ("real_time", "day", "afternoon", "night"):
             return False
         self._time_mode = mode
         self._refresh_time_of_day()
         return True
 
     def _refresh_time_of_day(self):
-        daytime = _daytime_for_mode(self._time_mode)
-        if daytime != self._daytime:
-            self._daytime = daytime
+        daylight, warmth = _ambient_levels_for_mode(self._time_mode)
+        changed = (
+            abs(daylight - self._daylight_level) > 0.0005
+            or abs(warmth - self._afternoon_level) > 0.0005
+        )
+        if changed:
+            self._daylight_level = daylight
+            self._afternoon_level = warmth
             self.update()
 
     def paintEvent(self, event):
@@ -1295,16 +1421,29 @@ class GradientPanel(QFrame):
         painter.setRenderHint(QPainter.Antialiasing)
         rect = self.rect().adjusted(0, 0, -1, -1)
         gradient = QLinearGradient(QPointF(rect.topLeft()), QPointF(rect.bottomRight()))
-        if self._daytime:
-            gradient.setColorAt(0.0, QColor(14, 57, 75, 205))
-            gradient.setColorAt(0.52, QColor(9, 43, 62, 198))
-            gradient.setColorAt(1.0, QColor(6, 31, 48, 188))
-            border = QColor(40, 114, 142, 175)
-        else:
-            gradient.setColorAt(0.0, QColor("#0a2b40"))
-            gradient.setColorAt(0.52, QColor("#071f33"))
-            gradient.setColorAt(1.0, QColor("#041525"))
-            border = QColor("#16425d")
+        daylight = self._daylight_level
+        warmth = self._afternoon_level
+        night_top = QColor("#02070e")
+        night_middle = QColor("#01060c")
+        night_bottom = QColor("#01050a")
+        day_top = QColor(14, 57, 75, 205)
+        day_middle = QColor(9, 43, 62, 198)
+        day_bottom = QColor(6, 31, 48, 188)
+        top_color = _mix_color(night_top, day_top, daylight)
+        middle_color = _mix_color(night_middle, day_middle, daylight)
+        bottom_color = _mix_color(night_bottom, day_bottom, daylight)
+        sunset_tint = QColor(121, 72, 47)
+        top_color = _mix_color(top_color, sunset_tint, warmth * 0.18)
+        middle_color = _mix_color(middle_color, sunset_tint, warmth * 0.16)
+        bottom_color = _mix_color(bottom_color, sunset_tint, warmth * 0.10)
+        gradient.setColorAt(0.0, top_color)
+        gradient.setColorAt(0.52, middle_color)
+        gradient.setColorAt(1.0, bottom_color)
+        border = _mix_color(
+            QColor("#0b1b2a"),
+            QColor(40, 114, 142, 175),
+            daylight,
+        )
         painter.setBrush(gradient)
         painter.setPen(QPen(border, 1))
         painter.drawRoundedRect(rect, 16, 16)
@@ -1324,7 +1463,7 @@ class JaneWindow(QMainWindow):
         self._appearance_mode = self.user_settings.value(
             "appearance/time_mode", "real_time", type=str
         )
-        if self._appearance_mode not in ("real_time", "day", "night"):
+        if self._appearance_mode not in ("real_time", "day", "afternoon", "night"):
             self._appearance_mode = "real_time"
         self.ambient_background = None
         self.appearance_mode_buttons = {}
@@ -1534,6 +1673,14 @@ class JaneWindow(QMainWindow):
 
         self.setCentralWidget(root)
         self.apply_style()
+        self._base_ambience_stylesheet = self.styleSheet()
+        self._refresh_ambience_styles()
+        self.ambience_style_timer = QTimer(self)
+        self.ambience_style_timer.setInterval(60_000)
+        self.ambience_style_timer.timeout.connect(
+            self._refresh_ambience_styles
+        )
+        self.ambience_style_timer.start()
 
         # Keep the text fully visible; only the controls expand into place.
         self._prepare_intro_animation()
@@ -3479,20 +3626,65 @@ class JaneWindow(QMainWindow):
         self.aura_result_label.setText(f"Aura verification failed: {message}")
         self.set_monitor_status("Aura verification failed")
 
+    def _refresh_ambience_styles(self):
+        if (
+            self.ambient_background is None
+            or not hasattr(self, "_base_ambience_stylesheet")
+        ):
+            return
+
+        night_amount = 1.0 - self.ambient_background._daylight_level
+        if night_amount < 0.03:
+            self.setStyleSheet(self._base_ambience_stylesheet)
+            return
+
+        sidebar_alpha = round(218 + 26 * night_amount)
+        card_alpha = round(178 + 48 * night_amount)
+        row_alpha = round(150 + 50 * night_amount)
+        quick_alpha = round(160 + 55 * night_amount)
+        self.setStyleSheet(
+            self._base_ambience_stylesheet
+            + f"""
+            #Sidebar {{
+                background: rgba(2, 8, 15, {sidebar_alpha});
+                border-color: #0a1e2c;
+            }}
+            #Card {{
+                background: rgba(2, 8, 15, {card_alpha});
+                border-color: #0b2535;
+            }}
+            #AuraSessionRow {{
+                background: rgba(3, 12, 21, {row_alpha});
+                border-color: #0d2738;
+            }}
+            #QuickButton {{
+                background: rgba(2, 10, 18, {quick_alpha});
+                border-color: #0b2535;
+            }}
+            #NavButton:checked {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #091d2b, stop:1 #06121e);
+                border-color: #16384d;
+                color: #a9ddeb;
+            }}
+            """
+        )
+
     def _refresh_appearance_mode_note(self):
         if self.appearance_mode_note is None:
             return
         descriptions = {
-            "real_time": "Real time follows your computer's clock (07:00–18:59 is day).",
-            "day": "Day is locked on: sunlight, brighter water and no night fish.",
-            "night": "Night is locked on: the abyss background and occasional fish appear.",
+            "real_time": "Follows local time: daylight, a warm afternoon fade, then a darker night.",
+            "day": "Locks the scene to daylight with subtle surface glints and sun rays.",
+            "afternoon": "Previews the warm, dimmer afternoon lighting between day and night.",
+            "night": "Locks the scene to a darker night with the abyss and occasional fish.",
         }
         self.appearance_mode_note.setText(
             descriptions.get(self._appearance_mode, descriptions["real_time"])
         )
 
     def set_appearance_mode(self, mode):
-        if mode not in ("real_time", "day", "night"):
+        if mode not in ("real_time", "day", "afternoon", "night"):
             return
 
         self._appearance_mode = mode
@@ -3500,6 +3692,7 @@ class JaneWindow(QMainWindow):
             self.ambient_background.set_time_mode(mode)
         if self.hero_panel is not None:
             self.hero_panel.set_time_mode(mode)
+        self._refresh_ambience_styles()
 
         self.user_settings.setValue("appearance/time_mode", mode)
         self.user_settings.sync()
@@ -3998,7 +4191,7 @@ class JaneWindow(QMainWindow):
         appearance_title = QLabel("Ocean ambience")
         appearance_title.setObjectName("CardTitle")
         appearance_note = QLabel(
-            "Choose real-time lighting or force the scene to day or night."
+            "Let the ocean follow your local clock, or preview day, afternoon and night."
         )
         appearance_note.setObjectName("Muted")
         appearance_note.setWordWrap(True)
@@ -4008,6 +4201,7 @@ class JaneWindow(QMainWindow):
         mode_options = (
             ("real_time", "☀☾  Real time"),
             ("day", "☀  Day"),
+            ("afternoon", "🌇  Afternoon"),
             ("night", "☾  Night"),
         )
         for mode, label in mode_options:
