@@ -686,36 +686,36 @@ class NavButton(MotionButton):
 
 
 class AmbientBackground(QWidget):
-    """Fixed, translucent violet light behind the interface."""
+    """Fixed, translucent underwater-blue light behind the interface."""
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         bounds = self.rect()
-        painter.fillRect(bounds, QColor("#0b0d14"))
+        painter.fillRect(bounds, QColor("#04111c"))
 
         upper_glow = QRadialGradient(
             QPointF(bounds.width() * 0.82, bounds.height() * 0.14),
             max(bounds.width(), bounds.height()) * 0.82,
         )
-        upper_glow.setColorAt(0.0, QColor(137, 101, 255, 48))
-        upper_glow.setColorAt(0.48, QColor(115, 83, 224, 22))
-        upper_glow.setColorAt(1.0, QColor(115, 83, 224, 0))
+        upper_glow.setColorAt(0.0, QColor(20, 176, 226, 48))
+        upper_glow.setColorAt(0.48, QColor(8, 113, 170, 24))
+        upper_glow.setColorAt(1.0, QColor(8, 113, 170, 0))
         painter.fillRect(bounds, upper_glow)
 
         lower_glow = QRadialGradient(
             QPointF(bounds.width() * 0.18, bounds.height() * 0.90),
             max(bounds.width(), bounds.height()) * 0.68,
         )
-        lower_glow.setColorAt(0.0, QColor(107, 79, 215, 30))
-        lower_glow.setColorAt(0.55, QColor(91, 68, 184, 12))
-        lower_glow.setColorAt(1.0, QColor(91, 68, 184, 0))
+        lower_glow.setColorAt(0.0, QColor(0, 91, 150, 34))
+        lower_glow.setColorAt(0.55, QColor(0, 67, 115, 14))
+        lower_glow.setColorAt(1.0, QColor(0, 67, 115, 0))
         painter.fillRect(bounds, lower_glow)
         painter.end()
 
 
 class GradientPanel(QFrame):
-    """A static, restrained violet gradient for the main hero card."""
+    """A static, restrained deep-ocean gradient for the main hero card."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -788,6 +788,7 @@ class JaneWindow(QMainWindow):
         self._star_scan_capture_sequence = 0
         self._last_star_scan_processed_sequence = 0
         self._aura_reveal_frames = []
+        self._aura_reveal_frame_times = []
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
         self._aura_reveal_pending = False
@@ -798,11 +799,13 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_initial_frames = []
         self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_frame_times = []
         self._virtual_fatal_error_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
         self._matrix_overdrive_pending = False
         self._matrix_overdrive_result = None
         self._matrix_overdrive_frames = []
+        self._matrix_overdrive_frame_times = []
         self._matrix_overdrive_attempts = 0
         self._matrix_overdrive_deadline = 0.0
         self._aura_session_counts = {}
@@ -1266,7 +1269,7 @@ class JaneWindow(QMainWindow):
         preview.setAlignment(Qt.AlignCenter)
         preview.setMinimumSize(720, 390)
         preview.setStyleSheet(
-            "background:#0d121c;border:1px solid #343b50;border-radius:8px;"
+            "background:#081b29;border:1px solid #24516a;border-radius:8px;"
         )
         shown = result.get("annotated") if result.get("annotated") is not None else color
         image = QImage(
@@ -2071,6 +2074,14 @@ class JaneWindow(QMainWindow):
             if isinstance(reveal_started_at, (int, float))
             else time.monotonic()
         )
+        self._aura_reveal_frame_times = [
+            max(0.0, float(item.get("captured_at", self._aura_reveal_started_at))
+                - self._aura_reveal_started_at)
+            for item in pre_roll_frames
+            if isinstance(item, dict)
+            and isinstance(item.get("color"), np.ndarray)
+            and item["color"].size
+        ]
         # VFE has short ~100ms color pulses; sample fast enough not to alias them.
         self.aura_capture_timer.setInterval(
             self._virtual_fatal_error_capture_interval_ms
@@ -2116,6 +2127,9 @@ class JaneWindow(QMainWindow):
                     interpolation=cv2.INTER_AREA,
                 )
             self._aura_reveal_frames.append(color)
+            self._aura_reveal_frame_times.append(
+                max(0.0, time.monotonic() - self._aura_reveal_started_at)
+            )
 
         # Keep the full early color sequence. The reference has brief pulses
         # that are lost at the old 210ms cadence, so this batch runs at ~20 FPS.
@@ -2161,6 +2175,9 @@ class JaneWindow(QMainWindow):
                     interpolation=cv2.INTER_AREA,
                 )
             self._virtual_fatal_error_frames.append(color)
+            self._virtual_fatal_error_frame_times.append(
+                max(0.0, time.monotonic() - self._aura_reveal_started_at)
+            )
 
         elapsed = time.monotonic() - self._aura_reveal_started_at
         if (
@@ -2184,6 +2201,9 @@ class JaneWindow(QMainWindow):
         if not self._virtual_fatal_error_frames:
             self._virtual_fatal_error_frames = list(
                 self._virtual_fatal_error_initial_frames
+            )
+            self._virtual_fatal_error_frame_times = list(
+                self._aura_reveal_frame_times
             )
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
@@ -2235,6 +2255,9 @@ class JaneWindow(QMainWindow):
                     interpolation=cv2.INTER_AREA,
                 )
             self._virtual_fatal_error_frames.append(color)
+            self._virtual_fatal_error_frame_times.append(
+                max(0.0, time.monotonic() - self._aura_reveal_started_at)
+            )
 
         # Re-evaluate at a modest cadence while preserving the 50ms capture
         # cadence needed to keep the reveal timeline aligned with the reference.
@@ -2251,6 +2274,7 @@ class JaneWindow(QMainWindow):
                 sample_interval_seconds=(
                     self._virtual_fatal_error_capture_interval_ms / 1000.0
                 ),
+                frame_timestamps_seconds=self._virtual_fatal_error_frame_times,
             )
             if diagnostic.get("detected"):
                 self.finish_virtual_fatal_error_verification(diagnostic)
@@ -2275,7 +2299,9 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         frames = list(self._virtual_fatal_error_frames)
+        frame_times = list(self._virtual_fatal_error_frame_times)
         self._virtual_fatal_error_frames = []
+        self._virtual_fatal_error_frame_times = []
         if diagnostic is None:
             diagnostic = detect_virtual_fatal_error(
                 frames,
@@ -2283,6 +2309,7 @@ class JaneWindow(QMainWindow):
                 sample_interval_seconds=(
                     self._virtual_fatal_error_capture_interval_ms / 1000.0
                 ),
+                frame_timestamps_seconds=frame_times,
             )
 
         if diagnostic.get("detected"):
@@ -2485,6 +2512,7 @@ class JaneWindow(QMainWindow):
         ]
         self._aura_reveal_frames = []
         self._virtual_fatal_error_initial_frames = list(frames)
+        self._virtual_fatal_error_frame_times = list(self._aura_reveal_frame_times)
 
         if reason:
             self._virtual_fatal_error_initial_frames = []
@@ -2520,6 +2548,7 @@ class JaneWindow(QMainWindow):
         # This path does not depend on a user-added aura reference library.
         # If it is not Chromatic, fall back to the ordinary local color matcher.
         library = self.aura_library
+        frame_times = list(self._aura_reveal_frame_times)
 
         def recognize_reveal():
             virtual_fatal = detect_virtual_fatal_error(
@@ -2528,6 +2557,7 @@ class JaneWindow(QMainWindow):
                 sample_interval_seconds=(
                     self._virtual_fatal_error_capture_interval_ms / 1000.0
                 ),
+                frame_timestamps_seconds=frame_times,
             )
             if virtual_fatal.get("detected"):
                 virtual_fatal.update({
@@ -2630,6 +2660,7 @@ class JaneWindow(QMainWindow):
         # 4.5 seconds. The green VFE phase arrives later, so keep appending
         # frames from the same reveal timeline until its verification window.
         self._virtual_fatal_error_frames = list(frames)
+        self._virtual_fatal_error_frame_times = list(frame_times)
         self._virtual_fatal_error_buffering = True
         self._virtual_fatal_error_buffer_deadline = (
             self._aura_reveal_started_at + 10.5
@@ -2679,9 +2710,9 @@ class JaneWindow(QMainWindow):
                 + str(virtual_debug.get("reason", "sequence incomplete"))
                 + "\n"
                 + f"White opening star: {bool(virtual_debug.get('white_start'))} · "
-                + f"Green samples at 8–9s: {virtual_debug.get('green_window_samples', 0)} · "
-                + f"Green ratio: {round(float(virtual_debug.get('green_window_ratio') or 0.0) * 100)}% · "
-                + f"White-to-green RGB shift: {round(float(virtual_debug.get('white_to_green_rgb_shift') or 0.0))}"
+                + f"Blue/green samples at 7–8.25s: {int(virtual_debug.get('blue_window_samples', 0)) + int(virtual_debug.get('green_window_samples', 0))} · "
+                + f"Final-color ratio: {round(float(virtual_debug.get('green_window_ratio') or 0.0) * 100)}% · "
+                + f"White-to-color RGB shift: {round(float(virtual_debug.get('white_to_green_rgb_shift') or 0.0))}"
             )
             self.set_monitor_status("Reveal checked · Virtual: Fatal Error sequence incomplete")
             self._virtual_fatal_error_initial_frames = []
@@ -3464,7 +3495,7 @@ class JaneWindow(QMainWindow):
     def apply_style(self):
         self.setStyleSheet("""
             QMainWindow {
-                background: #0b0d14;
+                background: #06131f;
             }
             QWidget {
                 background: transparent;
@@ -3474,32 +3505,33 @@ class JaneWindow(QMainWindow):
             }
             QLabel { background: transparent; }
             #Sidebar {
-                background: #101521;
-                border: 1px solid #222a3b;
+                background: qlineargradient(x1:0, y1:0, x2:0.9, y2:1,
+                    stop:0 #0b2638, stop:1 #071a28);
+                border: 1px solid #123e55;
                 border-radius: 16px;
             }
             #BrandMark {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #b7a4ff, stop:1 #805fff);
-                color: #0b0d14;
+                    stop:0 #8beaff, stop:1 #168fc4);
+                color: #06131f;
                 border-radius: 11px;
                 font-size: 21pt;
                 font-weight: 800;
             }
             #Brand {
-                color: #f4f1ff;
+                color: #e7faff;
                 font-size: 19pt;
                 font-weight: 750;
             }
             #Eyebrow, #SectionLabel {
-                color: #778198;
+                color: #7293a8;
                 font-size: 8pt;
                 font-weight: 700;
                 letter-spacing: 1px;
             }
             #SectionLabel { padding: 0 8px 5px 8px; }
             #NavButton {
-                color: #9aa3b8;
+                color: #9bb9c9;
                 background: transparent;
                 border: 0;
                 border-radius: 9px;
@@ -3510,26 +3542,27 @@ class JaneWindow(QMainWindow):
             }
             #NavButton:hover {
                 background: #1a2131;
-                color: #f0edff;
+                color: #e9fbff;
             }
             #NavButton:checked {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #332951, stop:1 #26203f);
-                border: 1px solid #4c3c72;
-                color: #d0c4ff;
+                    stop:0 #15516d, stop:1 #0b3048);
+                border: 1px solid #216184;
+                color: #a9efff;
             }
             #NavButton:pressed {
-                background: #3c2f5e;
+                background: #15516f;
                 padding-top: 14px;
                 padding-bottom: 10px;
             }
             #Card {
-                background: #121824;
-                border: 1px solid #252d40;
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 #102d40, stop:1 #091f2e);
+                border: 1px solid #17445b;
                 border-radius: 14px;
             }
             #PageTitle {
-                color: #f3f4fb;
+                color: #eafaff;
                 font-size: 22pt;
                 font-weight: 750;
             }
@@ -3540,24 +3573,24 @@ class JaneWindow(QMainWindow):
                 border-radius: 16px;
             }
             #EyebrowAccent {
-                color: #b5a5ff;
+                color: #91eaff;
                 font-size: 8pt;
                 font-weight: 800;
                 letter-spacing: 1.3px;
             }
             #HeroTitle {
-                color: #f7f4ff;
+                color: #f0fcff;
                 font-size: 23pt;
                 font-weight: 750;
             }
             #HeroDescription {
-                color: #aaa6c2;
+                color: #a1c4d3;
                 font-size: 10pt;
             }
             #PrimaryButton {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #b19aff, stop:1 #8565ed);
-                color: #11101a;
+                    stop:0 #79eaff, stop:1 #087eae);
+                color: #04121c;
                 border: 0;
                 border-radius: 8px;
                 padding: 10px 14px;
@@ -3565,51 +3598,51 @@ class JaneWindow(QMainWindow):
             }
             #PrimaryButton:hover {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #c0afff, stop:1 #967aff);
+                    stop:0 #a3f1ff, stop:1 #35bfe9);
             }
             #PrimaryButton:pressed {
-                background: #7659d3;
+                background: #126f9b;
                 padding-top: 12px;
                 padding-bottom: 8px;
             }
             #SecondaryButton {
-                background: #191f2d;
-                color: #d5d9e8;
-                border: 1px solid #343b50;
+                background: #102c3d;
+                color: #d2edf7;
+                border: 1px solid #24516a;
                 border-radius: 8px;
                 padding: 10px 12px;
                 font-weight: 650;
             }
             #SecondaryButton:hover {
-                background: #27223c;
-                border-color: #7664ab;
-                color: #eee9ff;
+                background: #16435c;
+                border-color: #35a9d1;
+                color: #effcff;
             }
             #SecondaryButton:pressed {
-                background: #30264b;
+                background: #10364e;
                 padding-top: 12px;
                 padding-bottom: 8px;
             }
             #StopButton {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #8067d9, stop:1 #59469c);
-                color: #f5f1ff;
-                border: 1px solid #9b82ff;
+                    stop:0 #168fc4, stop:1 #075077);
+                color: #f0fcff;
+                border: 1px solid #67dfff;
                 border-radius: 8px;
                 padding: 10px 12px;
                 font-weight: 750;
             }
             #StopButton:hover {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #927ced, stop:1 #6a53b5);
+                    stop:0 #2bb6e6, stop:1 #0d719e);
             }
             #StopButton:pressed {
-                background: #493a7f;
+                background: #083a56;
                 padding-top: 12px;
                 padding-bottom: 8px;
             }
             #HotkeyHint {
-                color: #9b8acb;
+                color: #83cde4;
                 font-size: 8pt;
                 font-weight: 650;
                 letter-spacing: 0.5px;
@@ -3623,20 +3656,20 @@ class JaneWindow(QMainWindow):
                 width: 17px;
                 height: 17px;
                 border-radius: 4px;
-                border: 1px solid #55506f;
+                border: 1px solid #35627a;
                 background: #111622;
             }
             QCheckBox::indicator:checked {
-                background: #9b82ff;
-                border-color: #b7a4ff;
+                background: #67dfff;
+                border-color: #8beaff;
             }
             #PrimaryButton:pressed {
-                background: #7659d3;
+                background: #126f9b;
                 padding-top: 12px;
                 padding-bottom: 8px;
             }
             #MetricValue {
-                color: #f3f4fb;
+                color: #eafaff;
                 font-size: 19pt;
                 font-weight: 750;
             }
@@ -3646,8 +3679,8 @@ class JaneWindow(QMainWindow):
                 font-weight: 700;
             }
             #AuraSessionRow {
-                background: #171e2c;
-                border: 1px solid #293247;
+                background: #0d293a;
+                border: 1px solid #1b4257;
                 border-radius: 9px;
             }
             #AuraSessionName {
@@ -3659,8 +3692,8 @@ class JaneWindow(QMainWindow):
                 font-size: 9pt;
             }
             #AuraSessionCount {
-                color: #d6caff;
-                background: #30264b;
+                color: #b5edff;
+                background: #10364e;
                 border-radius: 7px;
                 padding: 5px 10px;
                 font-weight: 750;
@@ -3668,9 +3701,9 @@ class JaneWindow(QMainWindow):
             }
             #EmptyState { color: #727d94; font-size: 11pt; }
             #QuickButton {
-                background: #191f2d;
+                background: #102c3d;
                 color: #c6cde0;
-                border: 1px solid #293247;
+                border: 1px solid #1b4257;
                 border-radius: 9px;
                 padding: 12px;
                 text-align: left;
@@ -3678,13 +3711,13 @@ class JaneWindow(QMainWindow):
             }
             #QuickButton:hover {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #292440, stop:1 #211d35);
-                border-color: #7462aa;
-                color: #e2dbff;
+                    stop:0 #16445b, stop:1 #0e344b);
+                border-color: #269ac5;
+                color: #e1f8ff;
             }
             #QuickButton:pressed {
-                background: #33294f;
-                border-color: #9b82ff;
+                background: #12415c;
+                border-color: #67dfff;
                 padding-top: 14px;
                 padding-bottom: 10px;
             }
@@ -3697,7 +3730,7 @@ class JaneWindow(QMainWindow):
                 font-weight: 700;
             }
             #Footer {
-                color: #606b80;
+                color: #64889b;
                 font-size: 8pt;
                 padding-top: 10px;
             }
@@ -3706,11 +3739,11 @@ class JaneWindow(QMainWindow):
                 font-weight: 600;
             }
             #TextInput {
-                background: #0d121c;
-                border: 1px solid #30394d;
+                background: #081b29;
+                border: 1px solid #245066;
                 border-radius: 8px;
                 padding: 10px;
-                color: #e9eafa;
+                color: #e8f9ff;
             }
         """)
 
