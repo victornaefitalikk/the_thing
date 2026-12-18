@@ -46,6 +46,79 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreater(result["center_changed_ratio"], 0.20)
         self.assertGreater(result["hud_changed_ratio"], 0.06)
 
+    def test_star_cutscene_accepts_small_star_on_smooth_colored_backdrop(self):
+        from tools.chromatic_detection import (
+            _default_template_path,
+            _extract_star_crop,
+        )
+        template_path = _default_template_path()
+        self.assertIsNotNone(template_path)
+        template_image = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(template_image)
+        star_crop = _extract_star_crop(template_image)
+        self.assertIsNotNone(star_crop)
+
+        frame = np.full((720, 1280), 145, dtype=np.uint8)
+        target_height = 86
+        target_width = max(
+            24,
+            round(star_crop.shape[1] * target_height / star_crop.shape[0]),
+        )
+        star = cv2.resize(
+            star_crop,
+            (target_width, target_height),
+            interpolation=cv2.INTER_AREA,
+        )
+        # Deliberately offset and keep the star below the old 18% scale floor.
+        left, top = 810, 140
+        frame[top:top + target_height, left:left + target_width] = star
+
+        result = detect_star_cutscene(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["template_score"], 0.36)
+        self.assertLess(result["box"][3] / frame.shape[0], 0.18)
+
+    def test_virtual_fatal_error_reference_video_triggers_cutscene_gate(self):
+        from pathlib import Path
+
+        video_path = (
+            Path(__file__).resolve().parents[1] / "virtual_fatal_error.mp4"
+        )
+        self.assertTrue(video_path.is_file(), video_path)
+        capture = cv2.VideoCapture(str(video_path))
+        self.assertTrue(capture.isOpened(), "Could not open reference video")
+
+        diagnostics = []
+        source_index = -1
+        while True:
+            ok, bgr = capture.read()
+            if not ok:
+                break
+            source_index += 1
+            # Sample the opening reveal at a cadence similar to live monitoring.
+            if source_index < 27 or (source_index - 27) % 10:
+                continue
+            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            result = detect_star_cutscene(gray)
+            diagnostics.append({
+                "frame": source_index,
+                "detected": result["detected"],
+                "reason": result["reason"],
+                "score": result["template_score"],
+                "box": result["box"],
+                "dark_ratio": result["dark_ratio"],
+                "background_edges": result["background_edge_ratio"],
+            })
+            if result["detected"]:
+                break
+            if len(diagnostics) >= 48:
+                break
+        capture.release()
+        self.assertTrue(
+            any(item["detected"] for item in diagnostics),
+            diagnostics,
+        )
+
     def test_repository_cutscene_screenshot_triggers_without_roll_button(self):
         from pathlib import Path
 
