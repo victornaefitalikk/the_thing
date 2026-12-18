@@ -76,6 +76,19 @@ def _is_local_library_path(path: str) -> bool:
     )
 
 
+def _is_generated_local_path(path: str) -> bool:
+    normalized = path.replace("\\\\", "/").strip().strip('"')
+    parts = normalized.split("/")
+    return (
+        "__pycache__" in parts
+        or ".pytest_cache" in parts
+        or ".venv" in parts
+        or "venv" in parts
+        or ".jane_update" in parts
+        or normalized.endswith((".pyc", ".pyo", ".log"))
+    )
+
+
 def _ensure_safe_checkout(repo_path: Path) -> tuple[str, str]:
     root_result = _run_git(repo_path, "rev-parse", "--show-toplevel")
     root = Path(root_result.stdout.strip()).resolve()
@@ -97,14 +110,17 @@ def _ensure_safe_checkout(repo_path: Path) -> tuple[str, str]:
         )
 
     status = _run_git(
-        repo_path, "status", "--porcelain", "--untracked-files=no"
+        repo_path, "status", "--porcelain", "--untracked-files=all"
     ).stdout
     edited_files = []
     for line in status.splitlines():
         if len(line) < 4:
             continue
         changed_path = line[3:].split(" -> ")[-1]
-        if not _is_local_library_path(changed_path):
+        if (
+            not _is_local_library_path(changed_path)
+            and not _is_generated_local_path(changed_path)
+        ):
             edited_files.append(changed_path)
 
     if edited_files:
