@@ -99,6 +99,61 @@ def load_app_icon() -> QIcon:
     return QIcon(str(APP_ICON_PATH)) if APP_ICON_PATH.is_file() else QIcon()
 
 
+def recognize_chromatic_or_library(frames, library=None):
+    """Run Chromatic recognition, then the ordinary local aura matcher."""
+    chromatic = detect_chromatic_star(
+        frames,
+        minimum_template_score=0.42,
+        include_diagnostics=True,
+    )
+    if chromatic.get("detected"):
+        if library is not None:
+            metadata = next(
+                (
+                    aura for aura in library.auras
+                    if str(aura.get("name", "")).casefold() == "chromatic"
+                ),
+                None,
+            )
+            if metadata is not None:
+                chromatic["tier"] = metadata.get("tier")
+                chromatic["rarity"] = metadata.get("rarity")
+        return chromatic
+
+    # A strong multi-color RGB trace is Chromatic-like evidence. Do not pass
+    # these frames to the ordinary matcher, which could mislabel the aura.
+    if chromatic.get("chromatic_candidate"):
+        chromatic["reason"] = (
+            "strong RGB color cycling detected; ordinary aura fallback suppressed"
+        )
+        return {
+            "name": None,
+            "_chromatic_diagnostics": chromatic,
+        }
+
+    # Ordinary aura matching is safe only after Chromatic-like cycling has
+    # been ruled out. The local library must never award Chromatic by itself.
+    if library is not None and library.ready:
+        ordinary = library.recognize(frames)
+        if ordinary is not None:
+            if str(ordinary.get("name", "")).casefold() == "chromatic":
+                chromatic["reason"] = (
+                    "ordinary color match is not enough to confirm Chromatic"
+                )
+                return {
+                    "name": None,
+                    "_chromatic_diagnostics": chromatic,
+                }
+            ordinary["_chromatic_diagnostics"] = chromatic
+            return ordinary
+
+    return {
+        "name": None,
+        "_chromatic_diagnostics": chromatic,
+    }
+
+
+
 def icon(name: str) -> QIcon:
     """Load an SVG icon from the app's assets folder."""
     path = ICON_DIR / name
@@ -3407,10 +3462,25 @@ class JaneWindow(QMainWindow):
             return
 
         self._virtual_fatal_error_initial_frames = []
-        self.on_aura_recognition_finished({
-            "name": None,
-            "_virtual_fatal_error_diagnostics": diagnostic,
-        })
+        library = self.aura_library
+
+        # A white opening star only arms the delayed VFE check; it does not
+        # prove the aura is VFE. If that sequence fails, reuse the captured
+        # frames for Chromatic and ordinary recognition instead of ending here.
+        def recognize_after_vfe_check():
+            return recognize_chromatic_or_library(frames, library)
+
+        worker = FunctionWorker(recognize_after_vfe_check)
+        self._aura_recognition_worker = worker
+        worker.signals.finished.connect(self.on_aura_recognition_finished)
+        worker.signals.failed.connect(self.on_aura_recognition_failed)
+        self.aura_result_label.setText(
+            "Virtual: Fatal Error not confirmed · checking Chromatic and local auras…"
+        )
+        self.set_monitor_status(
+            "VFE sequence incomplete · checking Chromatic and local aura colors"
+        )
+        self.thread_pool.start(worker)
 
     def begin_matrix_overdrive_verification(self, matrix_result):
         """Hold a Matrix verdict until its delayed red Overdrive phase is checked."""
@@ -3687,59 +3757,7 @@ class JaneWindow(QMainWindow):
                     "_virtual_fatal_error_diagnostics": virtual_fatal,
                 }
 
-            chromatic = detect_chromatic_star(
-                frames,
-                minimum_template_score=0.42,
-                include_diagnostics=True,
-            )
-            if chromatic.get("detected"):
-                if library is not None:
-                    metadata = next(
-                        (
-                            aura for aura in library.auras
-                            if str(aura.get("name", "")).casefold() == "chromatic"
-                        ),
-                        None,
-                    )
-                    if metadata is not None:
-                        chromatic["tier"] = metadata.get("tier")
-                        chromatic["rarity"] = metadata.get("rarity")
-                return chromatic
-
-            # A strong multi-color RGB trace is Chromatic-like evidence. Do not
-            # pass these frames to the ordinary color matcher, which can mistake
-            # one momentary purple/red sample for Starscourge or another aura.
-            if chromatic.get("chromatic_candidate"):
-                chromatic["reason"] = (
-                    "strong RGB color cycling detected; ordinary aura fallback suppressed"
-                )
-                return {
-                    "name": None,
-                    "_chromatic_diagnostics": chromatic,
-                }
-
-            # Ordinary aura matching is safe only when the star's color remains
-            # sufficiently stable to rule out an active Chromatic-like cycle.
-            if library is not None and library.ready:
-                ordinary = library.recognize(frames)
-                if ordinary is not None:
-                    # The ordinary color matcher can confuse similar colors.
-                    # Never let it independently award the Chromatic name.
-                    if str(ordinary.get("name", "")).casefold() == "chromatic":
-                        chromatic["reason"] = (
-                            "ordinary color match is not enough to confirm Chromatic"
-                        )
-                        return {
-                            "name": None,
-                            "_chromatic_diagnostics": chromatic,
-                        }
-                    ordinary["_chromatic_diagnostics"] = chromatic
-                    return ordinary
-
-            return {
-                "name": None,
-                "_chromatic_diagnostics": chromatic,
-            }
+            return recognize_chromatic_or_library(frames, library)
 
         worker = FunctionWorker(recognize_reveal)
         self._aura_recognition_worker = worker
