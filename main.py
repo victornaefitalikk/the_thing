@@ -15,6 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import (
     QEasingCurve,
     QPointF,
+    QRectF,
     QParallelAnimationGroup,
     QPropertyAnimation,
     Qt,
