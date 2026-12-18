@@ -9,6 +9,8 @@ import numpy as np
 from tools.chromatic_detection import (
     _extract_star_crop,
     _load_chromatic_star_template,
+    _make_star_mask,
+    _sample_star_rgb,
     detect_chromatic_star,
 )
 
@@ -244,6 +246,42 @@ class ChromaticDetectionTests(unittest.TestCase):
             minimum_template_score=0.20,
         )
         self.assertIsNone(result)
+
+    def test_inspector_can_sample_white_star_rgb_without_weakening_chromatic(self):
+        # Inspect Star must report the actual RGB of a white opening star even
+        # though its saturation is too low to define a useful hue.
+        white_star = make_star_image(
+            size=160,
+            color=(246, 244, 239),
+            background=(12, 12, 16),
+            radius=55,
+        )
+        template_gray = cv2.cvtColor(
+            white_star,
+            cv2.COLOR_RGB2GRAY,
+        )
+        mask = _make_star_mask(template_gray)
+        sample = _sample_star_rgb(
+            white_star,
+            (0, 0, 160, 160),
+            mask,
+            allow_white=True,
+        )
+        self.assertIsNotNone(sample)
+        self.assertIsNone(sample[1])  # White has no meaningful hue.
+        self.assertLess(sample[2], 48.0)
+        self.assertGreater(sample[0][0], 220.0)
+        self.assertGreater(sample[0][1], 220.0)
+        self.assertGreater(sample[0][2], 215.0)
+
+        # Automatic Chromatic sampling remains strict and rejects white pixels.
+        self.assertIsNone(
+            _sample_star_rgb(
+                white_star,
+                (0, 0, 160, 160),
+                mask,
+            )
+        )
 
     def test_green_brightness_flicker_is_not_chromatic(self):
         # A normal green aura may pulse brighter/darker. RGB magnitude changes
