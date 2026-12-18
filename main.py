@@ -1886,7 +1886,11 @@ class JaneWindow(QMainWindow):
         self.register_global_hotkeys()
         self.refresh_roblox_status()
         self.load_aura_library_async()
+        self.update_check_timer = QTimer(self)
+        self.update_check_timer.setInterval(30 * 60 * 1000)
+        self.update_check_timer.timeout.connect(self.check_for_updates)
         if self._auto_updates_enabled:
+            self.update_check_timer.start()
             QTimer.singleShot(6500, self.check_for_updates)
 
     def register_intro_button(self, button):
@@ -2338,6 +2342,8 @@ class JaneWindow(QMainWindow):
         self._last_transition_metrics = {}
         self.update_start_button()
         self.set_monitor_status("Detection stopped")
+        if self._pending_update_info is not None:
+            QTimer.singleShot(350, self._show_update_available_dialog)
 
     def _setup_tray_notifications(self):
         self.tray_icon = None
@@ -4425,6 +4431,12 @@ class JaneWindow(QMainWindow):
             "updates/automatic", self._auto_updates_enabled
         )
         self.user_settings.sync()
+        if hasattr(self, "update_check_timer"):
+            if self._auto_updates_enabled:
+                self.update_check_timer.start()
+                QTimer.singleShot(800, self.check_for_updates)
+            else:
+                self.update_check_timer.stop()
 
     def check_for_updates(self, manual=False):
         if self._update_check_worker is not None:
@@ -4464,7 +4476,28 @@ class JaneWindow(QMainWindow):
         if not manual and not self._auto_updates_enabled:
             return
 
+        deferred_sha = self.user_settings.value(
+            "updates/deferred_sha", "", type=str
+        )
+        if not manual and deferred_sha == result.get("remote_sha"):
+            return
+
         self._pending_update_info = result
+        import_running = (
+            self.cutscene_import_process is not None
+            and self.cutscene_import_process.state()
+            != QProcess.ProcessState.NotRunning
+        )
+        if self.monitoring_active or import_running:
+            if self.tray_icon is not None:
+                self.tray_icon.showMessage(
+                    "Jane update available",
+                    f"About {format_data_size(result.get('estimated_bytes'))}. "
+                    "Jane will offer the update when monitoring/import is idle.",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    7000,
+                )
+            return
         self._show_update_available_dialog()
 
     def _on_update_check_failed(self, message):
@@ -4509,11 +4542,19 @@ class JaneWindow(QMainWindow):
         update_button = dialog.addButton(
             "Update & restart", QMessageBox.ButtonRole.AcceptRole
         )
-        dialog.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        later_button = dialog.addButton(
+            "Later", QMessageBox.ButtonRole.RejectRole
+        )
         dialog.exec()
 
         if dialog.clickedButton() == update_button:
+            self.user_settings.remove("updates/deferred_sha")
             self.start_update_install(update)
+        elif dialog.clickedButton() == later_button:
+            self.user_settings.setValue(
+                "updates/deferred_sha", update.get("remote_sha", "")
+            )
+            self.user_settings.sync()
 
     def start_update_install(self, update):
         if self.monitoring_active:
