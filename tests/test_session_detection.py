@@ -202,13 +202,15 @@ class RevealTransitionTests(unittest.TestCase):
         for star_name, background_name in sequence:
             frame = np.empty((360, 640, 3), dtype=np.uint8)
             frame[:] = palette[background_name]
-            star = np.zeros((160, 160, 3), dtype=np.uint8)
+            offset_points = np.asarray(points, dtype=np.int32) + np.array(
+                [500 - size // 2, 115 - size // 2],
+                dtype=np.int32,
+            )
             cv2.fillPoly(
-                star,
-                [np.asarray(points, dtype=np.int32)],
+                frame,
+                [offset_points],
                 palette[star_name],
             )
-            frame[35:195, 420:580] = star
             frames.append(frame)
         return frames, template
 
@@ -226,6 +228,10 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(result["final_green_star"])
         self.assertTrue(result["final_green_background"])
         self.assertNotEqual(result["star_box"][0] + result["star_box"][2] / 2, 320)
+        self.assertTrue(
+            any(item["color"] == "blue" for item in result["star_trace"]),
+            result["star_trace"],
+        )
 
     def test_virtual_fatal_error_candidate_is_held_before_background_phase(self):
         frames, template = self._virtual_fatal_frames()
