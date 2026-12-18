@@ -1047,5 +1047,8 @@ def detect_chromatic_star(
         "match_box": [int(value) for value in first_box],
         "frame_trace": diagnostics["frame_trace"],
         "thresholds": diagnostics["thresholds"],
+        "matched_frames": int(matched_frames),
+        "color_frames": int(len(observations)),
+        "tracking": diagnostics["tracking"],
     }
     return result
