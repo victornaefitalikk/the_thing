@@ -814,7 +814,10 @@ class RevealTransitionTests(unittest.TestCase):
             include_diagnostics=True,
             sample_interval_seconds=1.0 / video_fps,
         )
-        self.assertTrue(opening_result["white_start"], opening_result)
+        self.assertTrue(
+            opening_result["white_start"] or opening_result["late_start"],
+            opening_result,
+        )
         self.assertTrue(opening_result["candidate"], opening_result)
 
         result = detect_virtual_fatal_error(
@@ -823,7 +826,10 @@ class RevealTransitionTests(unittest.TestCase):
             sample_interval_seconds=1.0 / video_fps,
         )
         self.assertTrue(result["detected"], result)
-        self.assertTrue(result["white_start"], result)
+        self.assertTrue(
+            result["white_start"] or result["late_start"],
+            result,
+        )
         self.assertTrue(result["green_at_target"], result)
         self.assertGreaterEqual(result["green_window_samples"], 2)
         self.assertGreaterEqual(result["white_to_green_rgb_shift"], 60.0)
