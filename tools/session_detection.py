@@ -892,29 +892,28 @@ def detect_virtual_fatal_error(
     star_labels = [item["star_label"] for item in stable]
     background_labels = [item["background_label"] for item in stable]
 
-    # The first few observations must include the initial white star flare.
+    # The white opening flare is useful evidence, but live capture can begin
+    # after it: Jane confirms the cutscene over multiple scans before sampling.
+    # Keep the white flag for diagnostics, but let the colored sequence establish
+    # its own starting point when that brief opening phase was missed.
     first_window = star_labels[:min(8, len(star_labels))]
     white_start = "white" in first_window
     first_white = next(
         (index for index, label in enumerate(star_labels) if label == "white"),
         None,
     )
-    first_color = (
-        next(
-            (
-                index for index, label in enumerate(star_labels)
-                if first_white is not None
-                and index > first_white
-                and label in ("red", "blue", "green")
-            ),
-            None,
-        )
-        if first_white is not None else None
+    color_search_start = first_white + 1 if first_white is not None else 0
+    first_color = next(
+        (
+            index for index in range(color_search_start, len(star_labels))
+            if star_labels[index] in ("red", "blue", "green")
+        ),
+        None,
     )
     first_green = (
         next(
             (
-                index for index in range(first_color or 0, len(star_labels))
+                index for index in range(first_color, len(star_labels))
                 if star_labels[index] == "green"
             ),
             None,
@@ -955,7 +954,7 @@ def detect_virtual_fatal_error(
     )
 
     candidate = (
-        white_start
+        first_color is not None
         and has_star_red_blue_flicker
         and background_follows_star
     )
@@ -984,8 +983,7 @@ def detect_virtual_fatal_error(
 
     if not candidate:
         result["reason"] = (
-            "white start, blue/red star flicker, or matching backdrop tint "
-            "not confirmed"
+            "blue/red star flicker or matching backdrop tint not confirmed"
         )
         return result
 
