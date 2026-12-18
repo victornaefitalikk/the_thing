@@ -750,10 +750,30 @@ def detect_virtual_fatal_error(
         if int(np.count_nonzero(resized_mask)) < 20:
             continue
 
-        star_pixels = patch[resized_mask].astype(np.float32)
+        # Read the star's bright central core, not the colored glow along
+        # its long rays. This is especially important while the background
+        # tint and surrounding effects change independently.
+        yy, xx = np.ogrid[:height, :width]
+        nx = (xx - (width - 1) / 2.0) / max(1.0, width * 0.5)
+        ny = (yy - (height - 1) / 2.0) / max(1.0, height * 0.5)
+        core_region = (nx * nx + ny * ny) <= (0.34 * 0.34)
+        core_mask = resized_mask & core_region
+        if int(np.count_nonzero(core_mask)) < 12:
+            core_mask = resized_mask
+
+        star_pixels = patch[core_mask].astype(np.float32)
         star_pixels = star_pixels[np.max(star_pixels, axis=1) >= 32]
         if star_pixels.shape[0] < 12:
             continue
+        luminance = (
+            0.2126 * star_pixels[:, 0]
+            + 0.7152 * star_pixels[:, 1]
+            + 0.0722 * star_pixels[:, 2]
+        )
+        brightest_cutoff = float(np.percentile(luminance, 90.0))
+        bright_core = star_pixels[luminance >= brightest_cutoff]
+        if bright_core.shape[0] >= 12:
+            star_pixels = bright_core
         star_rgb = np.median(star_pixels, axis=0)
 
         # Sample a local ring, independently from the star mask. The backdrop
