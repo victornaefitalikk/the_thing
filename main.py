@@ -417,8 +417,19 @@ def _frame_from_qimage(image, include_color=True):
         rgb_image.height(), rgb_image.width(), 3
     ).copy()
     return gray, rgb
-def _capture_with_printwindow(window_handle, include_color=True):
-    """Capture a window into grayscale and RGB arrays using Windows GDI."""
+def _capture_with_printwindow(
+    window_handle,
+    include_color=True,
+    include_gray=True,
+    max_dimension=None,
+    capture_desktop=False,
+):
+    """Capture a Roblox window using worker-safe Windows GDI calls.
+
+    When capture_desktop is true, BitBlt copies the visible desktop rectangle.
+    Otherwise PrintWindow asks the target window to render its own contents,
+    which also supports a minimized or off-screen Roblox window.
+    """
     if sys.platform != "win32" or not window_handle:
         return None, None
 
@@ -469,6 +480,12 @@ def _capture_with_printwindow(window_handle, include_color=True):
     gdi32.CreateCompatibleBitmap.restype = ctypes.c_void_p
     gdi32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     gdi32.SelectObject.restype = ctypes.c_void_p
+    gdi32.BitBlt.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+        ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
+        ctypes.c_int, ctypes.c_int, wintypes.DWORD,
+    ]
+    gdi32.BitBlt.restype = ctypes.c_int
     gdi32.GetDIBits.argtypes = [
         ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT, wintypes.UINT,
         ctypes.c_void_p, ctypes.POINTER(BitmapInfo), wintypes.UINT
@@ -508,9 +525,24 @@ def _capture_with_printwindow(window_handle, include_color=True):
         if not previous_object:
             return None, None
 
-        rendered = user32.PrintWindow(hwnd, memory_dc, 0x00000002)
-        if not rendered:
-            rendered = user32.PrintWindow(hwnd, memory_dc, 0)
+        if capture_desktop:
+            # SRCCOPY | CAPTUREBLT: capture the composited window rectangle.
+            rendered = gdi32.BitBlt(
+                memory_dc,
+                0,
+                0,
+                width,
+                height,
+                screen_dc,
+                rect.left,
+                rect.top,
+                0x40CC0020,
+            )
+        else:
+            rendered = user32.PrintWindow(hwnd, memory_dc, 0x00000002)
+            if not rendered:
+                rendered = user32.PrintWindow(hwnd, memory_dc, 0)
+
         if not rendered:
             return None, None
 
@@ -542,14 +574,32 @@ def _capture_with_printwindow(window_handle, include_color=True):
         bgra = np.ctypeslib.as_array(pixel_buffer).reshape(
             height, width, 4
         ).copy()
-        gray = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
-        if gray.size == 0 or float(np.std(gray)) < 1.2:
-            return None, None
-        if not include_color:
-            return gray, None
 
-        rgb = cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
-        return gray, rgb
+        if max_dimension is not None and max_dimension > 0:
+            scale = min(1.0, float(max_dimension) / max(width, height))
+            if scale < 1.0:
+                bgra = cv2.resize(
+                    bgra,
+                    (
+                        max(1, round(width * scale)),
+                        max(1, round(height * scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
+
+        # Validate the captured frame after downscaling, which keeps both the
+        # color conversion and allocations substantially smaller.
+        gray_check = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
+        if gray_check.size == 0 or float(np.std(gray_check)) < 1.2:
+            return None, None
+
+        gray = gray_check if include_gray else None
+        color = (
+            cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
+            if include_color
+            else None
+        )
+        return gray, color
 
     except (AttributeError, OSError, TypeError, ValueError, cv2.error):
         return None, None
@@ -562,6 +612,90 @@ def _capture_with_printwindow(window_handle, include_color=True):
             gdi32.DeleteDC(memory_dc)
         if screen_dc:
             user32.ReleaseDC(None, screen_dc)
+
+
+def capture_window_frame_background(
+    window_handle,
+    include_gray=True,
+    max_dimension=560,
+):
+    """Capture and downscale a Roblox frame without touching Qt GUI objects."""
+    if not window_handle or not window_is_valid(window_handle):
+        return None, None, "Window not found", False, 1.0
+
+    minimized = window_is_minimized(window_handle)
+    offscreen = window_is_offscreen(window_handle)
+    rect = get_window_rect(window_handle)
+    if rect is None:
+        return None, None, "Window bounds unavailable", minimized, 1.0
+
+    left, top, right, bottom = rect
+    width = max(1, right - left)
+    height = max(1, bottom - top)
+    display_scale = (
+        min(1.0, float(max_dimension) / max(width, height))
+        if max_dimension and max_dimension > 0
+        else 1.0
+    )
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    foreground = user32.GetForegroundWindow()
+    is_foreground = foreground == ctypes.c_void_p(int(window_handle)).value
+
+    if minimized or offscreen:
+        capture_modes = (False,)
+    elif is_foreground:
+        # BitBlt follows the visible desktop image first; PrintWindow is the
+        # fallback for GPU windows which do not expose a usable desktop copy.
+        capture_modes = (True, False)
+    else:
+        # If another window overlaps Roblox, ask Roblox to render itself.
+        capture_modes = (False, True)
+
+    for capture_desktop in capture_modes:
+        gray, color = _capture_with_printwindow(
+            window_handle,
+            include_color=True,
+            include_gray=include_gray,
+            max_dimension=max_dimension,
+            capture_desktop=capture_desktop,
+        )
+        if color is not None:
+            if minimized:
+                source = "PrintWindow · minimized"
+            elif offscreen:
+                source = "PrintWindow · parked off-screen"
+            else:
+                source = (
+                    "Desktop BitBlt" if capture_desktop else "PrintWindow"
+                )
+            return gray, color, source, minimized, display_scale
+
+    return None, None, "Window capture returned no usable frame", minimized, display_scale
+
+
+def capture_frame_worker_task(window_handle, include_gray=True):
+    """Worker entry point; timestamps the completed frame before UI delivery."""
+    started_at = time.monotonic()
+    gray, color, source, minimized, display_scale = (
+        capture_window_frame_background(
+            window_handle,
+            include_gray=include_gray,
+            max_dimension=560,
+        )
+    )
+    captured_at = time.monotonic()
+    return {
+        "gray": gray,
+        "color": color,
+        "source": source,
+        "minimized": minimized,
+        "display_scale": display_scale,
+        "captured_at": captured_at,
+        "capture_ms": (captured_at - started_at) * 1000.0,
+    }
+
 
 
 def capture_window_frame(window_handle, include_color=True):
@@ -961,8 +1095,12 @@ class AmbientBackground(QWidget):
         # Only one fish swims through the scene at a time. A small minority
         # are curious and react calmly when the user clicks or hovers over them.
         self._fish_source = QPixmap(str(BASE_DIR / "fish.png"))
-        self._fish_particle = None
-        self._fish_spawn_remaining = random.uniform(5.0, 10.0)
+        self._fish_particles = []
+        self._fish_spawn_remaining = (
+            random.uniform(0.35, 0.7)
+            if self._daylight_level <= 0.05
+            else random.uniform(5.0, 10.0)
+        )
         self._pointer_position = QPointF(-10000.0, -10000.0)
 
         self._bubble_source = QPixmap(str(BASE_DIR / "bubbleas.png"))
@@ -1045,9 +1183,13 @@ class AmbientBackground(QWidget):
             return QPixmap(str(path))
 
     def _spawn_fish(self):
+        night = self._daylight_level <= 0.05
+        maximum_fish = 7 if night else (
+            2 if self._afternoon_level > 0.12 else 1
+        )
         if (
             self._fish_source.isNull()
-            or self._fish_particle is not None
+            or len(self._fish_particles) >= maximum_fish
             or self.width() < 2
         ):
             return
@@ -1072,12 +1214,12 @@ class AmbientBackground(QWidget):
             return
 
         direction = random.choice((-1, 1))
-        self._fish_particle = {
+        fish = {
             "x": (
                 -fish_width if direction > 0
                 else self.width() + fish_width
             ),
-            "base_y": random.uniform(0.19, 0.84) * max(1, self.height()),
+            "base_y": random.uniform(0.12, 0.88) * max(1, self.height()),
             "y": 0.0,
             "width": fish_width,
             "height": fish_height,
@@ -1087,8 +1229,6 @@ class AmbientBackground(QWidget):
             "amplitude": random.uniform(2.5, 8.0),
             "phase": random.uniform(0.0, math.tau),
             "age": 0.0,
-            # Night fish are clearly visible; daytime visitors stay faint,
-            # with afternoon fish slightly more visible than full-day fish.
             "night_opacity": 0.16 + depth * 0.30,
             "day_opacity": (
                 random.uniform(0.045, 0.095)
@@ -1100,7 +1240,8 @@ class AmbientBackground(QWidget):
             "draw_angle": 0.0,
             "ripple_age": -1.0,
         }
-        self._fish_particle["y"] = self._fish_particle["base_y"]
+        fish["y"] = fish["base_y"]
+        self._fish_particles.append(fish)
 
     def _fish_bounds(self, fish):
         padding = 10.0
@@ -1114,6 +1255,10 @@ class AmbientBackground(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._last_animation_tick = time.monotonic()
+        if self._daylight_level <= 0.05 and not self._fish_particles:
+            self._spawn_fish()
+            self._spawn_fish()
+            self._spawn_fish()
         if not self._animation_timer.isActive():
             self._animation_timer.start()
 
@@ -1201,7 +1346,10 @@ class AmbientBackground(QWidget):
                 if not was_daytime:
                     self._abyssal_afterimages.clear()
             elif was_daytime:
-                self._fish_spawn_remaining = random.uniform(5.0, 10.0)
+                self._fish_spawn_remaining = random.uniform(0.25, 0.55)
+                self._spawn_fish()
+                self._spawn_fish()
+                self._spawn_fish()
 
             if progress >= 1.0:
                 self._daylight_level = self._target_daylight_level
@@ -1244,23 +1392,28 @@ class AmbientBackground(QWidget):
             self._spawn_bubble()
             self._bubble_spawn_remaining = random.uniform(1.15, 2.35)
 
-        if self._fish_particle is None:
+        night_amount = 1.0 - self._daylight_level
+        maximum_fish = 7 if night_amount > 0.95 else (
+            2 if self._afternoon_level > 0.12 else 1
+        )
+        if len(self._fish_particles) < maximum_fish:
             self._fish_spawn_remaining -= delta
             if self._fish_spawn_remaining <= 0.0:
                 self._spawn_fish()
-                if self._daylight_level <= 0.05:
-                    # More frequent visitors in the dark water.
-                    self._fish_spawn_remaining = random.uniform(8.0, 14.0)
+                if night_amount > 0.95:
+                    self._fish_spawn_remaining = random.uniform(1.8, 3.0)
                 elif self._afternoon_level > 0.12:
-                    # Occasional, faint silhouettes during golden afternoon.
-                    self._fish_spawn_remaining = random.uniform(34.0, 52.0)
+                    self._fish_spawn_remaining = random.uniform(30.0, 45.0)
                 else:
-                    # Rare, nearly transparent visitors in full daylight.
-                    self._fish_spawn_remaining = random.uniform(52.0, 76.0)
+                    self._fish_spawn_remaining = random.uniform(48.0, 68.0)
         else:
-            fish = self._fish_particle
+            self._fish_spawn_remaining = max(
+                0.35, self._fish_spawn_remaining
+            )
+
+        pointer = self._pointer_position
+        for fish in list(self._fish_particles):
             fish["age"] += delta
-            pointer = self._pointer_position
             hovered = (
                 fish["interactive"]
                 and self._fish_bounds(fish).contains(pointer)
@@ -1304,7 +1457,7 @@ class AmbientBackground(QWidget):
             ) or (
                 fish["direction"] < 0 and fish["x"] < -margin
             ):
-                self._fish_particle = None
+                self._fish_particles.remove(fish)
 
         alive = []
         for bubble in self._bubble_particles:
@@ -1320,24 +1473,22 @@ class AmbientBackground(QWidget):
         super().mouseMoveEvent(event)
 
     def mousePressEvent(self, event):
-        fish = self._fish_particle
         position = event.position()
-        if (
-            fish is not None
-            and fish["interactive"]
-            and self._fish_bounds(fish).contains(position)
-        ):
-            # The curious fish pauses, angles toward the cursor, and gives a
-            # single gentle ripple before swimming away again.
-            fish["pause_remaining"] = 3.0
-            fish["draw_angle"] = max(
-                -8.0,
-                min(8.0, (position.y() - fish["y"]) * 0.03),
-            )
-            fish["ripple_age"] = 0.0
-            self.update()
-            event.accept()
-            return
+        for fish in reversed(self._fish_particles):
+            if (
+                fish["interactive"]
+                and self._fish_bounds(fish).contains(position)
+            ):
+                # Curious fish pause, angle toward the cursor and ripple.
+                fish["pause_remaining"] = 3.0
+                fish["draw_angle"] = max(
+                    -8.0,
+                    min(8.0, (position.y() - fish["y"]) * 0.03),
+                )
+                fish["ripple_age"] = 0.0
+                self.update()
+                event.accept()
+                return
         super().mousePressEvent(event)
 
     def _draw_cached_ambient_base(
@@ -1791,22 +1942,18 @@ class AmbientBackground(QWidget):
                             painter.restore()
                     painter.restore()
 
-            # One fish at a time drifts slowly across the dark water. Smaller,
-            # dimmer fish read as distant; larger ones feel closer to the glass.
-            fish = self._fish_particle
-            if fish is not None:
-                painter.save()
-                painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-                daylight_mix = max(0.0, min(1.0, self._daylight_level))
+            # A small school of fish drifts through the dark water.
+            daylight_mix = max(0.0, min(1.0, self._daylight_level))
+            painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            for fish in self._fish_particles:
                 fish_opacity = (
                     fish["night_opacity"] * (1.0 - daylight_mix)
                     + fish["day_opacity"] * daylight_mix
                 )
+                painter.save()
                 painter.setOpacity(fish_opacity)
                 painter.translate(fish["x"], fish["y"])
                 painter.rotate(fish["draw_angle"])
-                # Match the requested facing convention: mirror the sprite
-                # whenever its travel direction is to the right.
                 if fish["direction"] > 0:
                     painter.scale(-1.0, 1.0)
 
@@ -1826,7 +1973,9 @@ class AmbientBackground(QWidget):
                     painter.setBrush(Qt.NoBrush)
                     painter.setPen(QPen(ripple_color, 1.4))
                     radius = 17.0 + 24.0 * progress
-                    painter.drawEllipse(QPointF(0.0, 0.0), radius, radius * 0.42)
+                    painter.drawEllipse(
+                        QPointF(0.0, 0.0), radius, radius * 0.42
+                    )
                 painter.restore()
 
         # The repository's glossy bubble texture rises slowly through the water.
@@ -2079,6 +2228,15 @@ class JaneWindow(QMainWindow):
         self.thread_pool = QThreadPool(self)
         self.thread_pool.setMaxThreadCount(2)
         self.thread_pool.setExpiryTimeout(1000)
+        # Capture gets its own single-worker pool: recognition can never queue
+        # in front of the next frame, and the UI never accumulates old frames.
+        self.capture_thread_pool = QThreadPool(self)
+        self.capture_thread_pool.setMaxThreadCount(1)
+        self.capture_thread_pool.setExpiryTimeout(1000)
+        self._frame_capture_in_flight = False
+        self._frame_capture_worker = None
+        self._capture_dropped_ticks = 0
+        self._capture_last_duration_ms = 0.0
         self.cutscene_import_process = None
         self._cutscene_import_summary = ""
         self._custom_aura_summary = ""
@@ -2763,8 +2921,200 @@ class JaneWindow(QMainWindow):
                 5500,
             )
 
+    def _request_background_capture(self, mode, window_handle=None):
+        """Submit a single capture; never queue stale timer ticks."""
+        if self._frame_capture_in_flight:
+            self._capture_dropped_ticks += 1
+            return
+
+        if window_handle is None:
+            window_handle = self.roblox_window_handle
+        if not window_handle or not window_is_valid(window_handle):
+            window_handle, _title = find_roblox_window()
+            self.roblox_window_handle = window_handle
+
+        generation = self._scan_generation
+        if not window_handle:
+            payload = {
+                "gray": None,
+                "color": None,
+                "source": "Window not found",
+                "minimized": False,
+                "display_scale": 1.0,
+                "captured_at": time.monotonic(),
+                "capture_ms": 0.0,
+            }
+            self._consume_background_capture(mode, payload)
+            return
+
+        self._frame_capture_in_flight = True
+        include_gray = mode == "star_scan"
+        worker = FunctionWorker(
+            lambda: capture_frame_worker_task(
+                window_handle,
+                include_gray=include_gray,
+            )
+        )
+        self._frame_capture_worker = worker
+        worker.signals.finished.connect(
+            lambda result, capture_mode=mode, scan_generation=generation:
+                self._on_background_capture_finished(
+                    capture_mode, scan_generation, result
+                )
+        )
+        worker.signals.failed.connect(
+            lambda message, capture_mode=mode, scan_generation=generation:
+                self._on_background_capture_failed(
+                    capture_mode, scan_generation, message
+                )
+        )
+        self.capture_thread_pool.start(worker)
+
+    def _on_background_capture_finished(self, mode, generation, result):
+        self._frame_capture_worker = None
+        self._frame_capture_in_flight = False
+        if generation != self._scan_generation:
+            return
+
+        payload = result if isinstance(result, dict) else {}
+        self._capture_last_duration_ms = float(
+            payload.get("capture_ms") or 0.0
+        )
+        self._consume_background_capture(mode, payload)
+
+    def _on_background_capture_failed(self, mode, generation, message):
+        self._frame_capture_worker = None
+        self._frame_capture_in_flight = False
+        if generation != self._scan_generation:
+            return
+
+        self._consume_background_capture(
+            mode,
+            {
+                "gray": None,
+                "color": None,
+                "source": "Capture worker failed: " + str(message),
+                "minimized": False,
+                "display_scale": 1.0,
+                "captured_at": time.monotonic(),
+                "capture_ms": 0.0,
+            },
+        )
+
+    def _consume_background_capture(self, mode, payload):
+        """Apply a completed frame on the GUI thread, preserving timestamps."""
+        gray = payload.get("gray")
+        color = payload.get("color")
+        source = str(payload.get("source") or "Unknown capture source")
+        captured_at = float(payload.get("captured_at") or time.monotonic())
+
+        if mode == "star_scan":
+            if (
+                not self.monitoring_active
+                or self._aura_reveal_pending
+                or self._virtual_fatal_error_pending
+                or self._virtual_fatal_error_buffering
+                or self._matrix_overdrive_pending
+                or self._aura_recognition_worker is not None
+                or gray is None
+                or color is None
+            ):
+                return
+
+            self._star_scan_capture_sequence += 1
+            self._star_scan_frame_buffer.append({
+                "sequence": self._star_scan_capture_sequence,
+                "captured_at": captured_at,
+                "gray": gray,
+                "color": color,
+                "display_scale": float(
+                    payload.get("display_scale") or 1.0
+                ),
+            })
+            return
+
+        if mode == "aura_reveal":
+            if not self._aura_reveal_pending:
+                return
+            self._aura_reveal_attempts += 1
+            if color is not None:
+                frame_index = len(self._aura_reveal_frames)
+                elapsed_seconds = max(
+                    0.0, captured_at - self._aura_reveal_started_at
+                )
+                self._aura_reveal_frames.append(color)
+                self._aura_reveal_frame_times.append(elapsed_seconds)
+                self.record_detection_debug_frame(
+                    color, frame_index, elapsed_seconds, "reveal"
+                )
+
+            if source == "Window not found":
+                self.finish_aura_reveal(
+                    "Roblox window disappeared during the reveal."
+                )
+                return
+
+            elapsed = time.monotonic() - self._aura_reveal_started_at
+            if (
+                elapsed >= 4.5
+                or self._aura_reveal_attempts >= 240
+                or len(self._aura_reveal_frames) >= 240
+            ):
+                self.finish_aura_reveal()
+            return
+
+        if mode == "vfe_buffer":
+            if not self._virtual_fatal_error_buffering:
+                return
+            if color is not None:
+                frame_index = len(self._virtual_fatal_error_frames)
+                elapsed = max(
+                    0.0, captured_at - self._aura_reveal_started_at
+                )
+                self._virtual_fatal_error_frames.append(color)
+                self._virtual_fatal_error_frame_times.append(elapsed)
+                self.record_detection_debug_frame(
+                    color, frame_index, elapsed, "late-buffer"
+                )
+
+            elapsed = time.monotonic() - self._aura_reveal_started_at
+            if (
+                elapsed >= self._virtual_fatal_error_buffer_deadline
+                or len(self._virtual_fatal_error_frames) >= 600
+            ):
+                self._virtual_fatal_error_buffering = False
+                if not self._virtual_fatal_error_pending:
+                    self.aura_capture_timer.stop()
+                    self.aura_capture_timer.setInterval(
+                        self._aura_capture_default_interval_ms
+                    )
+                if self._chromatic_verification_pending:
+                    self.finish_chromatic_verification()
+            return
+
+        if mode == "vfe_verify":
+            if not self._virtual_fatal_error_pending:
+                return
+            self._virtual_fatal_error_attempts += 1
+            if color is not None:
+                frame_index = len(self._virtual_fatal_error_frames)
+                elapsed = max(
+                    0.0, captured_at - self._aura_reveal_started_at
+                )
+                self._virtual_fatal_error_frames.append(color)
+                self._virtual_fatal_error_frame_times.append(elapsed)
+                self.record_detection_debug_frame(
+                    color, frame_index, elapsed, "VFE-verification"
+                )
+
+            if (
+                time.monotonic() >= self._virtual_fatal_error_deadline
+                or self._virtual_fatal_error_attempts >= 600
+            ):
+                self.finish_virtual_fatal_error_verification()
+
     def capture_star_scan_frame(self):
-        """Capture a small RGB/grayscale pre-roll at approximately 30 FPS."""
+        """Request one pre-roll frame without blocking the Qt UI thread."""
         if (
             not self.monitoring_active
             or self._aura_reveal_pending
@@ -2782,47 +3132,7 @@ class JaneWindow(QMainWindow):
         if not window_handle:
             return
 
-        gray, color, _source, _minimized = capture_window_frame(
-            window_handle,
-            include_color=True,
-        )
-        if gray is None or color is None:
-            return
-
-        height, width = gray.shape[:2]
-        # The reference-video detector works at 560px maximum; keeping the
-        # monitoring pre-roll at that size makes each buffered frame cheap.
-        display_scale = min(1.0, 560.0 / max(width, height))
-        if display_scale < 1.0:
-            gray = cv2.resize(
-                gray,
-                (
-                    max(1, round(width * display_scale)),
-                    max(1, round(height * display_scale)),
-                ),
-                interpolation=cv2.INTER_AREA,
-            )
-
-        color_height, color_width = color.shape[:2]
-        color_scale = min(1.0, 560.0 / max(color_width, color_height))
-        if color_scale < 1.0:
-            color = cv2.resize(
-                color,
-                (
-                    max(1, round(color_width * color_scale)),
-                    max(1, round(color_height * color_scale)),
-                ),
-                interpolation=cv2.INTER_AREA,
-            )
-
-        self._star_scan_capture_sequence += 1
-        self._star_scan_frame_buffer.append({
-            "sequence": self._star_scan_capture_sequence,
-            "captured_at": time.monotonic(),
-            "gray": gray,
-            "color": color,
-            "display_scale": display_scale,
-        })
+        self._request_background_capture("star_scan", window_handle)
 
     def scan_for_roll_button(self):
         """Watch Roll UI, then sample only the fixed center after it disappears."""
@@ -3406,101 +3716,15 @@ class JaneWindow(QMainWindow):
             self.aura_capture_timer.stop()
             return
 
-        window_handle, _title = find_roblox_window()
-        if not window_handle:
-            self.finish_aura_reveal("Roblox window disappeared during the reveal.")
-            return
-
-        _gray, color, capture_source, _minimized = capture_window_frame(
-            window_handle
-        )
-        self._aura_reveal_attempts += 1
-        if color is not None:
-            height, width = color.shape[:2]
-            scale = min(1.0, 560.0 / max(width, height))
-            if scale < 1.0:
-                color = cv2.resize(
-                    color,
-                    (max(1, round(width * scale)),
-                     max(1, round(height * scale))),
-                    interpolation=cv2.INTER_AREA,
-                )
-            frame_index = len(self._aura_reveal_frames)
-            elapsed_seconds = max(
-                0.0, time.monotonic() - self._aura_reveal_started_at
-            )
-            self._aura_reveal_frames.append(color)
-            self._aura_reveal_frame_times.append(elapsed_seconds)
-            self.record_detection_debug_frame(
-                color, frame_index, elapsed_seconds, "reveal"
-            )
-
-        # Preserve the fast color sequence; the reveal capture timer runs at
-        # 25ms (~40 FPS) and has enough room for the complete 4.5-second batch.
-        elapsed = time.monotonic() - self._aura_reveal_started_at
-        if (
-            elapsed >= 4.5
-            or self._aura_reveal_attempts >= 240
-            or len(self._aura_reveal_frames) >= 240
-        ):
-            self.finish_aura_reveal()
+        self._request_background_capture("aura_reveal")
 
 
 
     def capture_virtual_fatal_error_buffer_frame(self):
-        """Keep collecting the reveal while the first recognition worker runs.
-
-        The initial 4.5-second batch is analyzed on a worker thread. Without
-        this overlap, the UI timer used to stop during that analysis and miss
-        VFE's later green phase entirely.
-        """
+        """Request one additional frame while the initial recognizer runs."""
         if not self._virtual_fatal_error_buffering:
             return
-
-        window_handle, _title = find_roblox_window()
-        if window_handle:
-            _gray, color, _source, _minimized = capture_window_frame(
-                window_handle,
-                include_color=True,
-            )
-        else:
-            color = None
-
-        if color is not None:
-            height, width = color.shape[:2]
-            scale = min(1.0, 560.0 / max(width, height))
-            if scale < 1.0:
-                color = cv2.resize(
-                    color,
-                    (
-                        max(1, round(width * scale)),
-                        max(1, round(height * scale)),
-                    ),
-                    interpolation=cv2.INTER_AREA,
-                )
-            frame_index = len(self._virtual_fatal_error_frames)
-            elapsed = max(
-                0.0, time.monotonic() - self._aura_reveal_started_at
-            )
-            self._virtual_fatal_error_frames.append(color)
-            self._virtual_fatal_error_frame_times.append(elapsed)
-            self.record_detection_debug_frame(
-                color, frame_index, elapsed, "late-buffer"
-            )
-
-        elapsed = time.monotonic() - self._aura_reveal_started_at
-        if (
-            elapsed >= self._virtual_fatal_error_buffer_deadline
-            or len(self._virtual_fatal_error_frames) >= 600
-        ):
-            self._virtual_fatal_error_buffering = False
-            if not self._virtual_fatal_error_pending:
-                self.aura_capture_timer.stop()
-                self.aura_capture_timer.setInterval(
-                    self._aura_capture_default_interval_ms
-                )
-            if self._chromatic_verification_pending:
-                self.finish_chromatic_verification()
+        self._request_background_capture("vfe_buffer")
 
     def begin_chromatic_verification(
         self,
@@ -3616,54 +3840,11 @@ class JaneWindow(QMainWindow):
         self.aura_capture_timer.start()
 
     def capture_virtual_fatal_error_frame(self):
+        """Request a verification frame without blocking the UI thread."""
         if not self._virtual_fatal_error_pending:
             self.aura_capture_timer.stop()
             return
-
-        window_handle, _title = find_roblox_window()
-        if window_handle:
-            _gray, color, _source, _minimized = capture_window_frame(
-                window_handle,
-                include_color=True,
-            )
-        else:
-            color = None
-
-        self._virtual_fatal_error_attempts += 1
-        if color is not None:
-            height, width = color.shape[:2]
-            scale = min(1.0, 560.0 / max(width, height))
-            if scale < 1.0:
-                color = cv2.resize(
-                    color,
-                    (
-                        max(1, round(width * scale)),
-                        max(1, round(height * scale)),
-                    ),
-                    interpolation=cv2.INTER_AREA,
-                )
-            frame_index = len(self._virtual_fatal_error_frames)
-            elapsed = max(
-                0.0, time.monotonic() - self._aura_reveal_started_at
-            )
-            self._virtual_fatal_error_frames.append(color)
-            self._virtual_fatal_error_frame_times.append(elapsed)
-            self.record_detection_debug_frame(
-                color, frame_index, elapsed, "VFE-verification"
-            )
-
-        # Do not rerun the full VFE detector here: this callback owns the
-        # capture timer. Repeated analysis on this thread blocks new frames and
-        # causes rapid Chromatic color transitions to be sampled too slowly.
-        # The complete VFE + Chromatic analysis runs once on the worker below.
-
-        now = time.monotonic()
-        if (
-            now >= self._virtual_fatal_error_deadline
-            or self._virtual_fatal_error_attempts >= 600
-        ):
-            self.finish_virtual_fatal_error_verification()
-
+        self._request_background_capture("vfe_verify")
 
     def finish_virtual_fatal_error_verification(self):
         """Finish the shared Chromatic/VFE check using one complete capture."""
