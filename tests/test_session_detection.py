@@ -509,7 +509,9 @@ class RevealTransitionTests(unittest.TestCase):
         return frames, template
 
     @staticmethod
-    def _center_vfe_frames(colors, interval=0.05, radius=28):
+    def _center_vfe_frames(
+        colors, interval=0.05, radius=28, shape="star"
+    ):
         palette = {
             "white": (245, 245, 245),
             "blue": (0x3D, 0x4B, 0xCC),
@@ -522,7 +524,24 @@ class RevealTransitionTests(unittest.TestCase):
         for index, color_name in enumerate(colors):
             frame = np.full((360, 640, 3), (8, 8, 16), dtype=np.uint8)
             color = palette[color_name]
-            cv2.circle(frame, (320, 180), radius, color, -1)
+            if shape == "circle":
+                cv2.circle(frame, (320, 180), radius, color, -1)
+            else:
+                points = []
+                for point_index in range(16):
+                    angle = -np.pi / 2 + point_index * np.pi / 8
+                    point_radius = (
+                        radius if point_index % 2 == 0 else radius * 0.38
+                    )
+                    points.append([
+                        round(320 + point_radius * np.cos(angle)),
+                        round(180 + point_radius * np.sin(angle)),
+                    ])
+                cv2.fillPoly(
+                    frame,
+                    [np.asarray(points, dtype=np.int32)],
+                    color,
+                )
             frames.append(frame)
             times.append(index * interval)
         return frames, times
@@ -719,10 +738,12 @@ class RevealTransitionTests(unittest.TestCase):
                 colors.append("green")
             else:
                 colors.append("red")
-        frames, times = self._center_vfe_frames(colors)
+        frames, times = self._center_vfe_frames(
+            colors, shape="circle"
+        )
 
-        # Use a real star template against a circular bright object. Center
-        # color alone must not satisfy the tracked-white-star VFE detector.
+        # A circular bright object can mimic the same color cycle, but it has
+        # no radial star tips and cannot arm VFE.
         size = 160
         points = []
         for index in range(16):
@@ -743,7 +764,8 @@ class RevealTransitionTests(unittest.TestCase):
             frame_times=times,
             final_check=True,
         )
-        self.assertTrue(center_only["detected"], center_only)
+        self.assertFalse(center_only["white_start"], center_only)
+        self.assertFalse(center_only["detected"], center_only)
 
         result = detect_virtual_fatal_error(
             frames,
@@ -885,7 +907,7 @@ class RevealTransitionTests(unittest.TestCase):
                 colors.append("green")
             else:
                 colors.append("dark")
-        frames, times = self._center_vfe_frames(colors, radius=2)
+        frames, times = self._center_vfe_frames(colors, radius=8)
         result = detect_virtual_fatal_error_center_color(
             frames,
             frame_times=times,
