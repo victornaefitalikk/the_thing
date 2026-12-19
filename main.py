@@ -4094,7 +4094,7 @@ class JaneWindow(QMainWindow):
                 color = strongest["color"]
                 star_cutscene = {
                     "detected": True,
-                    "reason": "Centered star color found after Roll UI disappeared",
+                    "reason": "Centered star color found after a scene transition",
                     "trigger_mode": "center_color",
                     "template": "center color",
                     "template_score": float(color.get("coverage") or 0.0),
@@ -4190,11 +4190,14 @@ class JaneWindow(QMainWindow):
             self._star_scan_baseline_frozen_at = float(
                 result.get("baseline_transition_started_at") or time.monotonic()
             )
-        should_refresh_baseline = should_refresh_star_scan_baseline(
-            transition_seen=transition_seen,
-            center_candidate_seen=bool(result.get("center_candidate_seen")),
-            transition_started_at=self._star_scan_baseline_frozen_at,
-            now=time.monotonic(),
+        should_refresh_baseline = (
+            self._star_scan_baseline_frame is None
+            or should_refresh_star_scan_baseline(
+                transition_seen=transition_seen,
+                center_candidate_seen=bool(result.get("center_candidate_seen")),
+                transition_started_at=self._star_scan_baseline_frozen_at,
+                now=time.monotonic(),
+            )
         )
         if should_refresh_baseline:
             baseline_candidate = result.get("baseline_candidate")
