@@ -485,9 +485,44 @@ def fetch_wiki_aura_metadata(name: str) -> dict | None:
     except (OSError, ValueError, URLError, HTTPError):
         return None
 
-    metadata = parse_wiki_aura_page(aura_name, page_url, article_html)
-    if not metadata.get("image_url") and not metadata.get("description"):
-        return None
+    # Keep the resolved article URL even when the page has no preview image
+    # or description, so the aura title and details dialog can still link to it.
+    return parse_wiki_aura_page(aura_name, page_url, article_html)
+
+
+def fetch_wiki_aura_details(name: str) -> dict:
+    """Fetch aura metadata and its optional preview image for the session dialog."""
+    aura_name = _clean_text(name, 100) or "Unknown aura"
+    metadata = fetch_wiki_aura_metadata(aura_name)
+    if metadata is None:
+        metadata = {
+            "name": aura_name,
+            "url": f"{WIKI_BASE_URL}/wiki/{_slugify_aura_name(aura_name)}/",
+            "image_url": None,
+            "description": None,
+            "rarity": None,
+        }
+
+    image_bytes = None
+    image_url = metadata.get("image_url")
+    if image_url:
+        parsed = urlsplit(str(image_url))
+        if parsed.scheme == "https" and parsed.hostname:
+            try:
+                request = Request(
+                    image_url,
+                    headers={"User-Agent": WIKI_USER_AGENT},
+                )
+                with build_opener(HTTPRedirectHandler()).open(
+                    request, timeout=5.0
+                ) as response:
+                    data = response.read(8_000_001)
+                if 0 < len(data) <= 8_000_000:
+                    image_bytes = data
+            except (OSError, ValueError, URLError, HTTPError):
+                image_bytes = None
+
+    metadata["image_bytes"] = image_bytes
     return metadata
 
 
