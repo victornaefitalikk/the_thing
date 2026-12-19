@@ -1404,10 +1404,19 @@ def detect_virtual_fatal_error(
         ):
             continue
 
+        # The white opening is short, so search every captured frame until
+        # its 1.8s window closes. Once locked, refresh the full-frame location
+        # only occasionally while color sampling continues on every frame.
+        if (
+            tracked_box is None
+            and opening_white_reference is None
+            and frame_elapsed > 1.8
+        ):
+            continue
+
         best = None
         should_relocate = (
-            (tracked_box is None and frame_index % 3 == 0)
-            or (tracked_box is not None and frame_index % 12 == 0)
+            tracked_box is None or frame_index % 12 == 0
         )
         if should_relocate:
             search_templates = (
