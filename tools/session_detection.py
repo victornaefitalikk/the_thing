@@ -101,6 +101,7 @@ def detect_cutscene_obscuration(frame_gray) -> dict:
         "background_std": 0.0,
         "background_edge_ratio": 0.0,
         "hud_edge_ratio": 0.0,
+        "hud_bright_ratio": 0.0,
     }
     if (
         frame_gray is None
@@ -145,17 +146,22 @@ def detect_cutscene_obscuration(frame_gray) -> dict:
     hud_mask[top:bottom, :left] = True
     hud_mask[top:bottom, right:] = True
     hud_edge_ratio = float(np.mean(edges[hud_mask] > 0))
+    hud_bright_ratio = float(np.mean(frame[hud_mask] >= 80))
 
+    # A few isolated debug pixels are harmless; broad bright UI/text around
+    # the perimeter means the normal game interface is still visible.
     dark_reveal = (
         dark_ratio >= 0.42
         and background_mean <= 112.0
         and background_edge_ratio <= 0.14
-        and hud_edge_ratio <= 0.12
+        and hud_edge_ratio <= 0.065
+        and hud_bright_ratio <= 0.055
     )
     smooth_reveal = (
         background_std <= 48.0
         and background_edge_ratio <= 0.085
-        and hud_edge_ratio <= 0.10
+        and hud_edge_ratio <= 0.055
+        and hud_bright_ratio <= 0.055
     )
     detected = bool(dark_reveal or smooth_reveal)
     result.update({
@@ -169,6 +175,7 @@ def detect_cutscene_obscuration(frame_gray) -> dict:
         "background_std": background_std,
         "background_edge_ratio": background_edge_ratio,
         "hud_edge_ratio": hud_edge_ratio,
+        "hud_bright_ratio": hud_bright_ratio,
     })
     return result
 
