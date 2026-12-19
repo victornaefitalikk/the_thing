@@ -1,5 +1,6 @@
 import base64
 import ctypes
+import gc
 import json
 import math
 import os
@@ -109,6 +110,52 @@ from tools.biome_detection import (
     detect_biome_from_frame,
     is_biome_ocr_engine_error,
 )
+
+
+def get_process_memory_usage_mb():
+    """Return this process's private bytes and working set in MiB on Windows."""
+    if sys.platform != "win32":
+        return None
+    class _ProcessMemoryCountersEx(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        psapi.GetProcessMemoryInfo.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(_ProcessMemoryCountersEx),
+            wintypes.DWORD,
+        ]
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+        counters = _ProcessMemoryCountersEx()
+        counters.cb = ctypes.sizeof(_ProcessMemoryCountersEx)
+        if not psapi.GetProcessMemoryInfo(
+            kernel32.GetCurrentProcess(),
+            ctypes.byref(counters),
+            counters.cb,
+        ):
+            return None
+        mib = 1024.0 * 1024.0
+        return {
+            "private_mb": float(counters.PrivateUsage) / mib,
+            "working_set_mb": float(counters.WorkingSetSize) / mib,
+        }
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
 
 
 class WorkerSignals(QObject):
@@ -3094,7 +3141,7 @@ class JaneWindow(QMainWindow):
         self._last_transition_metrics = {}
         # Keep a short, high-frequency pre-roll so brief opening stars are
         # still available when the slower template detector finishes a scan.
-        self._star_scan_frame_buffer = deque(maxlen=80)
+        self._star_scan_frame_buffer = deque(maxlen=36)
         self._star_scan_capture_sequence = 0
         self._last_star_scan_processed_sequence = 0
         self._aura_reveal_frames = []
@@ -3177,6 +3224,8 @@ class JaneWindow(QMainWindow):
         self._performance_cpu_percent = 0.0
         self._performance_last_wall = time.monotonic()
         self._performance_last_process = time.process_time()
+        self._memory_safety_shutdown = False
+        self._memory_shutdown_exit_scheduled = False
         self._app_minimized = False
         self._minimized_monitoring_was_active = False
         self._suspended_ui_timers = []
@@ -3349,7 +3398,7 @@ class JaneWindow(QMainWindow):
         self.star_scan_capture_timer.timeout.connect(self.capture_star_scan_frame)
 
         self._aura_capture_default_interval_ms = 210
-        self._virtual_fatal_error_capture_interval_ms = 33
+        self._virtual_fatal_error_capture_interval_ms = 50
         self.aura_capture_timer = QTimer(self)
         self.aura_capture_timer.setInterval(
             self._aura_capture_default_interval_ms
@@ -3382,6 +3431,27 @@ class JaneWindow(QMainWindow):
         process_delta = max(0.0, now_process - self._performance_last_process)
         self._performance_last_wall = now_wall
         self._performance_last_process = now_process
+
+        memory = get_process_memory_usage_mb()
+        private_mb = (
+            float(memory.get("private_mb") or 0.0)
+            if isinstance(memory, dict) else 0.0
+        )
+        if private_mb >= 2048.0 and not self._memory_safety_shutdown:
+            self._emergency_memory_recovery(private_mb)
+        elif (
+            self._memory_safety_shutdown
+            and private_mb >= 3072.0
+            and not self._memory_shutdown_exit_scheduled
+        ):
+            self._memory_shutdown_exit_scheduled = True
+            self.set_monitor_status(
+                "Jane exceeded 3 GiB private memory after capture shutdown; closing to protect system RAM."
+            )
+            QTimer.singleShot(
+                300, lambda: QApplication.instance().quit()
+                if QApplication.instance() is not None else None
+            )
 
         logical_cpus = max(1, os.cpu_count() or 1)
         self._performance_cpu_percent = (
@@ -3426,14 +3496,59 @@ class JaneWindow(QMainWindow):
             if self.ambient_background._gpu_context_ready
             else "OpenGL starting"
         )
+        memory_text = (
+            f"RAM: {private_mb:.0f} MiB private"
+            if memory is not None else "RAM: unavailable"
+        )
         label.setText(
             f"Jane CPU: {self._performance_cpu_percent:.1f}%  ·  "
+            f"{memory_text}  ·  "
             f"Renderer: {renderer}  ·  "
             f"Ocean update: {update_ms:.2f} ms  ·  "
             f"Paint: {paint_avg:.2f} ms avg / {paint_p95:.2f} ms p95  ·  "
             f"Capture: {capture_text}  ·  "
             f"Skipped ticks: {self._capture_dropped_ticks}"
         )
+
+    def _emergency_memory_recovery(self, private_mb):
+        """Stop capture and release retained frame data before RAM is exhausted."""
+        if self._memory_safety_shutdown:
+            return
+        self._memory_safety_shutdown = True
+        if self.monitoring_active:
+            self.stop_monitoring()
+
+        self._star_scan_frame_buffer.clear()
+        self._aura_reveal_frames.clear()
+        self._aura_reveal_frame_times.clear()
+        self._virtual_fatal_error_initial_frames.clear()
+        self._virtual_fatal_error_frames.clear()
+        self._virtual_fatal_error_frame_times.clear()
+        self._matrix_overdrive_frames.clear()
+        self._matrix_overdrive_frame_times.clear()
+        self._detection_debug_frames.clear()
+        self._detection_debug_analysis_frames.clear()
+        self._detection_debug_analysis_by_frame.clear()
+        self._last_biome_ocr_result = None
+
+        self.biome_thread_pool.clear()
+        self.thread_pool.clear()
+        if self.ambient_background is not None:
+            self.ambient_background._ambient_base_cache.clear()
+            self.ambient_background._sunlight_layer_cache.clear()
+            self.ambient_background._bubble_scaled_cache.clear()
+            self.ambient_background._abyssal_afterimages.clear()
+        gc.collect()
+
+        message = (
+            f"MEMORY SAFETY STOP · Jane reached {private_mb:.0f} MiB private memory. "
+            "Monitoring stopped and retained capture images were released."
+        )
+        self.set_monitor_status(message)
+        if hasattr(self, "aura_result_label"):
+            self.aura_result_label.setText(message)
+        if hasattr(self, "debugger_status_label"):
+            self.debugger_status_label.setText(message)
 
     def register_intro_button(self, button):
         """Hide a control initially so it can expand smoothly during startup."""
@@ -3826,6 +3941,14 @@ class JaneWindow(QMainWindow):
         self.start_monitoring()
 
     def start_monitoring(self):
+        if self._memory_safety_shutdown:
+            QMessageBox.critical(
+                self,
+                "Memory safety lockout",
+                "Jane stopped monitoring after exceeding its RAM safety limit. "
+                "Please close and relaunch Jane before trying again.",
+            )
+            return
         if sys.platform != "win32":
             QMessageBox.warning(
                 self, "Windows required",
@@ -4122,7 +4245,7 @@ class JaneWindow(QMainWindow):
             if (
                 elapsed >= 4.5
                 or self._aura_reveal_attempts >= 240
-                or len(self._aura_reveal_frames) >= 240
+                or len(self._aura_reveal_frames) >= 120
             ):
                 self.finish_aura_reveal()
             return
@@ -4143,7 +4266,7 @@ class JaneWindow(QMainWindow):
 
             if (
                 time.monotonic() >= self._virtual_fatal_error_buffer_deadline
-                or len(self._virtual_fatal_error_frames) >= 600
+                or len(self._virtual_fatal_error_frames) >= 240
             ):
                 self._virtual_fatal_error_buffering = False
                 if not self._virtual_fatal_error_pending:
@@ -4172,7 +4295,7 @@ class JaneWindow(QMainWindow):
 
             if (
                 time.monotonic() >= self._virtual_fatal_error_deadline
-                or self._virtual_fatal_error_attempts >= 600
+                or self._virtual_fatal_error_attempts >= 240
             ):
                 self.finish_virtual_fatal_error_verification()
 
@@ -4742,6 +4865,10 @@ class JaneWindow(QMainWindow):
                     if isinstance(item.get("color"), np.ndarray)
                     and item["color"].size
                 ]
+                # Keep the earliest opening-star samples plus the newest
+                # context; never hand an unbounded batch to reveal analysis.
+                if len(pre_roll) > 36:
+                    pre_roll = pre_roll[:12] + pre_roll[-24:]
                 self.begin_aura_reveal_capture(
                     pre_roll_frames=pre_roll,
                     reveal_started_at=result.get("star_capture_started_at"),
