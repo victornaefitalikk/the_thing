@@ -310,7 +310,7 @@ def _get_ocr_engine():
                 params={
                     "EngineConfig.onnxruntime.intra_op_num_threads": 1,
                     "EngineConfig.onnxruntime.inter_op_num_threads": 1,
-                    "log_level": "error",
+                    "Global.log_level": "error",
                 }
             )
     return _OCR_ENGINE
