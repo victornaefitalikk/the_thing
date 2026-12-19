@@ -36,6 +36,8 @@ DEFAULT_LIBRARY = ROOT / "assets" / "aura_library"
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mkv", ".avi", ".mov"}
 GENERIC_VIDEO_STEMS = {"animation", "video", "clip", "recording"}
 MAX_ARCHIVE_VIDEO_BYTES = 256 * 1024 * 1024
+MAX_ARCHIVE_IMAGE_BYTES = 32 * 1024 * 1024
+ARCHIVE_REFERENCE_NAMES = {"star.png", "context.png"}
 SCAN_START_SECONDS = 1.5
 SCAN_END_SECONDS = 14.0
 SAMPLE_INTERVAL_SECONDS = 0.20
@@ -516,22 +518,138 @@ def expand_video_sources(
     return video_paths
 
 
+
+def import_archive_images(source_paths: list[Path], library_dir: Path) -> int:
+    """Save labeled star/context PNGs from ZIP archives into the aura library."""
+    archives = [
+        path for path in source_paths
+        if path.suffix.casefold() == ".zip" and path.is_file()
+    ]
+    if not archives:
+        return 0
+
+    library_dir.mkdir(parents=True, exist_ok=True)
+    catalog = ensure_catalog(library_dir)
+    output_dir = library_dir / "images" / "archive_references"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    saved = 0
+
+    for archive_path in archives:
+        try:
+            with zipfile.ZipFile(archive_path, "r") as archive:
+                for info in archive.infolist():
+                    if info.is_dir() or info.file_size > MAX_ARCHIVE_IMAGE_BYTES:
+                        continue
+                    member = PurePosixPath(info.filename)
+                    if (
+                        not info.filename
+                        or "\\" in info.filename
+                        or "\x00" in info.filename
+                        or member.is_absolute()
+                        or not member.parts
+                        or ".." in member.parts
+                        or member.parts[0].endswith(":")
+                        or member.name.casefold() not in ARCHIVE_REFERENCE_NAMES
+                        or len(member.parts) < 2
+                    ):
+                        continue
+
+                    aura_folder = member.parent.name
+                    if not aura_folder or aura_folder.casefold() == "auras":
+                        continue
+                    name = clean_aura_name(aura_folder).title()
+                    metadata = {
+                        "name": name,
+                        "slug": safe_slug(name),
+                        "tier": None,
+                        "rarity": None,
+                    }
+
+                    encoded = np.frombuffer(archive.read(info), dtype=np.uint8)
+                    image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+                    if image is None or image.size == 0:
+                        print(
+                            f"Skipped unreadable archive image: {info.filename}",
+                            flush=True,
+                        )
+                        continue
+
+                    aura = get_or_create_aura(catalog, metadata)
+                    archive_member = member.as_posix()
+                    aura["images"] = [
+                        item for item in aura.get("images", [])
+                        if not (
+                            item.get("source_archive_name") == archive_path.name
+                            and item.get("source_archive_member") == archive_member
+                        )
+                    ]
+
+                    kind = (
+                        "archive star reference"
+                        if member.name.casefold() == "star.png"
+                        else "archive full-context reference"
+                    )
+                    stem = safe_slug(
+                        f"{archive_path.stem}-{aura['slug']}-{member.stem}"
+                    )
+                    relative = (
+                        Path("images") / "archive_references" / f"{stem}.png"
+                    )
+                    destination = library_dir / relative
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    if not cv2.imwrite(
+                        str(destination),
+                        image,
+                        [cv2.IMWRITE_PNG_COMPRESSION, 3],
+                    ):
+                        print(
+                            f"Could not save archive image: {info.filename}",
+                            flush=True,
+                        )
+                        continue
+
+                    aura["images"].append({
+                        "file": relative.as_posix(),
+                        "kind": kind,
+                        "source_archive_name": archive_path.name,
+                        "source_archive_member": archive_member,
+                    })
+                    saved += 1
+        except (OSError, zipfile.BadZipFile) as exc:
+            print(
+                f"Could not read aura image archive {archive_path.name}: {exc}",
+                flush=True,
+            )
+
+    catalog["updated_at"] = datetime.now(timezone.utc).isoformat()
+    catalog["local_only"] = True
+    catalog["aura_count"] = len(catalog.get("auras", []))
+    catalog["image_count"] = sum(
+        len(aura.get("images", [])) for aura in catalog.get("auras", [])
+    )
+    atomic_write_json(library_dir / "catalog.json", catalog)
+    print(f"Archive aura references saved: {saved}.", flush=True)
+    return saved
+
+
 def import_sources(source_paths: list[Path], library_dir: Path) -> dict:
-    """Import individual videos and/or videos found inside ZIP archives."""
+    """Import ZIP aura images and video cutscenes into the local library."""
+    archive_images = import_archive_images(source_paths, library_dir)
     with tempfile.TemporaryDirectory(prefix="jane-aura-import-") as temporary:
         video_paths = expand_video_sources(
             source_paths,
             Path(temporary),
         )
-        if not video_paths:
-            print("No supported cutscene videos were found.", flush=True)
-            return {
-                "videos": 0,
-                "star_frames": 0,
-                "images_saved": 0,
-                "errors": 0,
-            }
-        return import_videos(video_paths, library_dir)
+        result = import_videos(video_paths, library_dir)
+        result["archive_images_saved"] = archive_images
+        print(
+            "Aura ZIP import finished · "
+            f"{archive_images} archive references · "
+            f"{result.get('star_frames', 0)} video star frames · "
+            f"{result.get('errors', 0)} video errors.",
+            flush=True,
+        )
+        return result
 
 
 def main() -> int:
@@ -550,7 +668,7 @@ def main() -> int:
         print(f"Cutscene import failed: {exc}", file=sys.stderr, flush=True)
         return 1
 
-    return 0 if result["images_saved"] > 0 else 2
+    return 0 if (result["images_saved"] + result.get("archive_images_saved", 0)) > 0 else 2
 
 
 if __name__ == "__main__":

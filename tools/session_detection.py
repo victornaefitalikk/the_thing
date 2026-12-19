@@ -93,17 +93,9 @@ def _load_cutscene_star_templates():
         _default_template_path,
         _extract_star_crop,
         _load_chromatic_star_template,
-        _load_sol_star_template,
     )
 
-    # The user-supplied Sol image is the primary cutscene star silhouette.
-    # Keep the older references as secondary candidates for VFE footage whose
-    # star rendering differs; every candidate still passes the silhouette
-    # validator before it can become the tracked star.
     templates = []
-    sol = _load_sol_star_template()
-    if sol is not None:
-        templates.append(("Sol", sol))
     general_path = _default_template_path()
     if general_path is not None and general_path.is_file():
         image = cv2.imread(str(general_path), cv2.IMREAD_COLOR)
@@ -116,9 +108,6 @@ def _load_cutscene_star_templates():
     if chromatic is not None:
         templates.append(("Chromatic", chromatic))
     return tuple(templates)
-
-
-
 
 
 @lru_cache(maxsize=1)
@@ -212,45 +201,40 @@ def detect_star_cutscene(
         )
     height, width = frame.shape[:2]
 
-    from tools.chromatic_detection import _edge_feature, _match_star
+    from tools.chromatic_detection import _match_star
 
-    templates = _load_cutscene_star_template_features()
+    templates = _load_cutscene_star_templates()
     if not templates:
         result = dict(empty)
         result["reason"] = "No star template is available"
         return result
-
-    # The frame edge map is shared by every reference template for this scan.
-    search_feature = _edge_feature(frame)
 
     # Keep tiny sizes searchable in every phase. Roll UI can be absent from
     # the very first captured frame, so the detector must not depend on a
     # candidate appearing before it starts its timed wide-search phases.
     phase_ratios = {
         "initial_wide": (
-            0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.075,
-            0.10, 0.14, 0.20, 0.28, 0.38, 0.50, 0.62, 0.72, 0.82, 0.90, 0.96, 0.985,
+            0.025, 0.035, 0.045, 0.055, 0.075,
+            0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68,
         ),
         "normal": (
-            0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.06,
-            0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.64, 0.76, 0.86, 0.92, 0.96, 0.985, 0.92, 0.96, 0.985,
+            0.025, 0.035, 0.045, 0.055, 0.06,
+            0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
         ),
         "approach_wide": (
-            0.012, 0.018, 0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
-            0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78, 0.88, 0.94, 0.96, 0.985, 0.985,
+            0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
+            0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78,
         ),
     }.get(search_phase, (
-        0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.06,
-        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.64, 0.76, 0.86,
+        0.025, 0.035, 0.045, 0.055, 0.06,
+        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
     ))
 
     candidates = []
-    for name, template, template_feature in templates:
+    for name, template in templates:
         matches = _match_star(
             frame,
             template,
-            template_feature=template_feature,
-            search_feature=search_feature,
             search_full_frame=True,
             target_height_ratios=phase_ratios,
             return_all_candidates=True,

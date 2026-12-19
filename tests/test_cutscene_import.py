@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 import zipfile
@@ -12,6 +13,7 @@ from tools.import_cutscene_videos import (
     choose_spaced_hits,
     clean_aura_name,
     expand_video_sources,
+    import_archive_images,
     resolve_aura,
     source_video_name,
 )
@@ -65,6 +67,60 @@ class CutsceneImportTests(unittest.TestCase):
                 {video.read_bytes() for video in videos},
                 {b"dark video bytes", b"plasma video bytes"},
             )
+
+    def test_zip_archive_imports_star_and_context_pngs_into_labeled_aura(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive_path = root / "Auras.zip"
+            library = root / "library"
+            star = np.zeros((48, 48, 3), dtype=np.uint8)
+            star[12:36, 12:36] = (30, 90, 230)
+            context = np.full((64, 96, 3), 18, dtype=np.uint8)
+            star_png = cv2.imencode(".png", star)[1].tobytes()
+            context_png = cv2.imencode(".png", context)[1].tobytes()
+
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("Auras/Arcane_Dark/star.png", star_png)
+                archive.writestr("Auras/Arcane_Dark/context.png", context_png)
+                archive.writestr("Auras/desktop.ini", b"ignored")
+
+            saved = import_archive_images([archive_path], library)
+            catalog = json.loads(
+                (library / "catalog.json").read_text(encoding="utf-8")
+            )
+            aura = next(
+                item for item in catalog["auras"]
+                if item["name"] == "Arcane Dark"
+            )
+            stored_files = [
+                library / item["file"] for item in aura["images"]
+            ]
+
+        self.assertEqual(saved, 2)
+        self.assertEqual(len(stored_files), 2)
+        self.assertTrue(all(path.is_file() for path in stored_files))
+
+    def test_reimporting_same_archive_does_not_duplicate_image_records(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive_path = root / "Auras.zip"
+            library = root / "library"
+            frame = np.full((32, 32, 3), 120, dtype=np.uint8)
+            png = cv2.imencode(".png", frame)[1].tobytes()
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("Auras/Plasma/star.png", png)
+
+            import_archive_images([archive_path], library)
+            import_archive_images([archive_path], library)
+            catalog = json.loads(
+                (library / "catalog.json").read_text(encoding="utf-8")
+            )
+            plasma = next(
+                item for item in catalog["auras"]
+                if item["name"] == "Plasma"
+            )
+
+        self.assertEqual(len(plasma["images"]), 1)
 
     def test_video_without_star_contour_still_yields_context_frames(self):
         class FakeCapture:
