@@ -351,6 +351,9 @@ def detect_biome_from_frame(
         "reason": "No biome text found in the lower-right status area.",
         "frame_size": None,
         "roi_size": None,
+        "frame_preview": None,
+        "ocr_preview": None,
+        "binary_preview": None,
     }
     if isinstance(frame_rgb, np.ndarray) and frame_rgb.ndim >= 2:
         result["frame_size"] = [
@@ -361,6 +364,21 @@ def detect_biome_from_frame(
         result["reason"] = "No usable Roblox frame or crop for biome detection."
         return result
     result["roi_size"] = [int(roi.shape[1]), int(roi.shape[0])]
+    result["ocr_preview"] = roi.copy()
+
+    if isinstance(frame_rgb, np.ndarray) and frame_rgb.ndim == 3:
+        height, width = frame_rgb.shape[:2]
+        left = int(round(width * 0.38))
+        top = int(round(height * 0.58))
+        frame_preview = np.ascontiguousarray(frame_rgb[:, :, :3]).copy()
+        cv2.rectangle(
+            frame_preview,
+            (left, top),
+            (max(left, width - 1), max(top, height - 1)),
+            (40, 255, 70),
+            max(2, int(round(width / 700))),
+        )
+        result["frame_preview"] = frame_preview
 
     try:
         ocr_engine = engine if engine is not None else _get_ocr_engine()
@@ -376,7 +394,9 @@ def detect_biome_from_frame(
             255,
             cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
         )
-        ocr_inputs.append(cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR))
+        binary_preview = cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR)
+        result["binary_preview"] = binary_preview.copy()
+        ocr_inputs.append(binary_preview)
     except Exception as exc:
         result["reason"] = f"OCR initialization failed: {exc}"[:220]
         return result
