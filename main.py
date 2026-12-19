@@ -20,6 +20,7 @@ import numpy as np
 from pathlib import Path
 
 from PySide6.QtCore import (
+    QEvent,
     QEasingCurve,
     QPointF,
     QRectF,
@@ -1205,6 +1206,7 @@ class AmbientBackground(QWidget):
         self._pointer_position = QPointF(-10000.0, -10000.0)
 
         self._bubble_source = QPixmap(str(BASE_DIR / "bubbleas.png"))
+        self._bubble_scaled_cache = {}
         if not self._bubble_source.isNull():
             tinted_bubbles = QPixmap(self._bubble_source.size())
             tinted_bubbles.fill(Qt.transparent)
@@ -1221,12 +1223,10 @@ class AmbientBackground(QWidget):
             tint_painter.end()
             self._bubble_source = tinted_bubbles
 
-        # Keep the ambience smooth without repainting continuously when Jane
-        # is hidden. The bubble image is scaled only once, when each bubble spawns.
+        # Render the ambient scene at a deliberate 10 FPS. Particle motion
+        # uses elapsed time and sub-pixel positions so it remains fluid.
         self._animation_timer = QTimer(self)
-        # Slow underwater motion remains smooth at 15 FPS while reducing
-        # the cost of repainting the entire background when Jane is idle.
-        self._animation_timer.setInterval(66)
+        self._animation_timer.setInterval(100)
         self._animation_timer.timeout.connect(self._advance_ambience)
 
     @staticmethod
@@ -1368,6 +1368,8 @@ class AmbientBackground(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._last_animation_tick = time.monotonic()
+        if not self._clock_timer.isActive():
+            self._clock_timer.start()
         if self._daylight_level <= 0.05 and not self._fish_particles:
             self._spawn_fish()
             self._spawn_fish()
@@ -1377,6 +1379,7 @@ class AmbientBackground(QWidget):
 
     def hideEvent(self, event):
         self._animation_timer.stop()
+        self._clock_timer.stop()
         super().hideEvent(event)
 
     def set_time_mode(self, mode):
@@ -1409,23 +1412,26 @@ class AmbientBackground(QWidget):
             return
 
         size = random.randint(14, 31)
-        bubble_pixmap = self._bubble_source.scaled(
-            size,
-            size,
-            Qt.KeepAspectRatio,
-            Qt.SmoothTransformation,
-        )
-        if bubble_pixmap.isNull():
-            return
+        bubble_pixmap = self._bubble_scaled_cache.get(size)
+        if bubble_pixmap is None:
+            bubble_pixmap = self._bubble_source.scaled(
+                size,
+                size,
+                Qt.KeepAspectRatio,
+                Qt.SmoothTransformation,
+            )
+            if bubble_pixmap.isNull():
+                return
+            self._bubble_scaled_cache[size] = bubble_pixmap
 
         self._bubble_particles.append({
             "base_x": random.uniform(0.04, 0.96) * max(1, self.width()),
             "y": float(self.height() + size),
             "size": size,
             "pixmap": bubble_pixmap,
-            "speed": random.uniform(17.0, 34.0),
-            "drift": random.uniform(5.0, 17.0),
-            "wobble": random.uniform(0.55, 1.05),
+            "speed": random.uniform(14.0, 24.0),
+            "drift": random.uniform(4.0, 11.0),
+            "wobble": random.uniform(0.32, 0.58),
             "phase": random.uniform(0.0, math.tau),
             "age": 0.0,
             "opacity": random.uniform(0.28, 0.46),
@@ -1750,11 +1756,11 @@ class AmbientBackground(QWidget):
                 return (
                     surface_depth * 0.56
                     + math.sin(progress * math.tau * 1.65
-                               + self._animation_elapsed * 0.62
-                               + phase_offset) * surface_depth * 0.10
+                               + self._animation_elapsed * 0.84
+                               + phase_offset) * surface_depth * 0.15
                     + math.sin(progress * math.tau * 3.1
-                               - self._animation_elapsed * 0.38
-                               + phase_offset * 0.7) * surface_depth * 0.035
+                               - self._animation_elapsed * 0.52
+                               + phase_offset * 0.7) * surface_depth * 0.055
                 )
 
             # Show only a handful of tiny glints at the very top.
@@ -1775,8 +1781,8 @@ class AmbientBackground(QWidget):
             )
             for index, (position, length_ratio, phase) in enumerate(glints):
                 sway = math.sin(
-                    self._animation_elapsed * 0.34 + phase
-                ) * max(1.5, width * 0.0025)
+                    self._animation_elapsed * 0.46 + phase
+                ) * max(2.0, width * 0.004)
                 center_x = width * position + sway
                 half_length = max(5.0, width * length_ratio * 0.5)
                 start_x = max(0.0, center_x - half_length)
@@ -1804,8 +1810,8 @@ class AmbientBackground(QWidget):
             )
             for index, position in enumerate((0.23, 0.77)):
                 drift = math.sin(
-                    self._animation_elapsed * 0.25 + index * 1.7
-                ) * 2.0
+                    self._animation_elapsed * 0.34 + index * 1.7
+                ) * 3.0
                 x = width * position + drift
                 tiny = QPainterPath()
                 tiny_length = max(3.0, width * 0.005)
@@ -1827,7 +1833,7 @@ class AmbientBackground(QWidget):
             ]
             for top_x, bottom_x, bottom_y, top_width, bottom_width, alpha, phase in rays:
                 pulse = 0.5 + 0.5 * math.sin(
-                    self._animation_elapsed * (math.tau / 8.5) + phase
+                    self._animation_elapsed * (math.tau / 6.5) + phase
                 )
                 spread = 0.78 + 0.42 * pulse
                 top_center = width * top_x
@@ -2355,6 +2361,11 @@ class JaneWindow(QMainWindow):
         self._performance_cpu_percent = 0.0
         self._performance_last_wall = time.monotonic()
         self._performance_last_process = time.process_time()
+        self._app_minimized = False
+        self._minimized_monitoring_was_active = False
+        self._suspended_ui_timers = []
+        self._deferred_update_check = False
+        self._aura_recognition_generation = self._scan_generation
         self.cutscene_import_process = None
         self._cutscene_import_summary = ""
         self._custom_aura_summary = ""
@@ -3967,6 +3978,7 @@ class JaneWindow(QMainWindow):
 
         worker = FunctionWorker(recognize_full_reveal)
         self._aura_recognition_worker = worker
+        self._aura_recognition_generation = self._scan_generation
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
@@ -4168,6 +4180,12 @@ class JaneWindow(QMainWindow):
 
     def on_aura_recognition_finished(self, result):
         self._aura_recognition_worker = None
+        if (
+            self._app_minimized
+            or not self.monitoring_active
+            or self._aura_recognition_generation != self._scan_generation
+        ):
+            return
         if result is None:
             self.publish_detection_debug_result({
                 "name": None,
@@ -4435,6 +4453,12 @@ class JaneWindow(QMainWindow):
 
     def on_aura_recognition_failed(self, message):
         self._aura_recognition_worker = None
+        if (
+            self._app_minimized
+            or not self.monitoring_active
+            or self._aura_recognition_generation != self._scan_generation
+        ):
+            return
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_frames = []
@@ -4781,10 +4805,14 @@ class JaneWindow(QMainWindow):
                     self._registered_hotkeys.append(hotkey_id)
 
             if self._registered_hotkeys:
-                self.hotkey_poll_timer = QTimer(self)
-                self.hotkey_poll_timer.setInterval(25)
-                self.hotkey_poll_timer.timeout.connect(self.poll_global_hotkeys)
-                self.hotkey_poll_timer.start()
+                if not hasattr(self, "hotkey_poll_timer"):
+                    self.hotkey_poll_timer = QTimer(self)
+                    self.hotkey_poll_timer.setInterval(25)
+                    self.hotkey_poll_timer.timeout.connect(
+                        self.poll_global_hotkeys
+                    )
+                if not self.hotkey_poll_timer.isActive():
+                    self.hotkey_poll_timer.start()
 
             if len(self._registered_hotkeys) == 2:
                 self.hotkey_hint.setText("F7  Start    ·    F8  Stop")
@@ -5216,6 +5244,11 @@ class JaneWindow(QMainWindow):
                 self.update_check_timer.stop()
 
     def check_for_updates(self, manual=False):
+        if self._app_minimized:
+            if not manual:
+                self._deferred_update_check = True
+            return
+
         if self._update_check_worker is not None:
             if manual:
                 QMessageBox.information(
@@ -6161,6 +6194,88 @@ class JaneWindow(QMainWindow):
 
         layout.addWidget(card, 1)
         return page
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._handle_minimized_state(self.isMinimized())
+
+    def _handle_minimized_state(self, minimized):
+        """Suspend recurring work while minimized and restore it on show."""
+        minimized = bool(minimized)
+        if minimized == self._app_minimized:
+            return
+
+        if minimized:
+            self._app_minimized = True
+            self._minimized_monitoring_was_active = self.monitoring_active
+            self._suspended_ui_timers = []
+            detection_timers = (
+                getattr(self, "roll_detection_timer", None),
+                getattr(self, "star_scan_capture_timer", None),
+                getattr(self, "aura_capture_timer", None),
+                getattr(self, "hotkey_poll_timer", None),
+            )
+            for timer in self.findChildren(QTimer):
+                if any(timer is item for item in detection_timers):
+                    continue
+                if not timer.isActive():
+                    continue
+                self._suspended_ui_timers.append((
+                    timer,
+                    timer.isSingleShot(),
+                    timer.interval(),
+                    max(1, timer.remainingTime()),
+                ))
+                timer.stop()
+
+            if self.monitoring_active:
+                self.stop_monitoring()
+                self.set_monitor_status("Paused while Jane is minimized")
+                self.set_star_detection_status(
+                    "STAR SCAN PAUSED · Jane is minimized."
+                )
+
+            if hasattr(self, "hotkey_poll_timer"):
+                self.hotkey_poll_timer.stop()
+            if self._hotkey_user32 is not None:
+                for hotkey_id in self._registered_hotkeys:
+                    self._hotkey_user32.UnregisterHotKey(None, hotkey_id)
+            self._registered_hotkeys.clear()
+            self.capture_thread_pool.clear()
+            self._performance_last_wall = time.monotonic()
+            self._performance_last_process = time.process_time()
+            return
+
+        self._app_minimized = False
+        now = time.monotonic()
+        self._performance_last_wall = now
+        self._performance_last_process = time.process_time()
+        if self.ambient_background is not None:
+            self.ambient_background._last_animation_tick = now
+
+        suspended = self._suspended_ui_timers
+        self._suspended_ui_timers = []
+        for timer, single_shot, interval, remaining in suspended:
+            if timer.isActive():
+                continue
+            if single_shot:
+                timer.start(max(1, remaining))
+            else:
+                timer.start(max(1, interval))
+
+        if sys.platform == "win32":
+            self.register_global_hotkeys()
+
+        if self._minimized_monitoring_was_active:
+            self._minimized_monitoring_was_active = False
+            self.start_monitoring()
+
+        if self._deferred_update_check and self._auto_updates_enabled:
+            self._deferred_update_check = False
+            QTimer.singleShot(1000, self.check_for_updates)
+        else:
+            self._deferred_update_check = False
 
     def closeEvent(self, event):
         self.stop_monitoring()
