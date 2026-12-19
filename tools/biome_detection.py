@@ -308,21 +308,21 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
 
-def _ocr_engine_params() -> dict:
-    """Return a lightweight English OCR configuration for biome labels."""
+def _ocr_engine_params(engine_type, model_type, ocr_version) -> dict:
+    """Return a lightweight English OCR config using RapidOCR's enum values."""
     return {
-        "Det.engine_type": "onnxruntime",
+        "Det.engine_type": engine_type.ONNXRUNTIME,
         "Det.lang_type": "multi",
-        "Det.model_type": "small",
-        "Det.ocr_version": "PP-OCRv6",
+        "Det.model_type": model_type.SMALL,
+        "Det.ocr_version": ocr_version.PPOCRV6,
         "Det.thresh": 0.25,
         "Det.box_thresh": 0.35,
         "Det.unclip_ratio": 1.8,
         "Det.use_dilation": True,
-        "Rec.engine_type": "onnxruntime",
+        "Rec.engine_type": engine_type.ONNXRUNTIME,
         "Rec.lang_type": "en",
-        "Rec.model_type": "small",
-        "Rec.ocr_version": "PP-OCRv6",
+        "Rec.model_type": model_type.SMALL,
+        "Rec.ocr_version": ocr_version.PPOCRV6,
         "Global.max_side_len": 2400,
         "Global.text_score": 0.35,
         "Global.log_level": "error",
@@ -338,14 +338,16 @@ def _get_ocr_engine():
     with _OCR_ENGINE_LOCK:
         if _OCR_ENGINE is None:
             try:
-                from rapidocr import RapidOCR
+                from rapidocr import EngineType, ModelType, OCRVersion, RapidOCR
             except ImportError as exc:
                 raise RuntimeError(
                     "Biome OCR is not installed or a dependency is missing "
                     f"({exc}). Run: "
                     "py -3.14 -m pip install -r requirements.txt"
                 ) from exc
-            _OCR_ENGINE = RapidOCR(params=_ocr_engine_params())
+            _OCR_ENGINE = RapidOCR(
+                params=_ocr_engine_params(EngineType, ModelType, OCRVersion)
+            )
     return _OCR_ENGINE
 
 
