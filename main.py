@@ -934,7 +934,7 @@ def find_roll_button_match(screen_image, template, display_scale=1.0):
         best_score = max(best_score, float(maximum))
         # Once a scale produces a near-perfect match, evaluating larger
         # scales cannot materially improve the detection decision.
-        if best_score >= 0.985:
+        if best_score >= 0.93:
             break
 
     return best_score >= 0.76, best_score
@@ -1473,8 +1473,8 @@ class AmbientBackground(QWidget):
         night_amount = 1.0 - self._daylight_level
         if night_amount > 0.05 and not self._abyssal_source.isNull():
             self._abyssal_afterimage_spawn_elapsed += delta
-            if self._abyssal_afterimage_spawn_elapsed >= 0.10:
-                self._abyssal_afterimage_spawn_elapsed %= 0.10
+            if self._abyssal_afterimage_spawn_elapsed >= 0.20:
+                self._abyssal_afterimage_spawn_elapsed %= 0.20
                 breathing = 1.0 + 0.014 * math.sin(
                     self._animation_elapsed * 0.17
                 )
@@ -1486,8 +1486,8 @@ class AmbientBackground(QWidget):
                     "scale": breathing,
                     "age": 0.0,
                     # Let each trail linger and fade away gradually.
-                    "duration": 2.00,
-                    "opacity": 0.042 * night_amount,
+                    "duration": 1.50,
+                    "opacity": 0.048 * night_amount,
                 })
             for afterimage in self._abyssal_afterimages:
                 afterimage["age"] += delta
@@ -2106,7 +2106,6 @@ class AmbientBackground(QWidget):
                 max(0.0, (y + size) / max(1.0, height * 0.22)),
             )
             night_visibility = 1.0 - night_amount * 0.38
-            painter.save()
             painter.setOpacity(
                 bubble["opacity"] * fade_in * fade_out * night_visibility
             )
@@ -2114,7 +2113,6 @@ class AmbientBackground(QWidget):
                 QPointF(x - size / 2.0, y - size / 2.0),
                 bubble["pixmap"],
             )
-            painter.restore()
         painter.end()
 
 
