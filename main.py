@@ -1192,8 +1192,8 @@ class AmbientBackground(QWidget):
         self._abyssal_shard_center_offset = 0.0
         self._abyssal_scaled_size = (0, 0)
         self._abyssal_afterimages = []
-        self._ambient_base_cache_key = None
-        self._ambient_base_cache = QPixmap()
+        self._ambient_base_cache = {}
+        self._sunlight_layer_cache = {}
         self._abyssal_afterimage_spawn_elapsed = 0.0
 
         # A small school of fish swims through the scene at night. A few
@@ -1621,16 +1621,21 @@ class AmbientBackground(QWidget):
         daylight,
         warmth,
     ):
-        """Draw a cached static water-gradient layer; rebuild only on changes."""
+        """Draw a quantized, cached background; never rebuild it per frame."""
         device_ratio = max(0.5, float(self.devicePixelRatioF()))
+        daylight_bucket = round(max(0.0, min(1.0, daylight)) * 10)
+        warmth_bucket = round(max(0.0, min(1.0, warmth)) * 10)
+        daylight = daylight_bucket / 10.0
+        warmth = warmth_bucket / 10.0
         cache_key = (
             width,
             height,
             round(device_ratio, 3),
-            round(daylight, 4),
-            round(warmth, 4),
+            daylight_bucket,
+            warmth_bucket,
         )
-        if cache_key != self._ambient_base_cache_key:
+        cache = self._ambient_base_cache.get(cache_key)
+        if cache is None:
             cache = QPixmap(
                 max(1, round(width * device_ratio)),
                 max(1, round(height * device_ratio)),
@@ -1727,11 +1732,155 @@ class AmbientBackground(QWidget):
                 base_painter.fillRect(bounds, lower)
 
             base_painter.end()
-            self._ambient_base_cache = cache
-            self._ambient_base_cache_key = cache_key
+            self._ambient_base_cache[cache_key] = cache
+            while len(self._ambient_base_cache) > 12:
+                self._ambient_base_cache.pop(next(iter(self._ambient_base_cache)))
 
-        if not self._ambient_base_cache.isNull():
-            painter.drawPixmap(QPointF(0.0, 0.0), self._ambient_base_cache)
+        painter.drawPixmap(QPointF(0.0, 0.0), cache)
+
+    def _draw_cached_sunlight_layer(
+        self,
+        painter,
+        width,
+        height,
+        daylight,
+        warmth,
+    ):
+        """Bake all expensive sun beams/pools into a reusable transparent layer."""
+        if daylight <= 0.02:
+            return
+
+        device_ratio = max(0.5, float(self.devicePixelRatioF()))
+        daylight_bucket = round(max(0.0, min(1.0, daylight)) * 5)
+        warmth_bucket = round(max(0.0, min(1.0, warmth)) * 5)
+        daylight_level = daylight_bucket / 5.0
+        warmth_level = warmth_bucket / 5.0
+        cache_key = (
+            width,
+            height,
+            round(device_ratio, 3),
+            daylight_bucket,
+            warmth_bucket,
+        )
+        layer = self._sunlight_layer_cache.get(cache_key)
+        if layer is None:
+            layer = QPixmap(
+                max(1, round(width * device_ratio)),
+                max(1, round(height * device_ratio)),
+            )
+            layer.setDevicePixelRatio(device_ratio)
+            layer.fill(Qt.transparent)
+            layer_painter = QPainter(layer)
+
+            rays = (
+                (0.18, 0.36, 0.83, 0.0045, 0.052, 46, 0.0),
+                (0.52, 0.61, 0.96, 0.0055, 0.066, 54, 1.15),
+                (0.84, 0.86, 0.78, 0.0040, 0.050, 42, 2.1),
+            )
+            # The expensive gradients are rasterized once for each palette
+            # bucket. A gentle whole-layer pulse preserves visible movement.
+            for (
+                top_x,
+                bottom_x,
+                bottom_y,
+                top_width,
+                bottom_width,
+                alpha,
+                _phase,
+            ) in rays:
+                top_center = width * top_x
+                bottom_center = width * bottom_x
+                top_y = max(25.0, height * 0.038) * 0.56
+                top_half = width * top_width * 0.98
+                bottom_half = width * bottom_width * 0.98
+                end_y = height * bottom_y
+                bottom_point = QPointF(bottom_center, end_y)
+                beam_polygon = QPolygonF([
+                    QPointF(top_center - top_half, top_y),
+                    QPointF(top_center + top_half, top_y),
+                    QPointF(bottom_center + bottom_half, end_y),
+                    QPointF(bottom_center - bottom_half, end_y),
+                ])
+
+                beam_gradient = QLinearGradient(
+                    QPointF(top_center, top_y),
+                    bottom_point,
+                )
+                beam_alpha = int(alpha * daylight_level * 0.94)
+                beam_top = _mix_color(
+                    QColor(178, 244, 250),
+                    QColor(255, 202, 149),
+                    warmth_level,
+                )
+                beam_middle = _mix_color(
+                    QColor(109, 215, 239),
+                    QColor(218, 157, 116),
+                    warmth_level,
+                )
+                beam_top.setAlpha(beam_alpha)
+                beam_middle.setAlpha(beam_alpha // 2)
+                beam_gradient.setColorAt(0.0, beam_top)
+                beam_gradient.setColorAt(0.48, beam_middle)
+                beam_gradient.setColorAt(1.0, QColor(114, 224, 245, 4))
+                layer_painter.setPen(Qt.NoPen)
+                layer_painter.setBrush(beam_gradient)
+                layer_painter.drawPolygon(beam_polygon)
+
+                pool_radius = max(54.0, width * 0.085) * 0.98
+                pool = QRadialGradient(bottom_point, pool_radius)
+                pool_core = _mix_color(
+                    QColor(194, 249, 255),
+                    QColor(255, 204, 158),
+                    warmth_level,
+                )
+                pool_mid = _mix_color(
+                    QColor(116, 226, 246),
+                    QColor(232, 157, 105),
+                    warmth_level,
+                )
+                pool_edge = _mix_color(
+                    QColor(58, 177, 211),
+                    QColor(190, 111, 70),
+                    warmth_level,
+                )
+                pool_core.setAlpha(
+                    round((58 + 14 * warmth_level) * daylight_level)
+                )
+                pool_mid.setAlpha(
+                    round((34 + 9 * warmth_level) * daylight_level)
+                )
+                pool_edge.setAlpha(
+                    round((12 + 6 * warmth_level) * daylight_level)
+                )
+                pool.setColorAt(0.0, pool_core)
+                pool.setColorAt(0.28, pool_mid)
+                pool.setColorAt(0.68, pool_edge)
+                pool.setColorAt(1.0, QColor(58, 177, 211, 0))
+                layer_painter.fillRect(
+                    QRectF(
+                        bottom_center - pool_radius,
+                        end_y - pool_radius * 0.5,
+                        pool_radius * 2.0,
+                        pool_radius,
+                    ),
+                    pool,
+                )
+
+            layer_painter.end()
+            self._sunlight_layer_cache[cache_key] = layer
+            while len(self._sunlight_layer_cache) > 10:
+                self._sunlight_layer_cache.pop(
+                    next(iter(self._sunlight_layer_cache))
+                )
+
+        pulse = 0.94 + 0.06 * math.sin(
+            self._animation_elapsed * (math.tau / 6.5)
+        )
+        sway = math.sin(self._animation_elapsed * 0.18) * 1.5
+        painter.save()
+        painter.setOpacity(pulse)
+        painter.drawPixmap(QPointF(sway, 0.0), layer)
+        painter.restore()
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -1827,92 +1976,15 @@ class AmbientBackground(QWidget):
                 ))
                 painter.drawPath(tiny)
 
-            # Light pools spread where each beam reaches deeper water.
-            rays = [
-                (0.18, 0.36, 0.83, 0.0045, 0.052, 46, 0.0),
-                (0.52, 0.61, 0.96, 0.0055, 0.066, 54, 1.15),
-                (0.84, 0.86, 0.78, 0.0040, 0.050, 42, 2.1),
-            ]
-            for top_x, bottom_x, bottom_y, top_width, bottom_width, alpha, phase in rays:
-                pulse = 0.5 + 0.5 * math.sin(
-                    self._animation_elapsed * (math.tau / 6.5) + phase
-                )
-                spread = 0.78 + 0.42 * pulse
-                top_center = width * top_x
-                bottom_center = width * bottom_x
-                top_y = surface_wave(top_center)
-                top_half = width * top_width * spread
-                bottom_half = width * bottom_width * spread
-                end_y = height * bottom_y
-                bottom_point = QPointF(bottom_center, end_y)
-
-                # Correctly ordered trapezoid: narrow at the surface, wider below.
-                beam_polygon = QPolygonF([
-                    QPointF(top_center - top_half, top_y),
-                    QPointF(top_center + top_half, top_y),
-                    QPointF(bottom_center + bottom_half, end_y),
-                    QPointF(bottom_center - bottom_half, end_y),
-                ])
-                beam_gradient = QLinearGradient(
-                    QPointF(top_center, top_y),
-                    bottom_point,
-                )
-                beam_alpha = int(
-                    alpha * daylight * (0.76 + 0.24 * pulse)
-                )
-                beam_top = _mix_color(
-                    QColor(178, 244, 250),
-                    QColor(255, 202, 149),
-                    warmth,
-                )
-                beam_middle = _mix_color(
-                    QColor(109, 215, 239),
-                    QColor(218, 157, 116),
-                    warmth,
-                )
-                beam_top.setAlpha(beam_alpha)
-                beam_middle.setAlpha(beam_alpha // 2)
-                beam_gradient.setColorAt(0.0, beam_top)
-                beam_gradient.setColorAt(0.48, beam_middle)
-                beam_gradient.setColorAt(1.0, QColor(114, 224, 245, 4))
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(beam_gradient)
-                painter.drawPolygon(beam_polygon)
-
-                # Bright, soft caustic glow where the sunlight hits the water below.
-                pool_radius = max(54.0, width * 0.085) * (0.86 + 0.18 * pulse)
-                pool = QRadialGradient(bottom_point, pool_radius)
-                pool_core = _mix_color(
-                    QColor(194, 249, 255),
-                    QColor(255, 204, 158),
-                    warmth,
-                )
-                pool_mid = _mix_color(
-                    QColor(116, 226, 246),
-                    QColor(232, 157, 105),
-                    warmth,
-                )
-                pool_edge = _mix_color(
-                    QColor(58, 177, 211),
-                    QColor(190, 111, 70),
-                    warmth,
-                )
-                pool_core.setAlpha(round((58 + 14 * warmth) * daylight))
-                pool_mid.setAlpha(round((34 + 9 * warmth) * daylight))
-                pool_edge.setAlpha(round((12 + 6 * warmth) * daylight))
-                pool.setColorAt(0.0, pool_core)
-                pool.setColorAt(0.28, pool_mid)
-                pool.setColorAt(0.68, pool_edge)
-                pool.setColorAt(1.0, QColor(58, 177, 211, 0))
-                painter.fillRect(
-                    QRectF(
-                        bottom_center - pool_radius,
-                        end_y - pool_radius * 0.5,
-                        pool_radius * 2.0,
-                        pool_radius,
-                    ),
-                    pool,
-                )
+            # Sunbeams and caustic pools are rendered once into a cached
+            # transparent layer. Each animation frame only blits that image.
+            self._draw_cached_sunlight_layer(
+                painter,
+                width,
+                height,
+                daylight,
+                warmth,
+            )
         if night_amount > 0.02:
             # The Abyssal is a three-shard assembly with one shared,
             # invisible center block. The block defines the pivot; all three
