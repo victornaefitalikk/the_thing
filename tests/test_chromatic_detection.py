@@ -12,6 +12,7 @@ from tools.chromatic_detection import (
     _make_star_mask,
     _load_sol_star_template,
     _sample_star_rgb,
+    detect_chromatic_center_color,
     detect_chromatic_star,
 )
 
@@ -493,6 +494,116 @@ class ChromaticDetectionTests(unittest.TestCase):
             minimum_template_score=0.20,
         )
         self.assertIsNone(result)
+
+    def test_center_color_sequence_detects_chromatic_without_template(self):
+        hues = range(0, 72, 4)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        frames = make_frames(colors)
+        result = detect_chromatic_center_color(
+            frames,
+            frame_times=[index * 0.025 for index in range(len(frames))],
+            include_diagnostics=True,
+        )
+
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["name"], "Chromatic")
+        self.assertEqual(
+            result["recognition_basis"],
+            "chromatic_center_color_sequence",
+        )
+        self.assertEqual(result["center_color_samples"], len(frames))
+        self.assertGreaterEqual(result["hue_span"], 35.0)
+        self.assertGreaterEqual(result["rgb_color_shift"], 72.0)
+
+    def test_center_color_sequence_rejects_static_color_and_brightness_pulses(self):
+        frames = make_frames([
+            (0, 110, 0),
+            (0, 220, 0),
+            (0, 150, 0),
+            (0, 255, 0),
+            (0, 125, 0),
+            (0, 190, 0),
+        ])
+        result = detect_chromatic_center_color(
+            frames,
+            include_diagnostics=True,
+        )
+
+        self.assertFalse(result["detected"], result)
+        self.assertFalse(result["chromatic_candidate"], result)
+        self.assertLess(result["hue_span"], 22.0)
+
+    def test_center_color_sequence_ignores_off_center_color_cycle(self):
+        hues = range(0, 72, 4)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        frames = []
+        for color in colors:
+            frame = np.full((360, 640, 3), 18, dtype=np.uint8)
+            star = make_star_image(
+                size=180,
+                color=color,
+                background=(18, 18, 18),
+                radius=58,
+            )
+            frame[35:215, 405:585] = star
+            frames.append(frame)
+
+        result = detect_chromatic_center_color(
+            frames,
+            include_diagnostics=True,
+        )
+        self.assertFalse(result["detected"], result)
+        self.assertEqual(result["center_color_samples"], 0)
+
+    def test_center_color_sequence_ignores_frames_after_star_disappears(self):
+        hues = range(0, 80, 4)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        frames = make_frames(colors)
+        hidden_frame = np.full_like(frames[0], 18)
+        frames.extend([hidden_frame.copy() for _ in range(60)])
+
+        result = detect_chromatic_center_color(
+            frames,
+            include_diagnostics=True,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["center_color_samples"], len(colors))
+
+    def test_partial_center_color_sweep_is_held_as_chromatic_candidate(self):
+        hues = (0, 6, 12, 18, 24, 30)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        result = detect_chromatic_center_color(
+            make_frames(colors),
+            include_diagnostics=True,
+        )
+
+        self.assertFalse(result["detected"], result)
+        self.assertTrue(result["chromatic_candidate"], result)
+        self.assertGreaterEqual(result["rgb_color_shift"], 48.0)
 
     def test_missing_template_does_not_claim_a_match(self):
         frames = make_frames([
