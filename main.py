@@ -515,6 +515,9 @@ _DXCAM_LAST_FRAME_TIMESTAMP = None
 # Temporary diagnostic: bypass DXcam while isolating monitoring-time RAM growth.
 _DXCAM_MEMORY_DIAGNOSTIC_BYPASS = True
 
+# Temporary diagnostic: keep frame capture active but skip continuous star analysis.
+_STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS = True
+
 
 def _stop_dxcam_stream(release=False):
     """Stop the shared DXGI stream, optionally releasing its camera."""
@@ -3988,7 +3991,10 @@ class JaneWindow(QMainWindow):
         self.aura_capture_timer.stop()
         self.update_start_button()
         self.set_star_detection_status(
-            "STAR SCAN ACTIVE · building a stable gameplay baseline, then watching the center."
+            "MEMORY TEST ACTIVE · frame capture on, star analysis paused."
+        )
+        self.aura_result_label.setText(
+            "Memory isolation test: capturing Roblox frames; star analysis is temporarily paused."
         )
         self.set_monitor_status("Looking for the Roblox window…")
         self.star_scan_capture_timer.start()
@@ -4507,6 +4513,12 @@ class JaneWindow(QMainWindow):
 
     def scan_for_roll_button(self):
         """Compare the fixed center against a rolling pre-star gameplay baseline."""
+        # Keep the 30 FPS capture path and bounded pre-roll buffer running, but
+        # remove template matching, per-frame color checks, and scan workers
+        # from this diagnostic pass. This separates capture retention from
+        # continuous image-analysis allocations.
+        if _STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS:
+            return
         if (
             not self.monitoring_active or self._roll_scan_worker is not None
             or self._aura_reveal_pending or self._virtual_fatal_error_pending
