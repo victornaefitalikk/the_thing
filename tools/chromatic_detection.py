@@ -599,7 +599,7 @@ def inspect_star_frame(
     result = {
         "detected": False, "reason": "No usable frame",
         "template_score": 0.0, "box": None, "rgb": None,
-        "hue": None, "saturation": None, "annotated": None, "crop": None,
+        "hue": None, "saturation": None, "annotated": None, "crop": None, "overlay_label": None,
     }
     if not isinstance(frame, np.ndarray) or frame.size == 0:
         return result
@@ -679,14 +679,20 @@ def inspect_star_frame(
         "box": tuple(int(value) for value in box),
         "crop": crop,
     })
+    accepted = score >= MINIMUM_STAR_TEMPLATE_SCORE
+    overlay_color = (70, 235, 145) if accepted else (245, 165, 70)
+    overlay_label = (
+        f"STAR {score:.1%}" if accepted else f"CANDIDATE {score:.1%}"
+    )
+    result["overlay_label"] = overlay_label
     cv2.rectangle(
         annotated, (x, y), (x + width, y + height),
-        (70, 235, 145), max(2, round(min(frame.shape[:2]) / 300)),
+        overlay_color, max(2, round(min(frame.shape[:2]) / 300)),
     )
     cv2.putText(
-        annotated, f"STAR {score:.1%}", (x, max(22, y - 10)),
+        annotated, overlay_label, (x, max(22, y - 10)),
         cv2.FONT_HERSHEY_SIMPLEX, max(0.55, min(frame.shape[:2]) / 1000.0),
-        (70, 235, 145), 2, cv2.LINE_AA,
+        overlay_color, 2, cv2.LINE_AA,
     )
     # Inspect star should report a white opening star even when its pixels
     # have too little saturation to define a meaningful hue.
