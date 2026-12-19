@@ -113,10 +113,21 @@ class FunctionWorker(QRunnable):
 
     @Slot()
     def run(self):
+        # QRunnable instances can outlive the work they execute while Qt
+        # finishes delivering queued signals. Release the callable immediately
+        # and keep its captured frame/window references only for this run.
+        function = self.function
+        self.function = None
+        result = None
         try:
-            self.signals.finished.emit(self.function())
+            result = function()
+            self.signals.finished.emit(result)
         except Exception as exc:
             self.signals.failed.emit(str(exc))
+        finally:
+            function = None
+            result = None
+            self.function = None
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -4076,8 +4087,9 @@ class JaneWindow(QMainWindow):
             # frame with the last stable, star-free gameplay reference. This
             # also catches a star that appears a little after the first fade.
             for index, record in enumerate(buffered_records):
-                record_rgb = frame_rgb_for_analysis(record)
-                center_color = detect_center_star_color(record_rgb)
+                # The obscuration gate works on the already-retained grayscale
+                # frame. Run it first so ordinary gameplay frames never incur
+                # a full-resolution BGRA->RGB conversion or center-color scan.
                 obscuration = detect_cutscene_obscuration(record["gray"])
                 # A color patch alone is never enough: the reveal must also
                 # hide the surrounding gameplay and HUD in this same frame.
@@ -4085,6 +4097,10 @@ class JaneWindow(QMainWindow):
                     continue
 
                 cutscene_obscured_seen = True
+                record_rgb = frame_rgb_for_analysis(record)
+                if not isinstance(record_rgb, np.ndarray) or record_rgb.size == 0:
+                    continue
+                center_color = detect_center_star_color(record_rgb)
                 if center_color.get("detected"):
                     center_candidate_seen = True
                     if baseline_hold_started_at is None:
