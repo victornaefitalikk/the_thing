@@ -1000,13 +1000,137 @@ class AuraReferenceLibrary:
 
 
     def recognize(self, frames: list[np.ndarray]) -> dict | None:
-        """Assign an aura only after a consistent multi-frame visual match.
+        """Identify an aura from the color at the fixed center of each frame.
 
-        The center-color nearest-neighbor method is kept for diagnostics, but
-        it must never assign an aura name by itself. A name requires star
-        geometry, stable image-reference votes, a sufficient visual score,
-        and separation from the runner-up.
+        The reveal star is always centered. No location grid, contour matching,
+        geometry detector, or full-screen image comparison is used here.
+        Weak or ambiguous color matches remain unidentified.
         """
         if not self.ready or len(frames) < 4:
             return None
-        return self._recognize_image_references(frames)
+
+        star_references: dict[int, list[list[int]]] = {}
+        for aura_index, aura in enumerate(self.auras):
+            samples = []
+            for reference in aura.get("references", []):
+                kind = str(reference.get("kind") or "").casefold()
+                if "context" in kind or not (
+                    "star crop" in kind or "star reference" in kind
+                ):
+                    continue
+                for color in reference.get("center_color_samples") or []:
+                    if isinstance(color, (list, tuple)) and len(color) >= 3:
+                        samples.append([int(value) for value in color[:3]])
+            if samples:
+                star_references[aura_index] = samples
+        if not star_references:
+            return None
+
+        per_frame = []
+        for frame in frames:
+            if (
+                not isinstance(frame, np.ndarray) or frame.size == 0
+                or frame.ndim != 3 or frame.shape[2] < 3
+            ):
+                continue
+            hsv_frame = cv2.cvtColor(frame[:, :, :3], cv2.COLOR_RGB2HSV)
+            observed_samples = _center_color_samples_from_hsv(
+                hsv_frame, fractions=(0.025, 0.04, 0.06), center=(0.5, 0.5)
+            )
+            visible_samples = [
+                sample for sample in observed_samples
+                if int(sample[2]) >= 72
+                or (int(sample[1]) >= 65 and int(sample[2]) >= 48)
+            ]
+            if not visible_samples:
+                continue
+
+            scores = {}
+            for aura_index, references in star_references.items():
+                similarities = [
+                    _center_color_similarity(observed, reference)
+                    for observed in visible_samples for reference in references
+                ]
+                valid = [float(score) for score in similarities if score is not None]
+                if valid:
+                    scores[aura_index] = max(valid)
+            if not scores:
+                continue
+
+            ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+            best_index, best_score = ranked[0]
+            second_score = ranked[1][1] if len(ranked) > 1 else 0.0
+            margin = float(best_score - second_score)
+            per_frame.append({
+                "winner": best_index if best_score >= 0.82 and margin >= 0.06 else None,
+                "margin": margin,
+                "scores": scores,
+                "observed": visible_samples[len(visible_samples) // 2],
+            })
+
+        if len(per_frame) < 4:
+            return None
+        votes: dict[int, int] = {}
+        for item in per_frame:
+            winner = item["winner"]
+            if winner is not None:
+                votes[winner] = votes.get(winner, 0) + 1
+        if not votes:
+            return None
+
+        ranked_auras = sorted(
+            votes,
+            key=lambda index: (
+                votes[index],
+                float(np.mean([item["scores"].get(index, 0.0) for item in per_frame])),
+            ),
+            reverse=True,
+        )
+        best_index = ranked_auras[0]
+        vote_count = votes[best_index]
+        stability = vote_count / len(per_frame)
+        winning_frames = [item for item in per_frame if item["winner"] == best_index]
+        mean_score = float(np.mean([
+            item["scores"].get(best_index, 0.0) for item in winning_frames
+        ]))
+        mean_margin = float(np.mean([item["margin"] for item in winning_frames]))
+        required_votes = max(3, int(math.ceil(len(per_frame) * 0.60)))
+        if (
+            vote_count < required_votes or stability < 0.60
+            or mean_score < 0.86 or mean_margin < 0.08
+        ):
+            return None
+
+        observed_hsv = [
+            int(round(float(value)))
+            for value in np.median(
+                np.asarray([item["observed"] for item in winning_frames], dtype=np.float32),
+                axis=0,
+            )
+        ]
+        aura = self.auras[best_index]
+        top_matches = []
+        for index in ranked_auras[:3]:
+            average = float(np.mean([
+                item["scores"].get(index, 0.0) for item in per_frame
+            ]))
+            top_matches.append({
+                "name": self.auras[index]["name"],
+                "score": average,
+                "votes": int(votes[index]),
+            })
+        return {
+            "name": aura["name"],
+            "tier": aura.get("tier"),
+            "rarity": aura.get("rarity"),
+            "recognition_basis": "center_star_color",
+            "confidence": mean_score * stability,
+            "visual_score": mean_score,
+            "stability": stability,
+            "margin": mean_margin,
+            "votes": vote_count,
+            "samples": len(per_frame),
+            "match_position": [50, 50],
+            "observed_hsv": observed_hsv,
+            "top_matches": top_matches,
+        }
