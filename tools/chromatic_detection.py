@@ -14,7 +14,7 @@ import numpy as np
 
 
 # Minimum normalized edge-template correlation for accepting a star candidate.
-MINIMUM_STAR_TEMPLATE_SCORE = 0.20
+MINIMUM_STAR_TEMPLATE_SCORE = 0.42
 
 # User-provided Chromatic swatch: RGB(179, 65, 154).
 # The hue is a broad phase anchor, never an exact RGB requirement.
@@ -346,51 +346,35 @@ def _match_star(
                 (response >= local_maximum - 1e-6)
                 & (response >= peak_floor)
             )
-            peak_indices = np.flatnonzero(peak_mask)
-            if peak_indices.size:
-                flat_response = response.ravel()
-                peak_scores = flat_response[peak_indices]
-                top_count = min(96, int(peak_indices.size))
-                if peak_scores.size > top_count:
-                    top_order = np.argpartition(
-                        peak_scores, -top_count
-                    )[-top_count:]
-                else:
-                    top_order = np.arange(peak_scores.size)
-                order = top_order[
-                    np.argsort(peak_scores[top_order])[::-1]
-                ]
-
-                selected_centers = []
-                per_scale_count = 0
-                minimum_separation = max(
-                    5.0, min(target_width, target_height) * 0.42
+            peak_y, peak_x = np.where(peak_mask)
+            peak_scores = response[peak_y, peak_x]
+            order = np.argsort(peak_scores)[::-1]
+            selected_centers = []
+            per_scale_count = 0
+            minimum_separation = max(
+                5.0, min(target_width, target_height) * 0.42
+            )
+            for peak_index in order:
+                match_x = int(peak_x[peak_index])
+                match_y = int(peak_y[peak_index])
+                candidate_score = float(peak_scores[peak_index])
+                if any(
+                    np.hypot(match_x - old_x, match_y - old_y)
+                    < minimum_separation
+                    for old_x, old_y in selected_centers
+                ):
+                    continue
+                selected_centers.append((match_x, match_y))
+                box = (
+                    left + match_x,
+                    top + match_y,
+                    target_width,
+                    target_height,
                 )
-                for peak_index in order:
-                    flat_index = int(peak_indices[peak_index])
-                    match_y, match_x = divmod(
-                        flat_index, response.shape[1]
-                    )
-                    candidate_score = float(peak_scores[peak_index])
-                    if any(
-                        np.hypot(match_x - old_x, match_y - old_y)
-                        < minimum_separation
-                        for old_x, old_y in selected_centers
-                    ):
-                        continue
-                    selected_centers.append((match_x, match_y))
-                    box = (
-                        left + match_x,
-                        top + match_y,
-                        target_width,
-                        target_height,
-                    )
-                    candidates.append((candidate_score, box))
-                    per_scale_count += 1
-                    # Preserve several alternatives: the highest edge score
-                    # can belong to a bright glint instead of the full star.
-                    if per_scale_count >= 5:
-                        break
+                candidates.append((candidate_score, box))
+                per_scale_count += 1
+                if per_scale_count >= 5:
+                    break
         else:
             match_x, match_y = max_location
             box = (
