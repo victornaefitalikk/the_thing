@@ -6272,7 +6272,9 @@ class JaneWindow(QMainWindow):
             return None
 
         selected = frames[0]
-        for frame in frames:
+        # Search only the opening portion so building a session thumbnail
+        # cannot add a long full-frame color-analysis pass to the UI callback.
+        for frame in frames[:40]:
             try:
                 if detect_center_star_color(frame).get("detected"):
                     selected = frame
