@@ -645,6 +645,8 @@ class AuraReferenceLibrary:
                     "slug": entry.get("slug", ""),
                     "tier": metadata.get("tier") or entry.get("tier"),
                     "rarity": metadata.get("rarity"),
+                    "native_biome": metadata.get("native_biome"),
+                    "biome_exclusive": metadata.get("biome_exclusive") is True,
                     "references": references,
                 })
                 self.reference_count += len(references)
