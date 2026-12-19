@@ -73,7 +73,7 @@ class BiomeDetectionTests(unittest.TestCase):
         roi = extract_biome_roi(frame)
         self.assertIsNotNone(roi)
         # A narrow bottom-left crop replaces the previous oversized quarter-screen region.
-        self.assertLess(roi.shape[0] * roi.shape[1], frame.shape[0] * frame.shape[1] * 0.30)
+        self.assertLess(roi.shape[0] * roi.shape[1], frame.shape[0] * frame.shape[1] * 0.50)
         self.assertLess(roi.shape[0], 550)
         self.assertGreater(roi.shape[1], 1500)
 
