@@ -3657,6 +3657,12 @@ class JaneWindow(QMainWindow):
             return
         self._scan_generation += 1
         self.monitoring_active = True
+        # Starting a monitoring session establishes a fresh biome baseline;
+        # changes while monitoring was stopped should not fire old alerts.
+        self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._last_biome_detection_submitted = 0.0
+        if hasattr(self, "current_biome_label"):
+            self.current_biome_label.setText("BIOME · Waiting for Roblox…")
         self._roll_button_visible = False
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
@@ -4032,23 +4038,34 @@ class JaneWindow(QMainWindow):
         self._last_biome_detection_submitted = now
         self._biome_detection_in_flight = True
         snapshot = np.ascontiguousarray(frame[:, :, :3]).copy()
+        generation = self._scan_generation
         worker = FunctionWorker(
             lambda: detect_biome_from_frame(snapshot)
         )
         self._biome_detection_workers.add(worker)
         worker.signals.finished.connect(
-            lambda result, current=worker:
-                self._on_biome_detection_finished(current, result)
+            lambda result, current=worker, scan_generation=generation:
+                self._on_biome_detection_finished(
+                    current, scan_generation, result
+                )
         )
         worker.signals.failed.connect(
-            lambda message, current=worker:
-                self._on_biome_detection_failed(current, message)
+            lambda message, current=worker, scan_generation=generation:
+                self._on_biome_detection_failed(
+                    current, scan_generation, message
+                )
         )
         self.biome_thread_pool.start(worker)
 
-    def _on_biome_detection_finished(self, worker, result):
+    def _on_biome_detection_finished(self, worker, generation, result):
         self._biome_detection_workers.discard(worker)
         self._biome_detection_in_flight = False
+        if (
+            generation != self._scan_generation
+            or not self.monitoring_active
+            or self._app_minimized
+        ):
+            return
         result = result if isinstance(result, dict) else {}
         biome = result.get("biome")
         if biome not in BIOME_NAMES:
@@ -4084,9 +4101,15 @@ class JaneWindow(QMainWindow):
                     5500,
                 )
 
-    def _on_biome_detection_failed(self, worker, message):
+    def _on_biome_detection_failed(self, worker, generation, message):
         self._biome_detection_workers.discard(worker)
         self._biome_detection_in_flight = False
+        if (
+            generation != self._scan_generation
+            or not self.monitoring_active
+            or self._app_minimized
+        ):
+            return
         if hasattr(self, "current_biome_label") and not self._biome_tracker.current_biome:
             self.current_biome_label.setText(
                 "Biome: detector error · " + str(message or "unknown error")[:90]
