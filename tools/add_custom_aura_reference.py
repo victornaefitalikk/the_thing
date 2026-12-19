@@ -8,6 +8,8 @@ from pathlib import Path
 
 import cv2
 
+from tools.biome_detection import BIOME_NAMES
+
 
 DEFAULT_LIBRARY = (
     Path(__file__).resolve().parents[1] / "assets" / "aura_library"
@@ -63,6 +65,9 @@ def add_reference(
     aura_name: str,
     rarity_denominator: int,
     library_dir: str | Path = DEFAULT_LIBRARY,
+    *,
+    native_biome: str | None = None,
+    biome_exclusive: bool = False,
 ) -> dict:
     """Add or replace one custom aura star reference and persist its rarity."""
     source = Path(image_path).expanduser()
@@ -72,6 +77,13 @@ def add_reference(
     if not source.is_file():
         raise FileNotFoundError(f"Image file was not found: {source}")
     rarity = parse_rarity_denominator(str(rarity_denominator))
+    normalized_biome = str(native_biome or "").strip().upper() or None
+    if normalized_biome is not None and normalized_biome not in BIOME_NAMES:
+        raise ValueError(
+            "Choose a valid native biome from Jane's biome list."
+        )
+    if normalized_biome is None:
+        biome_exclusive = False
 
     image = cv2.imread(str(source), cv2.IMREAD_COLOR)
     if image is None or image.size == 0:
@@ -225,6 +237,8 @@ def add_reference(
     metadata["slug"] = slug
     metadata["rarity"] = rarity
     metadata["source"] = "user supplied"
+    metadata["native_biome"] = normalized_biome
+    metadata["biome_exclusive"] = bool(biome_exclusive)
 
     catalog["aura_count"] = len(auras)
     catalog["image_count"] = sum(
@@ -242,6 +256,8 @@ def add_reference(
         "name": name,
         "slug": slug,
         "rarity": rarity,
+        "native_biome": normalized_biome,
+        "biome_exclusive": bool(biome_exclusive),
         "image_path": output,
         "relative_path": relative.as_posix(),
         "aura_count": catalog["aura_count"],
