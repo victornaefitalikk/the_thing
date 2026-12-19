@@ -510,7 +510,7 @@ class RevealTransitionTests(unittest.TestCase):
             times.append(index * interval)
         return frames, times
 
-    def test_center_vfe_white_then_blue_near_eight_seconds(self):
+    def test_center_vfe_blue_near_eight_seconds_waits_for_late_phase(self):
         colors = []
         for index in range(210):
             elapsed = index * 0.05
@@ -518,8 +518,10 @@ class RevealTransitionTests(unittest.TestCase):
                 colors.append("white")
             elif elapsed < 7.5:
                 colors.append("red" if int(elapsed / 0.25) % 2 else "blue")
-            elif elapsed <= 9.0:
+            elif elapsed < 10.8:
                 colors.append("blue")
+            elif elapsed <= 12.5:
+                colors.append("green")
             else:
                 colors.append("red")
         frames, times = self._center_vfe_frames(colors)
@@ -538,9 +540,9 @@ class RevealTransitionTests(unittest.TestCase):
             frame_times=times,
             final_check=True,
         )
-        self.assertTrue(result["detected"], result)
+        self.assertFalse(result["detected"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
-        self.assertGreaterEqual(result["red_window_samples"], 1)
+        self.assertEqual(result["late_target_samples"], 0)
 
     def test_center_vfe_white_sample_after_initial_color_still_arms_provisional_check(self):
         colors = []
@@ -600,15 +602,16 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(early["candidate"], early)
         self.assertFalse(early["detected"], early)
 
-        # VFE is not confirmed by the white frame alone: it still needs the
-        # later blue/green samples in the designated target window.
+        # VFE is not confirmed from the 8-second blue phase alone. It needs
+        # a sample from the later phase and at least one green observation.
         final = detect_virtual_fatal_error_center_color(
             frames,
             frame_times=times,
             final_check=True,
         )
-        self.assertTrue(final["detected"], final)
+        self.assertFalse(final["detected"], final)
         self.assertGreaterEqual(final["blue_window_samples"], 2)
+        self.assertEqual(final["green_window_samples"], 0)
 
     def test_center_color_cycle_without_star_silhouette_is_not_vfe(self):
         colors = []
@@ -620,6 +623,8 @@ class RevealTransitionTests(unittest.TestCase):
                 colors.append("red" if int(elapsed / 0.25) % 2 else "blue")
             elif elapsed <= 9.0:
                 colors.append("blue")
+            elif 10.8 <= elapsed <= 12.5:
+                colors.append("green")
             else:
                 colors.append("red")
         frames, times = self._center_vfe_frames(colors)
@@ -667,6 +672,8 @@ class RevealTransitionTests(unittest.TestCase):
                 colors.append("red")
             elif elapsed <= 9.0:
                 colors.append("green")
+            elif elapsed <= 12.5:
+                colors.append("blue")
             else:
                 colors.append("red")
         frames, times = self._center_vfe_frames(colors)
@@ -710,15 +717,14 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertEqual(result["target_window_seconds"], [7.0, 13.2])
 
 
-    def test_center_vfe_accepts_delayed_blue_even_without_green(self):
+    def test_center_vfe_blue_without_any_green_phase_does_not_confirm(self):
         colors = []
         for index in range(280):
             elapsed = index * 0.05
             if elapsed < 1.5:
                 colors.append("white")
-            elif 7.0 <= elapsed <= 12.5:
-                # A single red sample is noise; blue remains the dominant phase.
-                colors.append("red" if abs(elapsed - 8.6) < 0.001 else "blue")
+            elif 7.0 <= elapsed <= 9.0:
+                colors.append("blue")
             else:
                 colors.append("dark")
 
@@ -729,20 +735,20 @@ class RevealTransitionTests(unittest.TestCase):
             final_check=True,
         )
 
-        self.assertTrue(result["detected"], result)
+        self.assertFalse(result["detected"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
         self.assertEqual(result["green_window_samples"], 0)
-        self.assertGreaterEqual(result["red_window_samples"], 1)
+        self.assertEqual(result["late_target_samples"], 0)
 
 
     def test_center_vfe_accepts_a_brief_initial_white_phase(self):
         colors = ["white", "white"]
-        for index in range(2, 210):
+        for index in range(2, 280):
             elapsed = index * 0.05
-            if 7.5 <= elapsed <= 7.6:
+            if 7.5 <= elapsed <= 9.75:
                 colors.append("blue")
-            elif 7.0 <= elapsed <= 9.75:
-                colors.append("red")
+            elif 10.8 <= elapsed <= 12.5:
+                colors.append("green")
             else:
                 colors.append("dark")
         frames, times = self._center_vfe_frames(colors)
@@ -755,9 +761,9 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["blue_window_samples"], 2)
         self.assertTrue(result["detected"], result)
 
-    def test_center_vfe_requires_the_first_observed_star_colors_to_be_white(self):
+    def test_center_vfe_accepts_white_after_initial_nonwhite_but_waits_for_late_phase(self):
         colors = []
-        for index in range(210):
+        for index in range(280):
             elapsed = index * 0.05
             if elapsed < 0.5:
                 colors.append("red")
@@ -773,7 +779,7 @@ class RevealTransitionTests(unittest.TestCase):
             frame_times=times,
             final_check=True,
         )
-        self.assertFalse(result["white_start"], result)
+        self.assertTrue(result["white_start"], result)
         self.assertFalse(result["detected"], result)
 
     def test_center_vfe_can_read_a_small_star_at_the_exact_center(self):
@@ -784,6 +790,8 @@ class RevealTransitionTests(unittest.TestCase):
                 colors.append("white")
             elif 7.5 <= elapsed <= 9.0:
                 colors.append("blue")
+            elif 10.8 <= elapsed <= 12.5:
+                colors.append("green")
             else:
                 colors.append("dark")
         frames, times = self._center_vfe_frames(colors, radius=2)
@@ -1038,11 +1046,18 @@ class RevealTransitionTests(unittest.TestCase):
             template_images=[("test", template)],
             sample_interval_seconds=1.0 / 30.0,
         )
-        self.assertTrue(result["detected"], result)
+        self.assertFalse(result["detected"], result)
         self.assertTrue(result["candidate"], result)
         self.assertTrue(result["white_start"])
-        self.assertTrue(result["blue_at_target"])
+        self.assertFalse(result["final_color_at_target"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
+
+        complete = detect_virtual_fatal_error(
+            self._virtual_fatal_frames()[0],
+            template_images=[("test", self._virtual_fatal_frames()[1])],
+            sample_interval_seconds=1.0 / 30.0,
+        )
+        self.assertTrue(complete["detected"], complete)
 
     def test_virtual_fatal_error_saves_and_reuses_the_white_star_image(self):
         frames, template = self._virtual_fatal_frames()
