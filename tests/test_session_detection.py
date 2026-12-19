@@ -20,7 +20,7 @@ class StarScanBaselineTests(unittest.TestCase):
         self.assertTrue(should_refresh_star_scan_baseline(
             transition_seen=False,
             center_candidate_seen=False,
-            transition_started_at=None,
+            hold_started_at=None,
             now=100.0,
         ))
 
@@ -28,7 +28,7 @@ class StarScanBaselineTests(unittest.TestCase):
         self.assertFalse(should_refresh_star_scan_baseline(
             transition_seen=True,
             center_candidate_seen=False,
-            transition_started_at=100.0,
+            hold_started_at=100.0,
             now=103.0,
         ))
 
@@ -36,13 +36,13 @@ class StarScanBaselineTests(unittest.TestCase):
         self.assertFalse(should_refresh_star_scan_baseline(
             transition_seen=False,
             center_candidate_seen=True,
-            transition_started_at=100.0,
+            hold_started_at=100.0,
             now=103.0,
         ))
         self.assertTrue(should_refresh_star_scan_baseline(
             transition_seen=False,
             center_candidate_seen=True,
-            transition_started_at=100.0,
+            hold_started_at=100.0,
             now=108.0,
         ))
 
@@ -50,7 +50,7 @@ class StarScanBaselineTests(unittest.TestCase):
         self.assertTrue(should_refresh_star_scan_baseline(
             transition_seen=False,
             center_candidate_seen=False,
-            transition_started_at=100.0,
+            hold_started_at=100.0,
             now=101.0,
         ))
 
@@ -58,13 +58,13 @@ class StarScanBaselineTests(unittest.TestCase):
         self.assertFalse(should_refresh_star_scan_baseline(
             transition_seen=True,
             center_candidate_seen=False,
-            transition_started_at=100.0,
+            hold_started_at=100.0,
             now=107.9,
         ))
         self.assertTrue(should_refresh_star_scan_baseline(
             transition_seen=True,
             center_candidate_seen=False,
-            transition_started_at=100.0,
+            hold_started_at=100.0,
             now=108.0,
         ))
 
