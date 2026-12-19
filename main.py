@@ -5651,13 +5651,26 @@ class JaneWindow(QMainWindow):
             self._discord_webhook_url = ""
 
         enabled = self.discord_notifications_checkbox.isChecked()
+        biome_enabled = self.biome_notifications_checkbox.isChecked()
         self.user_settings.setValue(
             "discord/notifications_enabled", enabled
         )
+        self.user_settings.setValue(
+            "discord/biome_notifications_enabled", biome_enabled
+        )
         self.user_settings.sync()
 
-        if self._discord_webhook_url and enabled:
-            status = "Webhook saved securely · aura notifications enabled."
+        if self._discord_webhook_url and (enabled or biome_enabled):
+            enabled_items = []
+            if enabled:
+                enabled_items.append("aura")
+            if biome_enabled:
+                enabled_items.append("biome")
+            status = (
+                "Webhook saved securely · "
+                + " and ".join(enabled_items)
+                + " notifications enabled."
+            )
         elif self._discord_webhook_url:
             status = "Webhook saved securely · notifications are currently off."
         else:
@@ -6109,6 +6122,14 @@ class JaneWindow(QMainWindow):
         title.setObjectName("CardTitle")
         header.addWidget(title)
         header.addStretch()
+        self.current_biome_label = QLabel(
+            f"BIOME · {self._biome_tracker.current_biome or 'Waiting for Roblox…'}"
+        )
+        self.current_biome_label.setObjectName("AuraSessionMeta")
+        self.current_biome_label.setToolTip(
+            "Current biome recognized from the lower-right Roblox label."
+        )
+        header.addWidget(self.current_biome_label)
         clear_button = MotionButton("Clear session")
         clear_button.setObjectName("SecondaryButton")
         clear_button.setFixedWidth(132)
@@ -7173,6 +7194,14 @@ class JaneWindow(QMainWindow):
                 "discord/notifications_enabled", False, type=bool
             )
         )
+        self.biome_notifications_checkbox = QCheckBox(
+            "Send a Discord message whenever a new biome appears"
+        )
+        self.biome_notifications_checkbox.setChecked(
+            self.user_settings.value(
+                "discord/biome_notifications_enabled", False, type=bool
+            )
+        )
 
         discord_buttons = QHBoxLayout()
         discord_buttons.setSpacing(8)
@@ -7261,6 +7290,7 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(discord_note)
         card_layout.addWidget(self.discord_webhook_input)
         card_layout.addWidget(self.discord_notifications_checkbox)
+        card_layout.addWidget(self.biome_notifications_checkbox)
         card_layout.addLayout(discord_buttons)
         card_layout.addWidget(self.discord_webhook_status_label)
         card_layout.addSpacing(4)
