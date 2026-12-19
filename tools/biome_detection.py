@@ -1,0 +1,333 @@
+"""Low-overhead recognition of the persistent Sol's RNG biome label.
+
+The detector reads only the lower-right portion of a captured Roblox frame.
+OCR is lazy-loaded and called by Jane's background worker, not the Qt UI thread.
+"""
+from __future__ import annotations
+
+import re
+import threading
+from difflib import SequenceMatcher
+
+import cv2
+import numpy as np
+
+
+BIOME_NAMES = (
+    "NORMAL",
+    "WINDY",
+    "SNOWY",
+    "RAINY",
+    "SANDSTORM",
+    "HELL",
+    "STARFALL",
+    "HEAVEN",
+    "LOST FOREST",
+    "CORRUPTION",
+    "NULL",
+    "GLITCHED",
+    "DREAMSPACE",
+    "CYBERSPACE",
+    "SINGULARITY",
+    "THE RADIANT FOREST",
+    "PUMPKIN MOON",
+    "GRAVEYARD",
+    "BLAZING SUN",
+    "BLOOD RAIN",
+    "AURORA",
+    "EGGLAND",
+    "INCINERATOR",
+)
+
+RARE_BIOMES = frozenset({
+    "GLITCHED",
+    "DREAMSPACE",
+    "CYBERSPACE",
+    "SINGULARITY",
+    "THE RADIANT FOREST",
+})
+
+EVENT_BIOMES = frozenset({
+    "PUMPKIN MOON",
+    "GRAVEYARD",
+    "BLAZING SUN",
+    "BLOOD RAIN",
+    "AURORA",
+    "EGGLAND",
+    "INCINERATOR",
+})
+
+BIOME_DESCRIPTIONS = {
+    "NORMAL": "The standard Sol's RNG biome. No special biome effects are active.",
+    "WINDY": "Wind moves the leaves across the island. The wind flow travels east.",
+    "SNOWY": "The ground turns white and a thin mist covers the island.",
+    "RAINY": "Rain falls across the island beneath a gray, cloudy atmosphere.",
+    "SANDSTORM": "A sandy desert-like atmosphere covers the island.",
+    "HELL": "A hell-themed atmosphere transforms the island's foliage and water.",
+    "STARFALL": "A dark blue, star-filled atmosphere covers the island.",
+    "HEAVEN": "A yellow atmosphere and mist transform the island.",
+    "LOST FOREST": "A deep green forest atmosphere surrounds the island.",
+    "CORRUPTION": "Purple fog and particles cover the island.",
+    "NULL": "A dark, unusual atmosphere takes over the island.",
+    "GLITCHED": "The island's environment and interface become corrupted.",
+    "DREAMSPACE": "A pink, dreamlike atmosphere surrounds the island.",
+    "CYBERSPACE": "A digital-themed biome with its own atmosphere.",
+    "SINGULARITY": "A rare biome associated with the Singularity Catalyst.",
+    "THE RADIANT FOREST": "A rare forest biome associated with the Lost Forest.",
+    "PUMPKIN MOON": "A Halloween-themed event biome.",
+    "GRAVEYARD": "A Halloween-themed event biome.",
+    "BLAZING SUN": "A summer event biome with a blazing sun theme.",
+    "BLOOD RAIN": "An event biome with a blood-red rain effect.",
+    "AURORA": "An event biome featuring aurora effects.",
+    "EGGLAND": "An event biome with an egg-themed environment.",
+    "INCINERATOR": "An event biome with an intense fire-themed environment.",
+}
+
+_ALIASES = {
+    "LOST FLOREST": "LOST FOREST",
+    "RADIANT FOREST": "THE RADIANT FOREST",
+    "THE RADIANT FLOREST": "THE RADIANT FOREST",
+    "CYBER SPACE": "CYBERSPACE",
+    "PUMPKINMOON": "PUMPKIN MOON",
+    "BLAZINGSUN": "BLAZING SUN",
+    "BLOODRAIN": "BLOOD RAIN",
+}
+
+_OCR_ENGINE = None
+_OCR_ENGINE_LOCK = threading.Lock()
+
+
+def _compact(value: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+
+
+def match_biome_text(text: str) -> str | None:
+    """Resolve the bracketed biome label from OCR text, allowing minor OCR noise."""
+    raw = str(text or "").upper()
+    if not raw.strip():
+        return None
+
+    # GLITCHED replaces/corrupts the normal biome label. The distinctive
+    # SERVER INFO alert shown by the user is a secondary signal for this biome.
+    if "SERVER INFO" in raw:
+        return "GLITCHED"
+
+    compact_text = _compact(raw)
+    canonical = sorted(BIOME_NAMES, key=len, reverse=True)
+    aliases = sorted(_ALIASES, key=len, reverse=True)
+
+    for alias in aliases:
+        if _compact(alias) in compact_text:
+            return _ALIASES[alias]
+
+    for name in canonical:
+        if _compact(name) in compact_text:
+            return name
+
+    # OCR occasionally drops the brackets or inserts one space into a
+    # stylized word. Compare compact tokens, but demand a conservative score.
+    candidates = re.findall(r"[A-Z0-9]{3,}", raw)
+    candidates.extend(
+        re.findall(r"\[[^\]]{3,32}\]", raw)
+    )
+    best_name = None
+    best_score = 0.0
+    second_score = 0.0
+    for candidate in candidates:
+        candidate_compact = _compact(candidate)
+        if not candidate_compact:
+            continue
+        for name in canonical:
+            target = _compact(name)
+            score = SequenceMatcher(None, candidate_compact, target).ratio()
+            if score > best_score:
+                second_score = best_score
+                best_score = score
+                best_name = name
+            elif score > second_score:
+                second_score = score
+
+    if best_name and best_score >= 0.84 and best_score - second_score >= 0.06:
+        return best_name
+    return None
+
+
+def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
+    """Crop the lower-right status region; avoid processing the entire game frame."""
+    if (
+        not isinstance(frame_rgb, np.ndarray)
+        or frame_rgb.size == 0
+        or frame_rgb.ndim != 3
+        or frame_rgb.shape[2] < 3
+    ):
+        return None
+
+    height, width = frame_rgb.shape[:2]
+    if width < 64 or height < 64:
+        return None
+
+    left = int(round(width * 0.50))
+    top = int(round(height * 0.58))
+    crop = np.ascontiguousarray(frame_rgb[top:height, left:width, :3])
+    if crop.size == 0:
+        return None
+
+    # The game's label uses small stylized text on a dark background. CLAHE
+    # improves local contrast while the small crop keeps OCR inexpensive.
+    gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+    gray = cv2.createCLAHE(
+        clipLimit=2.0,
+        tileGridSize=(4, 4),
+    ).apply(gray)
+
+    # Upscale only when the captured Roblox window is small.
+    if min(gray.shape[:2]) < 240:
+        scale = min(2.5, 240.0 / max(1, min(gray.shape[:2])))
+        gray = cv2.resize(
+            gray,
+            (max(1, int(round(gray.shape[1] * scale))),
+             max(1, int(round(gray.shape[0] * scale)))),
+            interpolation=cv2.INTER_CUBIC,
+        )
+    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+
+
+def _get_ocr_engine():
+    global _OCR_ENGINE
+    if _OCR_ENGINE is not None:
+        return _OCR_ENGINE
+    with _OCR_ENGINE_LOCK:
+        if _OCR_ENGINE is None:
+            try:
+                from rapidocr import RapidOCR
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Biome OCR is not installed. Run: "
+                    "python -m pip install -r requirements.txt"
+                ) from exc
+            _OCR_ENGINE = RapidOCR(
+                params={
+                    "EngineConfig.onnxruntime.intra_op_num_threads": 1,
+                    "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+                    "log_level": "error",
+                }
+            )
+    return _OCR_ENGINE
+
+
+def detect_biome_from_frame(
+    frame_rgb: np.ndarray,
+    *,
+    engine=None,
+) -> dict:
+    """Read and resolve the biome label from a captured RGB Roblox frame."""
+    result = {
+        "biome": None,
+        "raw_text": "",
+        "confidence": 0.0,
+        "reason": "No biome text found in the lower-right status area.",
+    }
+    roi = extract_biome_roi(frame_rgb)
+    if roi is None:
+        result["reason"] = "No usable Roblox frame for biome detection."
+        return result
+
+    try:
+        ocr_engine = engine if engine is not None else _get_ocr_engine()
+        output = ocr_engine(roi, use_det=True, use_cls=False, use_rec=True)
+    except Exception as exc:
+        result["reason"] = str(exc)[:220]
+        return result
+
+    texts = getattr(output, "txts", None)
+    scores = getattr(output, "scores", None)
+    if texts is None and isinstance(output, dict):
+        texts = output.get("txts") or output.get("texts")
+        scores = output.get("scores")
+    if not texts:
+        return result
+
+    raw_text = " ".join(str(item) for item in texts if item)
+    confidence_values = []
+    if scores:
+        for value in scores:
+            try:
+                confidence_values.append(float(value))
+            except (TypeError, ValueError):
+                continue
+    confidence = (
+        float(sum(confidence_values) / len(confidence_values))
+        if confidence_values else 0.0
+    )
+    biome = match_biome_text(raw_text)
+    result.update({
+        "biome": biome,
+        "raw_text": raw_text[:240],
+        "confidence": confidence,
+        "reason": (
+            f"Detected {biome} from the lower-right biome label."
+            if biome else "OCR ran, but no known biome label was recognized."
+        ),
+    })
+    return result
+
+
+class BiomeStabilizer:
+    """Require consecutive matching OCR results before changing the active biome."""
+
+    def __init__(self, confirmations: int = 2):
+        self.confirmations = max(1, int(confirmations))
+        self.current_biome: str | None = None
+        self.pending_biome: str | None = None
+        self.pending_count = 0
+
+    def reset_pending(self) -> None:
+        self.pending_biome = None
+        self.pending_count = 0
+
+    def observe(self, candidate: str | None) -> dict | None:
+        """Return a transition only after confirmation; first reading never alerts."""
+        if candidate not in BIOME_NAMES:
+            self.reset_pending()
+            return None
+
+        if candidate == self.pending_biome:
+            self.pending_count += 1
+        else:
+            self.pending_biome = candidate
+            self.pending_count = 1
+
+        if self.pending_count < self.confirmations:
+            return None
+
+        if candidate == self.current_biome:
+            return None
+
+        previous = self.current_biome
+        self.current_biome = candidate
+        self.reset_pending()
+        return {
+            "biome": candidate,
+            "previous_biome": previous,
+            "changed": previous is not None,
+            "first_observation": previous is None,
+        }
+
+
+def classify_breakthrough(
+    native_biome: str | None,
+    biome_exclusive: bool | None,
+    current_biome: str | None,
+) -> bool | None:
+    """Classify only known biome-exclusive auras against their native biome.
+
+    A biome-exclusive aura is a breakthrough when it is obtained outside its
+    native biome. None means the local reference/current biome is incomplete.
+    """
+    native = str(native_biome or "").strip().upper()
+    current = str(current_biome or "").strip().upper()
+    if native not in BIOME_NAMES or current not in BIOME_NAMES:
+        return None
+    if biome_exclusive is not True:
+        return None
+    return current != native
