@@ -107,6 +107,28 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(names["auras"][0]["native_biome"], "HELL")
         self.assertTrue(names["auras"][0]["biome_exclusive"])
 
+    def test_recognizer_exposes_native_biome_and_exclusivity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((120, 120, 3), dtype=np.uint8)
+            cv2.circle(image, (60, 60), 35, (230, 100, 190), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+            library_dir = root / "library"
+            add_reference(
+                source,
+                "Biome Metadata Aura",
+                1234567,
+                library_dir,
+                native_biome="HELL",
+                biome_exclusive=True,
+            )
+            library = AuraReferenceLibrary(library_dir)
+
+        self.assertTrue(library.ready)
+        self.assertEqual(library.auras[0]["native_biome"], "HELL")
+        self.assertTrue(library.auras[0]["biome_exclusive"])
+
     def test_invalid_native_biome_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
