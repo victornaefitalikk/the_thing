@@ -32,12 +32,26 @@ class StarScanBaselineTests(unittest.TestCase):
             now=103.0,
         ))
 
-    def test_baseline_is_held_when_center_star_is_present(self):
+    def test_baseline_is_held_while_center_candidate_is_present(self):
         self.assertFalse(should_refresh_star_scan_baseline(
-            transition_seen=True,
+            transition_seen=False,
             center_candidate_seen=True,
             transition_started_at=100.0,
-            now=110.0,
+            now=103.0,
+        ))
+        self.assertTrue(should_refresh_star_scan_baseline(
+            transition_seen=False,
+            center_candidate_seen=True,
+            transition_started_at=100.0,
+            now=108.0,
+        ))
+
+    def test_baseline_refreshes_immediately_when_candidate_disappears(self):
+        self.assertTrue(should_refresh_star_scan_baseline(
+            transition_seen=False,
+            center_candidate_seen=False,
+            transition_started_at=100.0,
+            now=101.0,
         ))
 
     def test_baseline_rebases_after_transition_hold_expires(self):
