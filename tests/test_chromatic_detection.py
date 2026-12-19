@@ -605,6 +605,32 @@ class ChromaticDetectionTests(unittest.TestCase):
         self.assertTrue(result["chromatic_candidate"], result)
         self.assertGreaterEqual(result["rgb_color_shift"], 48.0)
 
+    def test_later_vfe_colors_do_not_complete_an_early_chromatic_candidate(self):
+        early_hues = (0, 110, 0, 110, 0, 110)
+        late_hues = (60, 110, 60, 110, 60, 110)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in early_hues + late_hues
+        ]
+        frames = make_frames(colors)
+        frame_times = (
+            [index * 0.1 for index in range(len(early_hues))]
+            + [5.0 + index * 0.1 for index in range(len(late_hues))]
+        )
+
+        result = detect_chromatic_center_color(
+            frames,
+            frame_times=frame_times,
+            include_diagnostics=True,
+        )
+
+        self.assertFalse(result["detected"], result)
+        self.assertTrue(result["chromatic_candidate"], result)
+        self.assertEqual(result["center_color_samples"], len(early_hues))
+
     def test_missing_template_does_not_claim_a_match(self):
         frames = make_frames([
             (255, 35, 35),
