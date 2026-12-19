@@ -926,7 +926,7 @@ def detect_virtual_fatal_error_center_color(
             "center_patch": "fixed center · same patch as reveal trigger",
             "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.75],
-            "target_window_seconds": [7.0, 9.75],
+            "target_window_seconds": [7.0, 13.2],
             "minimum_blue_or_green_samples": 2,
             "minimum_center_coverage": 0.06,
         },
@@ -1112,7 +1112,7 @@ def detect_virtual_fatal_error_center_color(
     elif final_check:
         result["reason"] = (
             "white opening star confirmed, but no blue/green center color "
-            "was found in the 7.0–9.75 second window"
+            "was found in the 7.0–13.2 second window"
         )
     else:
         result["reason"] = (
