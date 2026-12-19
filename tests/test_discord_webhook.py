@@ -10,6 +10,7 @@ from tools.discord_webhook import (
     normalize_discord_webhook_url,
     parse_wiki_aura_page,
     protect_webhook_secret,
+    sample_center_star_rgb,
     select_best_star_preview,
 )
 
@@ -43,18 +44,24 @@ class DiscordWebhookTests(unittest.TestCase):
                 "description": "A star-themed aura created for the game.",
             },
             star_attached=True,
+            star_rgb=[12, 34, 56],
+            app_icon_attached=True,
             session_count=2,
         )
 
-        self.assertEqual(embed["title"], "✨ Sirius")
+        self.assertEqual(embed["title"], "You've obtained Sirius!")
         self.assertEqual(embed["url"], "https://solsrngwiki.com/wiki/sirius/")
-        self.assertEqual(embed["image"]["url"], "attachment://jane-star-preview.jpg")
-        self.assertEqual(embed["thumbnail"]["url"], "https://solsrngwiki.com/images/sirius.png")
+        self.assertEqual(embed["image"]["url"], "https://solsrngwiki.com/images/sirius.png")
+        self.assertEqual(embed["thumbnail"]["url"], "attachment://jane-star-preview.jpg")
+        self.assertEqual(embed["color"], 0x0C2238)
+        self.assertEqual(embed["footer"]["text"], "Abyssal's Aura Detector")
+        self.assertEqual(embed["footer"]["icon_url"], "attachment://anchor_icon.png")
         fields = {item["name"]: item["value"] for item in embed["fields"]}
         self.assertEqual(fields["Tier"], "EXALTED")
         self.assertEqual(fields["Rarity"], "1 in 14,000,000")
         self.assertEqual(fields["Session copies"], "x2")
         self.assertIn("star-themed", embed["description"])
+
 
     def test_wiki_parser_extracts_preview_description_and_rarity(self):
         html = """
@@ -89,15 +96,24 @@ class DiscordWebhookTests(unittest.TestCase):
         self.assertIsNotNone(decoded)
         self.assertEqual(decoded.shape[0], decoded.shape[1])
 
+    def test_selected_star_frame_color_is_sampled_for_embed_accent(self):
+        frame = np.full((360, 640, 3), 8, dtype=np.uint8)
+        cv2.circle(frame, (320, 180), 18, (245, 120, 60), -1)
+        self.assertEqual(sample_center_star_rgb([frame], 0), [245, 120, 60])
+
     def test_multipart_body_contains_embed_and_star_attachment(self):
         body, content_type = build_multipart_body(
             {"embeds": [{"title": "Sirius"}]},
             b"jane-test-image",
+            extra_files={"anchor_icon.png": b"jane-app-icon"},
         )
         self.assertIn("multipart/form-data; boundary=", content_type)
         self.assertIn(b'"title":"Sirius"', body)
         self.assertIn(b'filename="jane-star-preview.jpg"', body)
+        self.assertIn(b'name="files[1]"; filename="anchor_icon.png"', body)
         self.assertIn(b"jane-test-image", body)
+        self.assertIn(b"jane-app-icon", body)
+
 
     @unittest.skipUnless(__import__("sys").platform == "win32", "Windows DPAPI only")
     def test_webhook_secret_is_encrypted_before_storage(self):
