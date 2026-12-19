@@ -544,7 +544,7 @@ class RevealTransitionTests(unittest.TestCase):
 
     def test_center_vfe_white_sample_after_initial_color_still_arms_provisional_check(self):
         colors = []
-        for index in range(210):
+        for index in range(280):
             elapsed = index * 0.05
             if index == 0:
                 # A center-color sample can precede the short white star.
@@ -615,7 +615,7 @@ class RevealTransitionTests(unittest.TestCase):
 
     def test_center_color_cycle_without_star_silhouette_is_not_vfe(self):
         colors = []
-        for index in range(210):
+        for index in range(280):
             elapsed = index * 0.05
             if elapsed < 1.5:
                 colors.append("white")
@@ -664,7 +664,7 @@ class RevealTransitionTests(unittest.TestCase):
 
     def test_center_vfe_white_then_green_near_eight_seconds(self):
         colors = []
-        for index in range(210):
+        for index in range(280):
             elapsed = index * 0.05
             if elapsed < 1.5:
                 colors.append("white")
@@ -784,7 +784,7 @@ class RevealTransitionTests(unittest.TestCase):
 
     def test_center_vfe_can_read_a_small_star_at_the_exact_center(self):
         colors = []
-        for index in range(210):
+        for index in range(280):
             elapsed = index * 0.05
             if elapsed < 1.5:
                 colors.append("white")
