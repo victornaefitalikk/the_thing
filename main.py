@@ -4780,89 +4780,89 @@ class JaneWindow(QMainWindow):
 
         button_styles = {
             "PrimaryButton": f"""
-                QPushButton {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                QPushButton#PrimaryButton {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
                     color: {foreground.name()}; border-color: {border.name()}; }}
-                QPushButton:hover {{ background: {primary_start.lighter(112).name()};
+                QPushButton#PrimaryButton:hover {{ background: {primary_start.lighter(112).name()};
                     border-color: {border.lighter(118).name()}; }}
-                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+                QPushButton#PrimaryButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "SecondaryButton": f"""
-                QPushButton {{ background: {secondary.name()};
+                QPushButton#SecondaryButton {{ background: {secondary.name()};
                     color: {foreground.name()}; border-color: {border.name()}; }}
-                QPushButton:hover {{ background: {secondary.lighter(118).name()};
+                QPushButton#SecondaryButton:hover {{ background: {secondary.lighter(118).name()};
                     border-color: {border.lighter(118).name()}; }}
-                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+                QPushButton#SecondaryButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "AppearanceModeButton": f"""
-                QPushButton {{ background: {secondary.name()};
+                QPushButton#AppearanceModeButton {{ background: {secondary.name()};
                     color: {foreground.name()}; border-color: {border.name()}; }}
-                QPushButton:hover {{ background: {secondary.lighter(118).name()};
+                QPushButton#AppearanceModeButton:hover {{ background: {secondary.lighter(118).name()};
                     border-color: {border.lighter(118).name()}; }}
-                QPushButton:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                QPushButton#AppearanceModeButton:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
                     color: {foreground.name()}; border-color: {border.lighter(112).name()}; }}
-                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+                QPushButton#AppearanceModeButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "StopButton": f"""
-                QPushButton {{ background: {primary_end.name()};
+                QPushButton#StopButton {{ background: {primary_end.name()};
                     color: {foreground.name()}; border-color: {border.name()}; }}
-                QPushButton:hover {{ background: {primary_start.name()};
+                QPushButton#StopButton:hover {{ background: {primary_start.name()};
                     border-color: {border.lighter(118).name()}; }}
-                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+                QPushButton#StopButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "QuickButton": f"""
-                QPushButton {{ background: {quick.name()};
+                QPushButton#QuickButton {{ background: {quick.name()};
                     color: {foreground.name()}; border-color: {border.name()}; }}
-                QPushButton:hover {{ background: {secondary.lighter(115).name()};
+                QPushButton#QuickButton:hover {{ background: {secondary.lighter(115).name()};
                     border-color: {border.lighter(118).name()}; }}
-                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+                QPushButton#QuickButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "NavButton": f"""
-                QPushButton {{ background: {secondary.name()};
+                QPushButton#NavButton {{ background: {secondary.name()};
                     color: {foreground.name()}; border-color: {border.name()}; }}
-                QPushButton:hover {{ background: {secondary.lighter(118).name()};
+                QPushButton#NavButton:hover {{ background: {secondary.lighter(118).name()};
                     color: {foreground.name()}; }}
-                QPushButton:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                QPushButton#NavButton:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {active_nav.name()}, stop:1 {primary_end.name()});
                     border-color: {border.name()}; color: {foreground.name()}; }}
-                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+                QPushButton#NavButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
         }
         panel_styles = {
             "Sidebar": f"""
-                QFrame {{ background: qlineargradient(x1:0, y1:0, x2:0.9, y2:1,
+                QFrame#Sidebar {{ background: qlineargradient(x1:0, y1:0, x2:0.9, y2:1,
                     stop:0 rgba({panel_top.red()}, {panel_top.green()}, {panel_top.blue()}, 218),
                     stop:1 rgba({panel_bottom.red()}, {panel_bottom.green()}, {panel_bottom.blue()}, 202));
                     border: 1px solid {border.name()}; }}
             """,
             "Card": f"""
-                QFrame {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                QFrame#Card {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 rgba({panel_top.red()}, {panel_top.green()}, {panel_top.blue()}, 190),
                     stop:1 rgba({panel_bottom.red()}, {panel_bottom.green()}, {panel_bottom.blue()}, 178));
                     border: 1px solid {border.name()}; }}
             """,
             "AuraSessionRow": f"""
-                QFrame {{ background: {row_surface.name()};
+                QFrame#AuraSessionRow {{ background: {row_surface.name()};
                     border: 1px solid {border.name()}; }}
             """,
             "AuraSessionCount": f"""
-                QLabel {{ color: {count_text.name()};
+                QLabel#AuraSessionCount {{ color: {count_text.name()};
                     background: {secondary.name()}; }}
             """,
             "TextInput": f"""
-                QLineEdit {{ background: {input_surface.name()};
+                QLineEdit#TextInput {{ background: {input_surface.name()};
                     color: {foreground.name()}; border: 1px solid {border.name()}; }}
             """,
             "BrandMark": f"""
-                QLabel {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                QLabel#BrandMark {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {primary_start.name()}, stop:1 {primary_end.name()}); }}
             """,
-            "EyebrowAccent": f"QLabel {{ color: {accent.name()}; }}",
-            "HotkeyHint": f"QLabel {{ color: {accent.name()}; }}",
-            "Eyebrow": f"QLabel {{ color: {muted_accent.name()}; }}",
-            "SectionLabel": f"QLabel {{ color: {muted_accent.name()}; }}",
-            "Footer": f"QLabel {{ color: {muted_accent.name()}; }}",
+            "EyebrowAccent": f"QLabel#EyebrowAccent {{ color: {accent.name()}; }}",
+            "HotkeyHint": f"QLabel#HotkeyHint {{ color: {accent.name()}; }}",
+            "Eyebrow": f"QLabel#Eyebrow {{ color: {muted_accent.name()}; }}",
+            "SectionLabel": f"QLabel#SectionLabel {{ color: {muted_accent.name()}; }}",
+            "Footer": f"QLabel#Footer {{ color: {muted_accent.name()}; }}",
         }
 
         # The main window stylesheet remains unchanged after initialization.
