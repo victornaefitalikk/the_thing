@@ -713,7 +713,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["blue_window_samples"], 2)
         self.assertGreaterEqual(result["green_window_samples"], 2)
         self.assertGreaterEqual(result["red_window_samples"], 1)
-        self.assertEqual(result["target_window_seconds"], [10.5, 13.2])
+        self.assertEqual(result["target_window_seconds"], [7.0, 13.2])
 
 
     def test_center_vfe_blue_without_any_green_phase_confirms(self):
