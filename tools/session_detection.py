@@ -893,12 +893,12 @@ def detect_virtual_fatal_error_center_color(
     sample_interval_seconds: float = 0.025,
     final_check: bool = False,
 ) -> dict:
-    """Confirm VFE from a white center star followed by blue/green near 8 seconds.
+    """Confirm VFE from a white center star followed by its later blue/green phase.
 
     Only the fixed center patch is sampled. A white opening star arms a
     provisional check; the result is confirmed only by #3D4BCC blue or
-    #3DCC4B green in the 7.0–9.75 second window. Red flickers are recorded
-    for diagnostics but never count as the confirming color.
+    #3DCC4B green in the 7.0–13.2 second window. Red flickers are recorded
+    for diagnostics but never cancel the sequence or count as confirmation.
     """
     result = {
         "detected": False,
@@ -916,7 +916,7 @@ def detect_virtual_fatal_error_center_color(
         "target_window_samples": 0,
         "target_color_samples": 0,
         "target_color_ratio": 0.0,
-        "target_window_seconds": [7.0, 9.75],
+        "target_window_seconds": [7.0, 13.2],
         "white_to_green_rgb_shift": 0.0,
         "white_rgb": None,
         "target_rgb": None,
@@ -1038,7 +1038,7 @@ def detect_virtual_fatal_error_center_color(
 
     target = [
         item for item in observations
-        if 7.0 <= item["elapsed_seconds"] <= 9.75
+        if 7.0 <= item["elapsed_seconds"] <= 13.2
     ]
     blue = [item for item in target if item["color"] == "blue"]
     green = [item for item in target if item["color"] == "green"]
@@ -1102,7 +1102,7 @@ def detect_virtual_fatal_error_center_color(
             "votes": len(target_colors),
             "reason": (
                 "white opening star followed by "
-                f"{len(blue)} blue and {len(green)} green center samples near 8 seconds"
+                f"{len(blue)} blue and {len(green)} green center samples in the 7.0–13.2 second window"
             ),
         })
     elif not white_start:
