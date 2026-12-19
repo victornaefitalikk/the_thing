@@ -32,6 +32,7 @@ py main.py
 - Add recognized auras to the current session, increasing duplicates as x2, x3, and so on
 - Show total rolls and unique auras in the Auras session page; counts reset when Jane closes
 - Optional Windows notifications for Roll-button and possible aura matches
+- Optional Discord webhook notifications for confirmed auras, with tier/rarity, the clearest centered star capture, and optional Sol's RNG Wiki preview/description
 
 ## Build your local aura library
 
@@ -60,9 +61,15 @@ Only after this transition does Jane compare captured frames with the local aura
 
 The **Auras** page is a session log. Each recognized aura appears once, and subsequent copies increase its count (x2, x3, etc.). The summary shows total aura rolls and unique auras found. Counts are kept for the current Jane run and reset when Jane closes; use **Clear session** to reset them manually.
 
+## Discord aura notifications
+
+Open **Settings → Discord aura notifications**, paste a Discord webhook URL, choose whether to send aura notifications, then press **Save webhook** and **Send test message**. The URL field is masked, and Jane encrypts the saved webhook with Windows DPAPI for the current Windows account. Do not post the webhook URL in chat or share it with anyone; anyone who has it can post to that Discord channel.
+
+When Jane confirms an aura, the webhook embed includes its name, tier and rarity when available, the best centered star frame selected from the captured reveal, and optional article imagery/description from the [Sol's RNG Wiki](https://solsrngwiki.com/wiki/auras/). Wiki access is optional: if the site is unavailable or an aura page is missing, Jane still sends the recognition and any captured star image. Wiki metadata is retrieved only for a confirmed aura; reference images used by Jane's local recognition library remain local.
+
 ## Local-only library
 
-Jane does not sync aura images, query the Sol's RNG Wiki, download remote references or use externally maintained aura-name metadata. The recognition engine reads only images and metadata inside `assets/aura_library`.
+Jane does not sync aura references or download externally maintained recognition data. The recognition engine reads only images and metadata inside `assets/aura_library`.
 
 ## Roblox window and capture notes
 
