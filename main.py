@@ -3499,7 +3499,7 @@ class JaneWindow(QMainWindow):
         self.thread_pool.start(worker)
 
     def begin_virtual_fatal_error_verification(self, white_reference=None):
-        """Keep the actual white-star snapshot and sample its later color phase."""
+        """Keep sampling the center until the expected VFE color phase."""
         if self._virtual_fatal_error_pending:
             return
         if isinstance(white_reference, dict):
@@ -3682,9 +3682,8 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Reveal checked · previous check still running")
             return
 
-        # Keep the special Chromatic result provisional until the full reveal.
-        # VFE can begin from a late red/blue anchor and must get the final
-        # opportunity before Chromatic is confirmed.
+        # Keep capturing the same reveal so a white opening can be checked
+        # against the later blue/green VFE color window.
         library = self.aura_library
         frame_times = list(self._aura_reveal_frame_times)
 
@@ -3714,14 +3713,13 @@ class JaneWindow(QMainWindow):
         self.set_detection_debug_status(
             "Initial reveal analysis running · continuing to collect the same frames."
         )
-        # Do not leave a capture gap while this worker searches the first
-        # 4.5 seconds. The green VFE phase arrives later, so keep appending
-        # frames from the same reveal timeline until its verification window.
+        # Do not leave a capture gap during the initial analysis. Keep
+        # appending frames so the center-color VFE check can reach ~8 seconds.
         self._virtual_fatal_error_frames = list(frames)
         self._virtual_fatal_error_frame_times = list(frame_times)
         self._virtual_fatal_error_buffering = True
         self._virtual_fatal_error_buffer_deadline = (
-            self._aura_reveal_started_at + 13.2
+            self._aura_reveal_started_at + 10.0
         )
         self.aura_capture_timer.setInterval(
             self._virtual_fatal_error_capture_interval_ms
