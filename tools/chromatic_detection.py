@@ -1341,6 +1341,10 @@ def detect_chromatic_center_color(
                 elapsed = None
         if elapsed is not None and not np.isfinite(elapsed):
             elapsed = None
+        # Chromatic's fast color sweep belongs to the opening reveal window.
+        # Later VFE red/blue/green phases must not turn into a false Chromatic.
+        if elapsed is not None and elapsed > 4.5:
+            continue
 
         sample = _sample_center_chromatic_color(frame)
         if sample is None:
