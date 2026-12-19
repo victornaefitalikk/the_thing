@@ -171,29 +171,20 @@ class FunctionWorker(QRunnable):
 
     @Slot()
     def run(self):
-        # Worker callables are often closures over large NumPy frame batches.
-        # Drop the stored callable before emitting a signal: Qt signal callbacks
-        # can retain the QRunnable briefly, and must not retain those frames.
+        # A worker closure may own a large NumPy frame batch. Move it to a
+        # local and clear the instance reference before execution so neither
+        # the QRunnable nor a queued signal can keep the callable alive later.
         function = self.function
         self.function = None
         try:
             result = function()
         except Exception as exc:
-            function = None
             self.signals.failed.emit(str(exc))
         else:
-            function = None
             self.signals.finished.emit(result)
         finally:
+            function = None
             self.function = None
-            # A few callers connect lambdas with a default argument that
-            # references this worker. Disconnect once the one-shot task has
-            # reported its result so the signal/worker cycle can be collected.
-            for signal in (self.signals.finished, self.signals.failed):
-                try:
-                    signal.disconnect()
-                except (RuntimeError, TypeError):
-                    pass
 
 
 class ClickableFrame(QFrame):
@@ -3203,12 +3194,12 @@ class JaneWindow(QMainWindow):
         self._biome_detection_in_flight = False
         self._last_biome_detection_submitted = 0.0
         self._last_biome_read_at = None
-        self._biome_detection_workers = set()
+        self._biome_detection_workers = {}
         self._biome_ocr_error_shown = False
         self._last_biome_ocr_result = None
         self._biome_ocr_preview_dialog = None
-        self._aura_detail_workers = set()
-        self._aura_detail_dialogs = set()
+        self._aura_detail_workers = {}
+        self._aura_detail_dialogs = {}
         self._aura_library_loading = False
         self.aura_library = None
         self._aura_library_worker = None
@@ -3222,7 +3213,7 @@ class JaneWindow(QMainWindow):
         self.thread_pool = QThreadPool(self)
         self.thread_pool.setMaxThreadCount(2)
         self.thread_pool.setExpiryTimeout(1000)
-        self._discord_notification_workers = set()
+        self._discord_notification_workers = {}
         # Biome OCR gets an isolated worker so it cannot delay aura recognition.
         self.biome_thread_pool = QThreadPool(self)
         self.biome_thread_pool.setMaxThreadCount(1)
@@ -3442,8 +3433,42 @@ class JaneWindow(QMainWindow):
             self.update_check_timer.start()
             QTimer.singleShot(6500, self.check_for_updates)
 
+    def _retained_capture_array_bytes(self):
+        """Estimate NumPy image bytes still referenced by capture/debug state."""
+        arrays = {}
+        visited = set()
+
+        def visit(value):
+            identity = id(value)
+            if identity in visited:
+                return
+            visited.add(identity)
+            if isinstance(value, np.ndarray):
+                if value.size:
+                    arrays[identity] = int(value.nbytes)
+                return
+            if isinstance(value, dict):
+                for item in value.values():
+                    visit(item)
+            elif isinstance(value, (list, tuple, deque, set)):
+                for item in value:
+                    visit(item)
+
+        visit(self._star_scan_frame_buffer)
+        visit(self._star_scan_baseline_frame)
+        visit(self._last_roll_ui_frame)
+        visit(self._aura_reveal_frames)
+        visit(self._virtual_fatal_error_initial_frames)
+        visit(self._virtual_fatal_error_frames)
+        visit(self._matrix_overdrive_frames)
+        visit(self._detection_debug_frames)
+        visit(self._detection_debug_analysis_frames)
+        visit(self._detection_debug_analysis_by_frame)
+        visit(self._last_biome_ocr_result)
+        return sum(arrays.values())
+
     def update_performance_metrics(self):
-        """Sample process CPU once per second for the Diagnostics page."""
+        """Sample process CPU and memory once per second for diagnostics."""
         now_wall = time.monotonic()
         now_process = time.process_time()
         wall_delta = max(0.001, now_wall - self._performance_last_wall)
@@ -3456,16 +3481,16 @@ class JaneWindow(QMainWindow):
             float(memory.get("private_mb") or 0.0)
             if isinstance(memory, dict) else 0.0
         )
-        if private_mb >= 2048.0 and not self._memory_safety_shutdown:
+        if private_mb >= 1024.0 and not self._memory_safety_shutdown:
             self._emergency_memory_recovery(private_mb)
         elif (
             self._memory_safety_shutdown
-            and private_mb >= 3072.0
+            and private_mb >= 1536.0
             and not self._memory_shutdown_exit_scheduled
         ):
             self._memory_shutdown_exit_scheduled = True
             self.set_monitor_status(
-                "Jane exceeded 3 GiB private memory after capture shutdown; closing to protect system RAM."
+                "Jane exceeded 1.5 GiB private memory after capture shutdown; closing to protect system RAM."
             )
             QTimer.singleShot(
                 300, lambda: QApplication.instance().quit()
@@ -3515,10 +3540,16 @@ class JaneWindow(QMainWindow):
             if self.ambient_background._gpu_context_ready
             else "OpenGL starting"
         )
-        memory_text = (
-            f"RAM: {private_mb:.0f} MiB private"
-            if memory is not None else "RAM: unavailable"
-        )
+        if memory is not None:
+            working_mb = float(memory.get("working_set_mb") or 0.0)
+            retained_mb = self._retained_capture_array_bytes() / (1024.0 ** 2)
+            memory_text = (
+                f"RAM: {private_mb:.0f} MiB private / "
+                f"{working_mb:.0f} MiB working · "
+                f"tracked images {retained_mb:.0f} MiB"
+            )
+        else:
+            memory_text = "RAM: unavailable"
         label.setText(
             f"Jane CPU: {self._performance_cpu_percent:.1f}%  ·  "
             f"{memory_text}  ·  "
@@ -3549,8 +3580,18 @@ class JaneWindow(QMainWindow):
         self._detection_debug_analysis_frames.clear()
         self._detection_debug_analysis_by_frame.clear()
         self._last_biome_ocr_result = None
+        self._star_scan_baseline_frame = None
+        self._last_roll_ui_frame = None
+        self._roll_last_match_signature = None
+        self._last_transition_metrics = {}
+        if self._biome_ocr_preview_dialog is not None:
+            self._biome_ocr_preview_dialog.close()
+            self._biome_ocr_preview_dialog._source_pixmaps.clear()
+            for label in self._biome_ocr_preview_dialog._image_labels:
+                label.clear()
 
         self.biome_thread_pool.clear()
+        self.capture_thread_pool.clear()
         self.thread_pool.clear()
         if self.ambient_background is not None:
             self.ambient_background._ambient_base_cache.clear()
@@ -4369,23 +4410,24 @@ class JaneWindow(QMainWindow):
                 include_preview=include_preview,
             )
         )
-        self._biome_detection_workers.add(worker)
+        worker_token = id(worker)
+        self._biome_detection_workers[worker_token] = worker
         worker.signals.finished.connect(
-            lambda result, current=worker, scan_generation=generation:
+            lambda result, token=worker_token, scan_generation=generation:
                 self._on_biome_detection_finished(
-                    current, scan_generation, result
+                    token, scan_generation, result
                 )
         )
         worker.signals.failed.connect(
-            lambda message, current=worker, scan_generation=generation:
+            lambda message, token=worker_token, scan_generation=generation:
                 self._on_biome_detection_failed(
-                    current, scan_generation, message
+                    token, scan_generation, message
                 )
         )
         self.biome_thread_pool.start(worker)
 
-    def _on_biome_detection_finished(self, worker, generation, result):
-        self._biome_detection_workers.discard(worker)
+    def _on_biome_detection_finished(self, worker_token, generation, result):
+        self._biome_detection_workers.pop(worker_token, None)
         self._biome_detection_in_flight = False
         if (
             generation != self._scan_generation
@@ -4473,8 +4515,8 @@ class JaneWindow(QMainWindow):
                     5500,
                 )
 
-    def _on_biome_detection_failed(self, worker, generation, message):
-        self._biome_detection_workers.discard(worker)
+    def _on_biome_detection_failed(self, worker_token, generation, message):
+        self._biome_detection_workers.pop(worker_token, None)
         self._biome_detection_in_flight = False
         if (
             generation != self._scan_generation
@@ -6178,19 +6220,20 @@ class JaneWindow(QMainWindow):
 
     def _start_discord_background_task(self, kind, callback):
         worker = FunctionWorker(callback)
-        self._discord_notification_workers.add(worker)
+        worker_token = id(worker)
+        self._discord_notification_workers[worker_token] = worker
         worker.signals.finished.connect(
-            lambda result, current=worker, task_kind=kind:
-                self._on_discord_task_finished(current, task_kind, result)
+            lambda result, token=worker_token, task_kind=kind:
+                self._on_discord_task_finished(token, task_kind, result)
         )
         worker.signals.failed.connect(
-            lambda message, current=worker, task_kind=kind:
-                self._on_discord_task_failed(current, task_kind, message)
+            lambda message, token=worker_token, task_kind=kind:
+                self._on_discord_task_failed(token, task_kind, message)
         )
         self.thread_pool.start(worker)
 
-    def _on_discord_task_finished(self, worker, kind, result):
-        self._discord_notification_workers.discard(worker)
+    def _on_discord_task_finished(self, worker_token, kind, result):
+        self._discord_notification_workers.pop(worker_token, None)
         if kind == "test":
             self.discord_test_button.setEnabled(True)
             self.discord_webhook_status_label.setText(
@@ -6223,8 +6266,8 @@ class JaneWindow(QMainWindow):
             parts.append("no clear star frame available")
         self.discord_webhook_status_label.setText(" · ".join(parts) + ".")
 
-    def _on_discord_task_failed(self, worker, kind, message):
-        self._discord_notification_workers.discard(worker)
+    def _on_discord_task_failed(self, worker_token, kind, message):
+        self._discord_notification_workers.pop(worker_token, None)
         if kind == "test":
             self.discord_test_button.setEnabled(True)
         safe_message = str(message or "Unknown Discord error")
@@ -7036,10 +7079,17 @@ class JaneWindow(QMainWindow):
         bottom_row.addWidget(close_button)
         dialog_layout.addLayout(bottom_row)
 
-        self._aura_detail_dialogs.add(dialog)
+        dialog_token = id(dialog)
+        self._aura_detail_dialogs[dialog_token] = {
+            "dialog": dialog,
+            "description": description_label,
+            "preview": wiki_preview,
+            "wiki_button": wiki_button,
+            "facts": facts_label,
+        }
         dialog.finished.connect(
-            lambda _result, current=dialog:
-                self._aura_detail_dialogs.discard(current)
+            lambda _result, token=dialog_token:
+                self._aura_detail_dialogs.pop(token, None)
         )
         dialog.show()
         dialog.raise_()
@@ -7048,32 +7098,28 @@ class JaneWindow(QMainWindow):
         worker = FunctionWorker(
             lambda: fetch_wiki_aura_details(name)
         )
-        self._aura_detail_workers.add(worker)
+        worker_token = id(worker)
+        self._aura_detail_workers[worker_token] = worker
         worker.signals.finished.connect(
-            lambda metadata, current=worker, target=dialog,
-                   description=description_label, preview=wiki_preview,
-                   link=wiki_button, facts_widget=facts_label:
-                self._on_aura_wiki_details_loaded(
-                    current, target, description, preview, link,
-                    facts_widget, metadata
-                )
+            lambda metadata, token=worker_token, target=dialog_token:
+                self._on_aura_wiki_details_loaded(token, target, metadata)
         )
         worker.signals.failed.connect(
-            lambda message, current=worker, target=dialog,
-                   description=description_label:
-                self._on_aura_wiki_details_failed(
-                    current, target, description, message
-                )
+            lambda message, token=worker_token, target=dialog_token:
+                self._on_aura_wiki_details_failed(token, target, message)
         )
         self.thread_pool.start(worker)
 
-    def _on_aura_wiki_details_loaded(
-        self, worker, dialog, description_label,
-        preview_label, wiki_button, facts_label, metadata,
-    ):
-        self._aura_detail_workers.discard(worker)
-        if dialog not in self._aura_detail_dialogs:
+    def _on_aura_wiki_details_loaded(self, worker_token, dialog_token, metadata):
+        self._aura_detail_workers.pop(worker_token, None)
+        context = self._aura_detail_dialogs.get(dialog_token)
+        if context is None:
             return
+        dialog = context["dialog"]
+        description_label = context["description"]
+        preview_label = context["preview"]
+        wiki_button = context["wiki_button"]
+        facts_label = context["facts"]
         metadata = metadata if isinstance(metadata, dict) else {}
         description_label.setText(
             str(metadata.get("description") or
@@ -7115,11 +7161,12 @@ class JaneWindow(QMainWindow):
             )
 
     def _on_aura_wiki_details_failed(
-        self, worker, dialog, description_label, message,
+        self, worker_token, dialog_token, message,
     ):
-        self._aura_detail_workers.discard(worker)
-        if dialog in self._aura_detail_dialogs:
-            description_label.setText(
+        self._aura_detail_workers.pop(worker_token, None)
+        context = self._aura_detail_dialogs.get(dialog_token)
+        if context is not None:
+            context["description"].setText(
                 "Jane could not load the Wiki details. "
                 + str(message or "Unknown error")[:200]
             )
