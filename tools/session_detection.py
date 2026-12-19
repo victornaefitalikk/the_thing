@@ -115,8 +115,9 @@ def detect_center_star_color(frame_rgb) -> dict:
     value = hsv[:, :, 2].astype(np.float32)
     visible = (value >= 72.0) | ((saturation >= 65.0) & (value >= 48.0))
     coverage = float(np.mean(visible))
-    if np.count_nonzero(visible) < 4:
-        result["reason"] = "Center patch has no visible star color"
+    visible_count = int(np.count_nonzero(visible))
+    if visible_count < 20:
+        result["reason"] = "Center patch has too few visible pixels for a star"
         result["coverage"] = coverage
         return result
     selected_hsv = hsv[visible]
@@ -139,7 +140,9 @@ def detect_center_star_color(frame_rgb) -> dict:
     contrast = center_value - background_value
     center_hsv = [int(round(float(v))) for v in np.median(selected_hsv.astype(np.float32), axis=0)]
     center_rgb = [int(round(float(v))) for v in np.median(selected_rgb.astype(np.float32), axis=0)]
-    detected = coverage >= 0.22 and center_value >= 72.0 and contrast >= 14.0
+    # The opening star may occupy only a small fraction of this tiny patch.
+    # The absolute pixel floor above still rejects the small center dot.
+    detected = coverage >= 0.035 and center_value >= 72.0 and contrast >= 14.0
     result.update({
         "detected": bool(detected),
         "reason": "Center star color found" if detected else "Center color is not distinct enough from the background",
@@ -1010,7 +1013,7 @@ def detect_virtual_fatal_error_center_color(
         "star_trace": [],
         "match_position": [50, 50],
         "thresholds": {
-            "center_patch": "fixed center · same patch as reveal trigger",
+            "center_patch": "fixed 3.5% center patch for color; 20% center ROI only for white-star shape",
             "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.0],
             "opening_white_shape": "4–12 radial tips in a fixed center ROI",
@@ -1018,7 +1021,9 @@ def detect_virtual_fatal_error_center_color(
             "minimum_blue_or_green_samples": 3,
             "minimum_target_color_ratio": 0.25,
             "minimum_target_color_span_seconds": 0.06,
-            "minimum_center_coverage": 0.002,
+            "minimum_center_coverage": 0.035,
+            "minimum_center_pixels": 20,
+            "minimum_blue_green_pixels": "max(20, 3.5% of the small center patch)",
             "white_anchor_shape": "4–12 radial tips in a fixed center ROI",
         },
     }
@@ -1049,14 +1054,16 @@ def detect_virtual_fatal_error_center_color(
         minimum_side = min(height, width)
         if minimum_side < 24:
             continue
-        # Keep the whole opening star and a small border in one fixed center
-        # ROI. No screen-wide template or scale search is performed.
-        side = max(25, min(181, int(round(minimum_side * 0.20))))
-        half = side // 2
+        # Use the same tiny center patch as the live trigger for color.
+        # The larger ROI is reserved only for validating the opening star.
+        color_side = min(
+            49, max(7, int(round(minimum_side * 0.035)))
+        )
+        color_half = color_side // 2
         center_x, center_y = width // 2, height // 2
         patch = frame[
-            max(0, center_y - half):min(height, center_y + half + 1),
-            max(0, center_x - half):min(width, center_x + half + 1),
+            max(0, center_y - color_half):min(height, center_y + color_half + 1),
+            max(0, center_x - color_half):min(width, center_x + color_half + 1),
             :3,
         ]
         if patch.size == 0:
@@ -1066,9 +1073,8 @@ def detect_virtual_fatal_error_center_color(
         value = hsv[:, :, 2].astype(np.float32)
         visible = (value >= 72.0) | ((saturation >= 65.0) & (value >= 48.0))
         coverage = float(np.mean(visible))
-        # The opening star can be tiny. Still reject single-pixel noise, but
-        # allow a compact centered star to establish its initial white color.
-        if int(np.count_nonzero(visible)) < 4 or coverage < 0.002:
+        visible_count = int(np.count_nonzero(visible))
+        if visible_count < 4 or coverage < 0.02:
             continue
 
         color = np.median(
@@ -1078,18 +1084,34 @@ def detect_virtual_fatal_error_center_color(
         white_shape_points = None
         if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
             # A center glow or round map object is not enough. Only a compact
-            # radial silhouette in this small ROI may arm the VFE sequence.
+            # radial silhouette in the larger fixed center ROI may arm VFE.
             white_shape = _center_white_star_radial_shape(frame)
             if white_shape["points"] is None:
                 continue
             white_shape_points = int(white_shape["points"])
+            large_side = max(
+                25, min(181, int(round(minimum_side * 0.20)))
+            )
+            large_half = large_side // 2
+            large_patch = frame[
+                max(0, center_y - large_half):min(height, center_y + large_half + 1),
+                max(0, center_x - large_half):min(width, center_x + large_half + 1),
+                :3,
+            ]
             color = np.median(
-                patch[white_shape["mask"]].astype(np.float32),
+                large_patch[white_shape["mask"]].astype(np.float32),
                 axis=0,
             )
             label = "white"
         else:
-            label = _classify_vfe_star_color(color, tolerance=45.0)
+            # Reject sparse center pixels instead of treating a map speck as
+            # an observation of the reveal star.
+            minimum_color_pixels = max(
+                20, int(np.ceil(patch.size * 0.035))
+            )
+            if visible_count < minimum_color_pixels or coverage < 0.035:
+                continue
+            label = _classify_vfe_star_color(color, tolerance=32.0)
         if label is None:
             continue
 
