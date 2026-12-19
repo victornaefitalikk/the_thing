@@ -5551,6 +5551,7 @@ class JaneWindow(QMainWindow):
     def _on_discord_task_finished(self, worker, kind, result):
         self._discord_notification_workers.discard(worker)
         if kind == "test":
+            self.discord_test_button.setEnabled(True)
             self.discord_webhook_status_label.setText(
                 "Test message sent to Discord successfully."
             )
@@ -5570,6 +5571,8 @@ class JaneWindow(QMainWindow):
 
     def _on_discord_task_failed(self, worker, kind, message):
         self._discord_notification_workers.discard(worker)
+        if kind == "test":
+            self.discord_test_button.setEnabled(True)
         safe_message = str(message or "Unknown Discord error")
         # Webhook request errors are deliberately sanitized in the worker;
         # never place the secret URL/token in the UI or logs.
@@ -5615,18 +5618,17 @@ class JaneWindow(QMainWindow):
         # Prefer the original reveal captures, then use the debugger's compact
         # frame trail as a fallback (including delayed VFE verification frames).
         frames = [
+            record["image"].copy()
+            for record in self._detection_debug_frames
+            if isinstance(record, dict)
+            and isinstance(record.get("image"), np.ndarray)
+            and record["image"].size
+        ]
+        frames.extend(
             frame.copy()
             for frame in self._aura_reveal_frames
             if isinstance(frame, np.ndarray) and frame.size
-        ]
-        if not frames:
-            frames = [
-                record["image"].copy()
-                for record in self._detection_debug_frames
-                if isinstance(record, dict)
-                and isinstance(record.get("image"), np.ndarray)
-                and record["image"].size
-            ]
+        )
 
         payload = {
             key: aura_result.get(key)
