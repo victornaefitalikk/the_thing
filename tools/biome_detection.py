@@ -291,7 +291,7 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
 
     # Enlarge the label area before RapidOCR's detector sees it. The OCR
     # detector itself normalizes the short side to its configured minimum,
-    # so targeting 560 px here gives small 720p/1080p HUD text useful scale
+    # so targeting 360 px here gives small 720p/1080p HUD text useful scale
     # without creating a needlessly huge image.
     target_short_side = 360.0
     scale = min(3.0, max(1.0, target_short_side / max(1, min(gray.shape[:2]))))
