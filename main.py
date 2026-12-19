@@ -4707,86 +4707,55 @@ class JaneWindow(QMainWindow):
         )
 
     def _refresh_ambience_styles(self):
-        if (
-            self.ambient_background is None
-            or not hasattr(self, "_base_ambience_stylesheet")
-        ):
+        if self.ambient_background is None:
             return
 
-        # Use final target levels rather than interpolated animation values.
-        # This makes the palette a single update; the ocean background still
-        # performs its independent smooth visual transition.
         daylight = self.ambient_background._target_daylight_level
         warmth = self.ambient_background._target_afternoon_level
-        previous_levels = self._last_ambience_style_levels
-        if (
-            previous_levels is not None
-            and abs(daylight - previous_levels[0]) < 0.012
-            and abs(warmth - previous_levels[1]) < 0.012
-        ):
-            return
         night_amount = 1.0 - daylight
 
-        # Only the controls darken at night. The ocean, sidebar and cards
-        # keep their existing background colors.
         primary_start = _mix_color(
-            QColor("#79eaff"),
-            QColor("#15465b"),
-            night_amount,
+            QColor("#79eaff"), QColor("#15465b"), night_amount
         )
         primary_end = _mix_color(
-            QColor("#087eae"),
-            QColor("#0a2635"),
-            night_amount,
+            QColor("#087eae"), QColor("#0a2635"), night_amount
         )
         secondary = _mix_color(
-            QColor("#102c3d"),
-            QColor("#07131f"),
-            night_amount,
+            QColor("#102c3d"), QColor("#07131f"), night_amount
         )
         quick = _mix_color(
-            QColor("#081f2d"),
-            QColor("#050c15"),
-            night_amount,
+            QColor("#081f2d"), QColor("#050c15"), night_amount
         )
         active_nav = _mix_color(
-            QColor("#15516d"),
-            QColor("#071725"),
-            night_amount,
+            QColor("#15516d"), QColor("#071725"), night_amount
         )
         border = _mix_color(
-            QColor("#24516a"),
-            QColor("#101e2c"),
-            night_amount,
+            QColor("#24516a"), QColor("#101e2c"), night_amount
         )
         foreground = _mix_color(
-            QColor("#d2edf7"),
-            QColor("#a9bec8"),
-            night_amount,
+            QColor("#d2edf7"), QColor("#a9bec8"), night_amount
         )
-
-        # Afternoon turns the full control palette sunset-orange. The smooth
-        # threshold makes the orange build naturally in real-time mode, while
-        # the fixed Afternoon preview reaches the complete orange palette.
         orange_mix = _smoothstep(min(1.0, warmth / 0.72))
-        orange_start = QColor("#ffc078")
-        orange_end = QColor("#e2762e")
-        orange_secondary = QColor("#58351f")
-        orange_quick = QColor("#3d281b")
-        orange_active_nav = QColor("#8b4a22")
-        orange_border = QColor("#e29a55")
-        orange_foreground = QColor("#fff0df")
-        primary_start = _mix_color(primary_start, orange_start, orange_mix)
-        primary_end = _mix_color(primary_end, orange_end, orange_mix)
-        secondary = _mix_color(secondary, orange_secondary, orange_mix)
-        quick = _mix_color(quick, orange_quick, orange_mix)
-        active_nav = _mix_color(active_nav, orange_active_nav, orange_mix)
-        border = _mix_color(border, orange_border, orange_mix)
+        primary_start = _mix_color(
+            primary_start, QColor("#ffc078"), orange_mix
+        )
+        primary_end = _mix_color(
+            primary_end, QColor("#e2762e"), orange_mix
+        )
+        secondary = _mix_color(
+            secondary, QColor("#58351f"), orange_mix
+        )
+        quick = _mix_color(quick, QColor("#3d281b"), orange_mix)
+        active_nav = _mix_color(
+            active_nav, QColor("#8b4a22"), orange_mix
+        )
+        border = _mix_color(
+            border, QColor("#e29a55"), orange_mix
+        )
         foreground = _mix_color(
-            foreground, orange_foreground, orange_mix
+            foreground, QColor("#fff0df"), orange_mix
         )
 
-        # Warm the containers and their outlines too, not just the buttons.
         panel_top = _mix_color(
             QColor("#0a2231"), QColor("#4b2b19"), orange_mix
         )
@@ -4809,142 +4778,109 @@ class JaneWindow(QMainWindow):
             QColor("#b5edff"), QColor("#ffd2a0"), orange_mix
         )
 
-        stylesheet = self._base_ambience_stylesheet + f"""
-            QPushButton {{
-                background: {secondary.name()};
-                color: {foreground.name()};
-                border-color: {border.name()};
-            }}
-            QPushButton:hover {{
-                background: {secondary.lighter(118).name()};
-                border-color: {border.lighter(118).name()};
-            }}
-            QPushButton:pressed {{
-                background: {primary_end.name()};
-                color: {foreground.name()};
-            }}
-            #PrimaryButton {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        button_styles = {
+            "PrimaryButton": f"""
+                QPushButton {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
-                color: {foreground.name()};
-                border: 1px solid {border.name()};
-            }}
-            #PrimaryButton:hover {{
-                background: {primary_start.lighter(112).name()};
-                border-color: {border.lighter(118).name()};
-            }}
-            #PrimaryButton:pressed {{
-                background: {primary_end.darker(108).name()};
-                border-color: {border.name()};
-            }}
-            #SecondaryButton, #AppearanceModeButton {{
-                background: {secondary.name()};
-                color: {foreground.name()};
-                border-color: {border.name()};
-            }}
-            #SecondaryButton:hover, #AppearanceModeButton:hover {{
-                background: {secondary.lighter(118).name()};
-                border-color: {border.lighter(118).name()};
-            }}
-            #SecondaryButton:pressed, #AppearanceModeButton:pressed {{
-                background: {primary_end.darker(108).name()};
-                border-color: {border.name()};
-            }}
-            #AppearanceModeButton:checked {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    color: {foreground.name()}; border-color: {border.name()}; }}
+                QPushButton:hover {{ background: {primary_start.lighter(112).name()};
+                    border-color: {border.lighter(118).name()}; }}
+                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+            """,
+            "SecondaryButton": f"""
+                QPushButton {{ background: {secondary.name()};
+                    color: {foreground.name()}; border-color: {border.name()}; }}
+                QPushButton:hover {{ background: {secondary.lighter(118).name()};
+                    border-color: {border.lighter(118).name()}; }}
+                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+            """,
+            "AppearanceModeButton": f"""
+                QPushButton {{ background: {secondary.name()};
+                    color: {foreground.name()}; border-color: {border.name()}; }}
+                QPushButton:hover {{ background: {secondary.lighter(118).name()};
+                    border-color: {border.lighter(118).name()}; }}
+                QPushButton:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
-                color: {foreground.name()};
-                border-color: {border.lighter(112).name()};
-            }}
-            #StopButton {{
-                background: {primary_end.name()};
-                color: {foreground.name()};
-                border-color: {border.name()};
-            }}
-            #StopButton:hover {{
-                background: {primary_start.name()};
-                border-color: {border.lighter(118).name()};
-            }}
-            #QuickButton {{
-                background: {quick.name()};
-                color: {foreground.name()};
-                border-color: {border.name()};
-            }}
-            #QuickButton:hover {{
-                background: {secondary.lighter(115).name()};
-                border-color: {border.lighter(118).name()};
-            }}
-            #QuickButton:pressed {{
-                background: {primary_end.darker(108).name()};
-                border-color: {border.name()};
-            }}
-            #NavButton {{
-                background: {secondary.name()};
-                color: {foreground.name()};
-                border: 1px solid {border.name()};
-            }}
-            #NavButton:hover {{
-                background: {secondary.lighter(118).name()};
-                color: {foreground.name()};
-            }}
-            #NavButton:checked {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    color: {foreground.name()}; border-color: {border.lighter(112).name()}; }}
+                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+            """,
+            "StopButton": f"""
+                QPushButton {{ background: {primary_end.name()};
+                    color: {foreground.name()}; border-color: {border.name()}; }}
+                QPushButton:hover {{ background: {primary_start.name()};
+                    border-color: {border.lighter(118).name()}; }}
+                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+            """,
+            "QuickButton": f"""
+                QPushButton {{ background: {quick.name()};
+                    color: {foreground.name()}; border-color: {border.name()}; }}
+                QPushButton:hover {{ background: {secondary.lighter(115).name()};
+                    border-color: {border.lighter(118).name()}; }}
+                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+            """,
+            "NavButton": f"""
+                QPushButton {{ background: {secondary.name()};
+                    color: {foreground.name()}; border-color: {border.name()}; }}
+                QPushButton:hover {{ background: {secondary.lighter(118).name()};
+                    color: {foreground.name()}; }}
+                QPushButton:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {active_nav.name()}, stop:1 {primary_end.name()});
-                border-color: {border.name()};
-                color: {foreground.name()};
-            }}
-            #NavButton:pressed {{
-                background: {primary_end.darker(108).name()};
-            }}
-
-            /* Afternoon accents extend to the containers and their outlines. */
-            #Sidebar {{
-                background: qlineargradient(x1:0, y1:0, x2:0.9, y2:1,
+                    border-color: {border.name()}; color: {foreground.name()}; }}
+                QPushButton:pressed {{ background: {primary_end.darker(108).name()}; }}
+            """,
+        }
+        panel_styles = {
+            "Sidebar": f"""
+                QFrame {{ background: qlineargradient(x1:0, y1:0, x2:0.9, y2:1,
                     stop:0 rgba({panel_top.red()}, {panel_top.green()}, {panel_top.blue()}, 218),
                     stop:1 rgba({panel_bottom.red()}, {panel_bottom.green()}, {panel_bottom.blue()}, 202));
-                border: 1px solid {border.name()};
-            }}
-            #Card {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    border: 1px solid {border.name()}; }}
+            """,
+            "Card": f"""
+                QFrame {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 rgba({panel_top.red()}, {panel_top.green()}, {panel_top.blue()}, 190),
                     stop:1 rgba({panel_bottom.red()}, {panel_bottom.green()}, {panel_bottom.blue()}, 178));
-                border: 1px solid {border.name()};
-            }}
-            #AuraSessionRow {{
-                background: {row_surface.name()};
-                border: 1px solid {border.name()};
-            }}
-            #AuraSessionCount {{
-                color: {count_text.name()};
-                background: {secondary.name()};
-            }}
-            #TextInput {{
-                background: {input_surface.name()};
-                color: {foreground.name()};
-                border: 1px solid {border.name()};
-            }}
-            QCheckBox::indicator {{
-                background: {input_surface.name()};
-                border: 1px solid {border.name()};
-            }}
-            QCheckBox::indicator:checked {{
-                background: {primary_end.name()};
-                border-color: {primary_start.name()};
-            }}
-            #BrandMark {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
-            }}
-            #EyebrowAccent, #HotkeyHint {{
-                color: {accent.name()};
-            }}
-            #Eyebrow, #SectionLabel, #Footer {{
-                color: {muted_accent.name()};
-            }}
-        """
-        if stylesheet != self._applied_ambience_stylesheet:
-            self.setStyleSheet(stylesheet)
-            self._applied_ambience_stylesheet = stylesheet
+                    border: 1px solid {border.name()}; }}
+            """,
+            "AuraSessionRow": f"""
+                QFrame {{ background: {row_surface.name()};
+                    border: 1px solid {border.name()}; }}
+            """,
+            "AuraSessionCount": f"""
+                QLabel {{ color: {count_text.name()};
+                    background: {secondary.name()}; }}
+            """,
+            "TextInput": f"""
+                QLineEdit {{ background: {input_surface.name()};
+                    color: {foreground.name()}; border: 1px solid {border.name()}; }}
+            """,
+            "BrandMark": f"""
+                QLabel {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                    stop:0 {primary_start.name()}, stop:1 {primary_end.name()}); }}
+            """,
+            "EyebrowAccent": f"QLabel {{ color: {accent.name()}; }}",
+            "HotkeyHint": f"QLabel {{ color: {accent.name()}; }}",
+            "Eyebrow": f"QLabel {{ color: {muted_accent.name()}; }}",
+            "SectionLabel": f"QLabel {{ color: {muted_accent.name()}; }}",
+            "Footer": f"QLabel {{ color: {muted_accent.name()}; }}",
+        }
+
+        # The main window stylesheet remains unchanged after initialization.
+        # Restyle only named controls and panels; avoid repolishing the whole UI.
+        for widget in self.findChildren(QWidget):
+            name = widget.objectName()
+            local_style = button_styles.get(name) or panel_styles.get(name)
+            if isinstance(widget, QCheckBox):
+                local_style = f"""
+                    QCheckBox {{ color: {foreground.name()}; }}
+                    QCheckBox::indicator {{ background: {input_surface.name()};
+                        border: 1px solid {border.name()}; }}
+                    QCheckBox::indicator:checked {{ background: {primary_end.name()};
+                        border-color: {primary_start.name()}; }}
+                """
+            if local_style and widget.styleSheet() != local_style:
+                widget.setStyleSheet(local_style)
+
         self._last_ambience_style_levels = (daylight, warmth)
 
     def _refresh_appearance_mode_note(self):
@@ -5404,6 +5340,7 @@ class JaneWindow(QMainWindow):
 
             insert_at = max(0, self.aura_session_rows.count() - 1)
             self.aura_session_rows.insertWidget(insert_at, row)
+            self._refresh_ambience_styles()
             entry = {"count": 0, "row": row, "count_label": count_label}
             self._aura_session_counts[key] = entry
 
