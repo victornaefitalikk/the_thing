@@ -924,7 +924,7 @@ def detect_virtual_fatal_error_center_color(
         "match_position": [50, 50],
         "thresholds": {
             "center_patch": "fixed center · same patch as reveal trigger",
-            "minimum_opening_white_samples": 2,
+            "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.75],
             "target_window_seconds": [7.0, 9.75],
             "minimum_blue_or_green_samples": 2,
@@ -1018,14 +1018,17 @@ def detect_virtual_fatal_error_center_color(
     result["opening_samples"] = len(opening)
     result["opening_white_samples"] = len(opening_white)
 
-    minimum_white_samples = 2
+    # The opening white star can be extremely brief. One strong, centered
+    # white observation is enough to keep Chromatic provisional; VFE itself
+    # still requires multiple blue/green samples in its later target window.
+    minimum_white_samples = 1
     white_ratio = (
         len(opening_white) / len(opening)
         if opening else 0.0
     )
     first_opening_samples_are_white = (
-        len(opening) >= minimum_white_samples
-        and all(item["color"] == "white" for item in opening[:2])
+        len(opening) >= 1
+        and opening[0]["color"] == "white"
     )
     white_start = (
         len(opening_white) >= minimum_white_samples
