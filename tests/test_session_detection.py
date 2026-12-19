@@ -606,6 +606,13 @@ class RevealTransitionTests(unittest.TestCase):
             [np.asarray(points, dtype=np.int32)],
             255,
         )
+        center_only = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(center_only["detected"], center_only)
+
         result = detect_virtual_fatal_error(
             frames,
             template_images=[("star-shape", star_template)],
