@@ -57,6 +57,104 @@ EVENT_BIOMES = frozenset({
     "INCINERATOR",
 })
 
+BIOME_STATS = {
+    "WINDY": {
+        "spawn": "1 in 500 per second (0.2%/s)",
+        "duration": "2 minutes",
+        "breakthrough_multiplier": "3x",
+    },
+    "SNOWY": {
+        "spawn": "1 in 600 per second (about 0.166%/s)",
+        "duration": "2 minutes",
+        "breakthrough_multiplier": "3x",
+    },
+    "RAINY": {
+        "spawn": "1 in 750 per second (about 0.133%/s)",
+        "duration": "2 minutes",
+        "breakthrough_multiplier": "4x",
+    },
+    "SANDSTORM": {
+        "spawn": "1 in 3,000 per second (about 0.033%/s)",
+        "duration": "10 minutes 50 seconds",
+        "breakthrough_multiplier": "4x",
+    },
+    "HELL": {
+        "spawn": "1 in 6,666 per second (about 0.015%/s)",
+        "duration": "11 minutes 6 seconds",
+        "breakthrough_multiplier": "6x",
+    },
+    "STARFALL": {
+        "spawn": "1 in 7,500 per second (about 0.013%/s)",
+        "duration": "10 minutes 50 seconds",
+        "breakthrough_multiplier": "5x",
+    },
+    "HEAVEN": {
+        "spawn": "1 in 7,777 per second (about 0.0128584%/s)",
+        "duration": "4 minutes",
+        "breakthrough_multiplier": "5x",
+    },
+    "LOST FOREST": {
+        "spawn": "1 in 8,128 per second (about 0.012303149%/s)",
+        "duration": "7 minutes 30 seconds",
+        "breakthrough_multiplier": "2x",
+    },
+    "CORRUPTION": {
+        "spawn": "1 in 9,000 per second (about 0.0111%/s)",
+        "duration": "10 minutes 50 seconds",
+        "breakthrough_multiplier": "5x",
+    },
+    "NULL": {
+        "spawn": "1 in 10,100 per second (about 0.0075%/s)",
+        "duration": "1 minute 39 seconds",
+        "breakthrough_multiplier": "1000x",
+    },
+    "SINGULARITY": {
+        "spawn": "1 in 100 chance (1%) to replace STARFALL",
+    },
+    "THE RADIANT FOREST": {
+        "spawn": "Use Condensed Memory during LOST FOREST at night",
+        "duration": "15 minutes",
+    },
+    "CYBERSPACE": {
+        "spawn": "1 in 5,000 (0.02%) when using a Strange Controller or Biome Randomizer",
+        "duration": "12 minutes",
+        "breakthrough_multiplier": "2x",
+    },
+    "DREAMSPACE": {
+        "spawn": "1 in 3,500,000 per second during NORMAL (about 0.00002857%/s)",
+        "duration": "3 minutes 12 seconds",
+    },
+    "GLITCHED": {
+        "spawn": "1 in 30,000 chance at each biome change",
+    },
+}
+
+
+def format_biome_description(name: str, description: str | None = None) -> str:
+    """Format a biome summary with only the verified stats available locally."""
+    biome_name = str(name or "").strip().upper()
+    summary = str(
+        description
+        or BIOME_DESCRIPTIONS.get(
+            biome_name,
+            "A Sol's RNG biome has appeared.",
+        )
+    ).strip()
+    facts = BIOME_STATS.get(biome_name, {})
+    lines = []
+    if facts.get("spawn"):
+        lines.append(f"**Spawn:** {facts['spawn']}")
+    if facts.get("duration"):
+        lines.append(f"**Duration:** {facts['duration']}")
+    if facts.get("breakthrough_multiplier"):
+        lines.append(
+            f"**Breakthrough multiplier:** {facts['breakthrough_multiplier']}"
+        )
+    if lines:
+        summary += "\n\n" + "\n".join(lines)
+    return summary
+
+
 BIOME_DESCRIPTIONS = {
     "NORMAL": "The standard Sol's RNG biome. No special biome effects are active.",
     "WINDY": "Wind moves the leaves across the island. The wind flow travels east.",
