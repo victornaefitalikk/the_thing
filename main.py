@@ -1715,10 +1715,36 @@ class AmbientBackground(QWidget):
                     painter.translate(width / 2.0, height / 2.0)
                     painter.rotate(self._animation_elapsed * 5.0)
                     painter.scale(breathing, breathing)
-                    painter.drawPixmap(
-                        QPointF(-abyss.width() / 2.0, -abyss.height() / 2.0),
-                        abyss,
-                    )
+
+                    # Draw the live shards directly. Their tiny individual
+                    # bob/sway remains animated without rebuilding a
+                    # transparent full-window QPixmap every frame.
+                    shard = self._abyssal_shard_pixmap
+                    if not shard.isNull():
+                        phases = (0.0, math.tau / 3.0, 2.0 * math.tau / 3.0)
+                        for angle, phase in zip(
+                            (0.0, 120.0, 240.0), phases
+                        ):
+                            bob = math.sin(
+                                self._animation_elapsed * 1.25 + phase
+                            ) * 2.8
+                            sway = math.cos(
+                                self._animation_elapsed * 1.05 + phase
+                            ) * 1.1
+                            painter.save()
+                            painter.rotate(angle)
+                            painter.translate(
+                                sway,
+                                -self._abyssal_shard_center_offset + bob,
+                            )
+                            painter.drawPixmap(
+                                QPointF(
+                                    -shard.width() / 2.0,
+                                    -shard.height() / 2.0,
+                                ),
+                                shard,
+                            )
+                            painter.restore()
                     painter.restore()
 
             # One fish at a time drifts slowly across the dark water. Smaller,
@@ -2235,11 +2261,7 @@ class JaneWindow(QMainWindow):
 
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
-        if (
-            index == 4
-            and hasattr(self, "debugger_timeline")
-            and self.debugger_timeline.count() != len(self._detection_debug_frames)
-        ):
+        if index == 4 and hasattr(self, "debugger_timeline"):
             self._refresh_detection_debug_timeline()
         titles = [
             ("Overview", "Session, auras and inventory."),
@@ -5207,7 +5229,7 @@ class JaneWindow(QMainWindow):
         )
         item = QListWidgetItem(
             QIcon(pixmap),
-            f"{float(record['elapsed_seconds']):.2f}s\\n{str(record['phase'])}",
+            f"{float(record['elapsed_seconds']):.2f}s\n{str(record['phase'])}",
         )
         item.setData(Qt.UserRole, int(record["sequence"]))
         item.setToolTip(
