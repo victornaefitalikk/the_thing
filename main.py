@@ -370,6 +370,19 @@ def _prepare_captured_bgra(
     return gray, color
 
 
+def _star_scan_record_rgb(record):
+    """Return a stable RGB image from a retained RGB or BGRA pre-roll record."""
+    if not isinstance(record, dict):
+        return None
+    rgb = record.get("color")
+    if isinstance(rgb, np.ndarray) and rgb.size:
+        return rgb
+    bgra = record.get("bgra")
+    if isinstance(bgra, np.ndarray) and bgra.size:
+        return cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
+    return None
+
+
 _CAPTURE_THREAD_STATE = threading.local()
 
 
@@ -3883,13 +3896,7 @@ class JaneWindow(QMainWindow):
         self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
 
         def frame_rgb_for_analysis(record):
-            rgb = record.get("color")
-            if isinstance(rgb, np.ndarray) and rgb.size:
-                return rgb
-            bgra = record.get("bgra")
-            if isinstance(bgra, np.ndarray) and bgra.size:
-                return cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
-            return None
+            return _star_scan_record_rgb(record)
 
         def inspect_roll_ui():
             if reuse_match:
@@ -4081,10 +4088,15 @@ class JaneWindow(QMainWindow):
                 pre_roll.extend(
                     {
                         "captured_at": record["captured_at"],
-                        "color": record["color"],
+                        "color": _star_scan_record_rgb(record),
                     }
                     for record in latest_buffered
                 )
+                pre_roll = [
+                    item for item in pre_roll
+                    if isinstance(item.get("color"), np.ndarray)
+                    and item["color"].size
+                ]
                 self.begin_aura_reveal_capture(
                     pre_roll_frames=pre_roll,
                     reveal_started_at=result.get("star_capture_started_at"),
