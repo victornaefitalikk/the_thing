@@ -3999,21 +3999,25 @@ class JaneWindow(QMainWindow):
         self.aura_result_label.setText(
             "Memory isolation test: capturing Roblox frames; star analysis is temporarily paused."
         )
-        self.set_monitor_status("Looking for the Roblox window…")
         if _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS:
             self.star_scan_capture_timer.stop()
             self.aura_capture_timer.stop()
+            self.roll_detection_timer.stop()
             self.set_star_detection_status(
                 "MEMORY TEST ACTIVE · screen capture completely paused."
             )
             self.aura_result_label.setText(
                 "Memory isolation test: no Roblox screenshots are being captured or analysed."
             )
+            self.set_monitor_status(
+                "Memory test · Roblox capture and detection are intentionally paused."
+            )
         else:
+            self.set_monitor_status("Looking for the Roblox window…")
             self.star_scan_capture_timer.start()
             self.capture_star_scan_frame()
-        self.roll_detection_timer.start()
-        self.scan_for_roll_button()
+            self.roll_detection_timer.start()
+            self.scan_for_roll_button()
 
     def stop_monitoring(self):
         self._scan_generation += 1
