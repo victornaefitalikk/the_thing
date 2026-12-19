@@ -1018,22 +1018,17 @@ def detect_virtual_fatal_error_center_color(
     result["opening_samples"] = len(opening)
     result["opening_white_samples"] = len(opening_white)
 
-    # The opening white star can be extremely brief. One strong, centered
-    # white observation is enough to keep Chromatic provisional; VFE itself
-    # still requires multiple blue/green samples in its later target window.
+    # The brief white star can appear after unrelated center colors or
+    # background flashes. Any clear white sample in the opening window is
+    # enough to keep Chromatic provisional; it is NOT VFE confirmation.
+    # Final recognition still requires a tracked, genuinely white star
+    # silhouette plus the later blue/green phase.
     minimum_white_samples = 1
     white_ratio = (
         len(opening_white) / len(opening)
         if opening else 0.0
     )
-    first_opening_samples_are_white = (
-        len(opening) >= 1
-        and opening[0]["color"] == "white"
-    )
-    white_start = (
-        len(opening_white) >= minimum_white_samples
-        and first_opening_samples_are_white
-    )
+    white_start = len(opening_white) >= minimum_white_samples
     result["white_start"] = bool(white_start)
 
     target = [
