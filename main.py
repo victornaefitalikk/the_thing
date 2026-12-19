@@ -2958,6 +2958,14 @@ class JaneWindow(QMainWindow):
         self._matrix_overdrive_deadline = 0.0
         self._aura_session_counts = {}
         self._aura_session_total = 0
+        self._aura_reveal_biome = None
+        self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._biome_detection_in_flight = False
+        self._last_biome_detection_submitted = 0.0
+        self._biome_detection_workers = set()
+        self._biome_ocr_error_shown = False
+        self._aura_detail_workers = set()
+        self._aura_detail_dialogs = set()
         self._aura_library_loading = False
         self.aura_library = None
         self._aura_library_worker = None
@@ -2972,6 +2980,10 @@ class JaneWindow(QMainWindow):
         self.thread_pool.setMaxThreadCount(2)
         self.thread_pool.setExpiryTimeout(1000)
         self._discord_notification_workers = set()
+        # Biome OCR gets an isolated worker so it cannot delay aura recognition.
+        self.biome_thread_pool = QThreadPool(self)
+        self.biome_thread_pool.setMaxThreadCount(1)
+        self.biome_thread_pool.setExpiryTimeout(1000)
         # Capture gets its own single-worker pool: recognition can never queue
         # in front of the next frame, and the UI never accumulates old frames.
         self.capture_thread_pool = QThreadPool(self)
