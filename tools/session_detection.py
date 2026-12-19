@@ -1108,7 +1108,7 @@ def detect_virtual_fatal_error_center_color(
             "confidence": 0.98,
             "visual_score": 0.98,
             "stability": target_ratio,
-            "votes": len(target_colors),
+            "votes": len(late_colors),
             "reason": (
                 "white opening star followed by "
                 f"{len(blue)} blue and {len(green)} green samples in the 7.0–13.2 second phase, "
@@ -2289,8 +2289,8 @@ def detect_virtual_fatal_error(
             "minimum_template_score": 0.34,
             "minimum_stable_samples": 8,
             "initial_white_star_max_seconds": 1.8,
-            "late_target_start_after_anchor_seconds": 2.0,
-            "late_target_start_not_before_seconds": 5.5,
+            "late_target_start_after_white_anchor_seconds": 9.5,
+            "late_target_start_not_before_seconds": 10.5,
             "target_window_start_seconds": round(float(target_start), 2),
             "target_window_end_seconds": 13.2,
             "phase_observation_window_seconds": [7.0, 13.2],
