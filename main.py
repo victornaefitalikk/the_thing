@@ -3461,6 +3461,13 @@ class JaneWindow(QMainWindow):
             elif isinstance(value, (list, tuple, deque, set)):
                 for item in value:
                     visit(item)
+            elif callable(value):
+                # Queued workers can still own arrays through closure cells.
+                for cell in getattr(value, "__closure__", None) or ():
+                    try:
+                        visit(cell.cell_contents)
+                    except ValueError:
+                        continue
 
         visit(self._star_scan_frame_buffer)
         visit(self._star_scan_baseline_frame)
@@ -3468,11 +3475,35 @@ class JaneWindow(QMainWindow):
         visit(self._aura_reveal_frames)
         visit(self._virtual_fatal_error_initial_frames)
         visit(self._virtual_fatal_error_frames)
+        visit(self._virtual_fatal_error_reference)
         visit(self._matrix_overdrive_frames)
         visit(self._detection_debug_frames)
         visit(self._detection_debug_analysis_frames)
         visit(self._detection_debug_analysis_by_frame)
+        visit(self._detection_debug_result)
+        visit(self._detection_debug_vfe)
+        visit(self._detection_debug_chromatic)
         visit(self._last_biome_ocr_result)
+
+        worker_registries = (
+            self._biome_detection_workers,
+            self._discord_notification_workers,
+            self._aura_detail_workers,
+        )
+        for registry in worker_registries:
+            for worker in registry.values():
+                visit(getattr(worker, "function", None))
+        for attribute in (
+            "_frame_capture_worker",
+            "_aura_recognition_worker",
+            "_roll_scan_worker",
+            "_aura_library_worker",
+            "_update_check_worker",
+            "_dxcam_release_worker",
+        ):
+            worker = getattr(self, attribute, None)
+            if worker is not None:
+                visit(getattr(worker, "function", None))
         return sum(arrays.values())
 
     def update_performance_metrics(self):
@@ -3551,10 +3582,18 @@ class JaneWindow(QMainWindow):
         if memory is not None:
             working_mb = float(memory.get("working_set_mb") or 0.0)
             retained_mb = self._retained_capture_array_bytes() / (1024.0 ** 2)
+            background_threads = (
+                self.thread_pool.activeThreadCount(),
+                self.capture_thread_pool.activeThreadCount(),
+                self.biome_thread_pool.activeThreadCount(),
+            )
             memory_text = (
                 f"RAM: {private_mb:.0f} MiB private / "
                 f"{working_mb:.0f} MiB working · "
-                f"tracked images {retained_mb:.0f} MiB"
+                f"tracked images {retained_mb:.0f} MiB · "
+                f"workers {background_threads[0]}/2 "
+                f"{background_threads[1]}/1 "
+                f"OCR {background_threads[2]}/1"
             )
         else:
             memory_text = "RAM: unavailable"
