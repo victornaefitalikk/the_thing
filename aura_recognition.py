@@ -712,9 +712,13 @@ class AuraReferenceLibrary:
         # Do not assume all auras in a rarity tier share an identical cutscene.
         return float(np.clip(visual_score, 0.0, 1.0))
 
-    def recognize(self, frames: list[np.ndarray]) -> dict | None:
-        """Find the closest local aura by matching color at a stable central position.
+    def _recognize_center_color_candidate(self, frames: list[np.ndarray]) -> dict | None:
+        """Return a diagnostic-only nearest center-color candidate.
 
+        Color similarity alone is not sufficient to assign an aura name: many
+        reveals share similar star colors, and a nearest-neighbor always exists.
+        The live recognizer below uses multi-frame visual references instead.
+        
         The reveal star is searched in a small grid around the screen center.
         The same location must produce a consistent candidate across frames.
         This remains a single pass over the local library per reveal.
@@ -937,12 +941,19 @@ class AuraReferenceLibrary:
 
         # These are conservative starting thresholds, not calibrated
         # probabilities. Real reveal screenshots are still needed to tune them.
+        geometry_votes = sum(
+            1 for signature in signatures
+            if signature.get("star_points") is not None
+        )
+        minimum_geometry_votes = max(2, int(math.ceil(len(signatures) * 0.20)))
+
         if (
-            votes[best_index] < 3
-            or stability < 0.55
-            or mean_score < 0.38
+            geometry_votes < minimum_geometry_votes
+            or votes[best_index] < 3
+            or stability < 0.60
+            or mean_score < 0.50
             or (len(ranked) > 1 and votes[best_index] <= second_votes)
-            or best_margin < 0.025
+            or best_margin < 0.04
         ):
             return None
 
@@ -986,3 +997,16 @@ class AuraReferenceLibrary:
                 item["background_luma"] for item in winning_frames
             ])),
         }
+
+
+    def recognize(self, frames: list[np.ndarray]) -> dict | None:
+        """Assign an aura only after a consistent multi-frame visual match.
+
+        The center-color nearest-neighbor method is kept for diagnostics, but
+        it must never assign an aura name by itself. A name requires star
+        geometry, stable image-reference votes, a sufficient visual score,
+        and separation from the runner-up.
+        """
+        if not self.ready or len(frames) < 4:
+            return None
+        return self._recognize_image_references(frames)

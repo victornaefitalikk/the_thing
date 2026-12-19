@@ -80,7 +80,7 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(library.auras[0]["name"], "Recognizer Test Aura")
         self.assertEqual(library.auras[0]["rarity"], 1234567)
 
-    def test_recognizer_uses_fast_center_color_nearest_match(self):
+    def test_color_similarity_alone_does_not_force_an_aura_name(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             library_dir = root / "library"
@@ -110,12 +110,11 @@ class CustomAuraReferenceTests(unittest.TestCase):
 
             result = library.recognize(frames)
 
-        self.assertIsNotNone(result)
-        self.assertEqual(result["name"], "Magenta Aura")
-        self.assertEqual(result["recognition_basis"], "center_color_grid")
-        self.assertGreater(result["visual_score"], 0.90)
+        # It is a color match, but the frames contain no star geometry or
+        # strong full-frame visual reference match.
+        self.assertIsNone(result)
 
-    def test_recognizer_finds_aura_when_reveal_star_is_slightly_off_center(self):
+    def test_color_similarity_with_an_off_center_dot_does_not_force_aura_name(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             library_dir = root / "library"
@@ -135,13 +134,43 @@ class CustomAuraReferenceTests(unittest.TestCase):
 
             result = library.recognize(frames)
 
+        # A colored circle at a central position is not sufficient to
+        # identify an aura; require the star's geometry and reference context.
+        self.assertIsNone(result)
+
+    def test_full_visual_reference_can_identify_a_repeated_star_reveal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library_dir = root / "library"
+            source = root / "Runic_Reference.png"
+
+            reference = np.full((450, 800, 3), 18, dtype=np.uint8)
+            points = []
+            for index in range(16):
+                angle = -np.pi / 2 + index * np.pi / 8
+                radius = 112 if index % 2 == 0 else 34
+                points.append([
+                    round(400 + radius * np.cos(angle)),
+                    round(225 + radius * np.sin(angle)),
+                ])
+            cv2.fillPoly(
+                reference,
+                [np.asarray(points, dtype=np.int32)],
+                (220, 70, 190),
+            )
+            self.assertTrue(cv2.imwrite(str(source), reference))
+            add_reference(source, "Runic Reference", 1000000, library_dir)
+            library = AuraReferenceLibrary(library_dir)
+
+            frame_rgb = cv2.cvtColor(reference, cv2.COLOR_BGR2RGB)
+            frames = [frame_rgb.copy() for _ in range(6)]
+            result = library.recognize(frames)
+
         self.assertIsNotNone(result)
-        self.assertEqual(result["name"], "Magenta Aura")
-        self.assertEqual(result["recognition_basis"], "center_color_grid")
-        self.assertGreater(result["visual_score"], 0.78)
+        self.assertEqual(result["name"], "Runic Reference")
+        self.assertEqual(result["recognition_basis"], "image_references")
         self.assertGreaterEqual(result["votes"], 3)
-        self.assertLessEqual(abs(result["match_position"][0] - 62), 12)
-        self.assertLessEqual(abs(result["match_position"][1] - 44), 12)
+        self.assertGreaterEqual(result["stability"], 0.60)
 
     def test_recognizer_ignores_externally_sourced_images(self):
         with tempfile.TemporaryDirectory() as temporary:
