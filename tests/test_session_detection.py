@@ -5,6 +5,7 @@ import numpy as np
 
 from tools.session_detection import (
     analyze_star_color_gradient,
+    analyze_cutscene_obscuration_sequence,
     detect_center_star_color,
     detect_cutscene_obscuration,
     detect_matrix_overdrive,
@@ -51,6 +52,40 @@ class CutsceneObscurationTests(unittest.TestCase):
         self.assertGreater(result["hud_bright_ratio"], 0.055)
         self.assertIn("HUD remains visible", result["reason"])
 
+
+    def test_dark_collection_menu_panels_are_not_a_cutscene_backdrop(self):
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        cv2.rectangle(frame, (0, 0), (120, 359), 8, -1)
+        cv2.rectangle(frame, (0, 0), (120, 359), 155, 1)
+        cv2.putText(
+            frame, "Collections", (4, 22), cv2.FONT_HERSHEY_SIMPLEX,
+            0.36, 230, 1, cv2.LINE_AA,
+        )
+        for y, label in zip(
+            range(45, 350, 25),
+            ["Locked", "Sirius", "Terrors", "Chromatic", "Plasma",
+             "Aviator", "Blizzard", "Entropy", "Ethereal", "Locked"],
+        ):
+            cv2.putText(
+                frame, label, (5, y), cv2.FONT_HERSHEY_SIMPLEX,
+                0.30, 205, 1, cv2.LINE_AA,
+            )
+            cv2.line(frame, (0, y + 7), (120, y + 7), 75, 1)
+
+        cv2.rectangle(frame, (520, 65), (639, 295), 8, -1)
+        cv2.rectangle(frame, (520, 65), (639, 295), 140, 1)
+        for y in range(90, 280, 24):
+            cv2.putText(
+                frame, "Details", (527, y), cv2.FONT_HERSHEY_SIMPLEX,
+                0.28, 210, 1, cv2.LINE_AA,
+            )
+
+        single = detect_cutscene_obscuration(frame)
+        sequence = analyze_cutscene_obscuration_sequence([frame] * 6)
+        self.assertFalse(single["detected"], single)
+        self.assertGreater(single["hud_edge_ratio"], 0.025)
+        self.assertFalse(sequence["detected"], sequence)
+        self.assertEqual(sequence["obscured_frames"], 0)
 
 class StarScanBaselineTests(unittest.TestCase):
     def test_baseline_refreshes_while_screen_is_stable(self):
@@ -656,6 +691,34 @@ class RevealTransitionTests(unittest.TestCase):
             frames.append(frame)
             times.append(index * interval)
         return frames, times
+
+    def test_center_vfe_does_not_arm_from_collection_menu_preview(self):
+        frames, times = self._center_vfe_frames(["white", "white"])
+        for frame in frames:
+            cv2.rectangle(frame, (0, 0), (120, 359), (8, 8, 8), -1)
+            cv2.rectangle(frame, (0, 0), (120, 359), (155, 155, 155), 1)
+            for y, label in zip(
+                range(45, 350, 25),
+                ["Locked", "Sirius", "Terrors", "Chromatic", "Plasma",
+                 "Aviator", "Blizzard", "Entropy", "Ethereal", "Locked"],
+            ):
+                cv2.putText(
+                    frame, label, (5, y), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.30, (205, 205, 205), 1, cv2.LINE_AA,
+                )
+                cv2.line(frame, (0, y + 7), (120, y + 7), (75, 75, 75), 1)
+            cv2.rectangle(frame, (520, 65), (639, 295), (8, 8, 8), -1)
+            cv2.rectangle(frame, (520, 65), (639, 295), (140, 140, 140), 1)
+
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=False,
+        )
+        self.assertFalse(result["white_start"], result)
+        self.assertFalse(result["candidate"], result)
+        self.assertFalse(result["detected"], result)
+        self.assertFalse(result["cutscene_obscuration"]["detected"], result)
 
     def test_center_vfe_white_star_alone_never_confirms(self):
         frames, times = self._center_vfe_frames(["white"] * 240)
