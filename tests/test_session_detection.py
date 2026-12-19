@@ -760,7 +760,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["blue_window_samples"], 2)
         self.assertTrue(result["detected"], result)
 
-    def test_center_vfe_accepts_white_after_initial_nonwhite_but_waits_for_late_phase(self):
+    def test_center_vfe_accepts_white_after_initial_nonwhite_then_blue(self):
         colors = []
         for index in range(280):
             elapsed = index * 0.05
@@ -779,7 +779,7 @@ class RevealTransitionTests(unittest.TestCase):
             final_check=True,
         )
         self.assertTrue(result["white_start"], result)
-        self.assertFalse(result["detected"], result)
+        self.assertTrue(result["detected"], result)
 
     def test_center_vfe_can_read_a_small_star_at_the_exact_center(self):
         colors = []
