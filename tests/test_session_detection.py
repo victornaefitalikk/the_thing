@@ -33,6 +33,25 @@ class RevealTransitionTests(unittest.TestCase):
         cv2.circle(frame, (320, 180), 2, (255, 255, 255), -1)
         self.assertFalse(detect_center_star_color(frame)["detected"])
 
+    def test_center_star_color_detects_small_star_below_old_coverage_floor(self):
+        frame = np.zeros((360, 640, 3), dtype=np.uint8)
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 4.8 if index % 2 == 0 else 2.0
+            points.append([
+                round(320 + radius * np.cos(angle)),
+                round(180 + radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(
+            frame,
+            [np.asarray(points, dtype=np.int32)],
+            (250, 250, 250),
+        )
+        result = detect_center_star_color(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertLess(result["coverage"], 0.22)
+
     def test_map_center_glow_does_not_pass_the_star_cutscene_gate(self):
         # A changing map can have a bright object in the center. The old
         # center-color-only trigger accepted this even without a star.
@@ -597,6 +616,45 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertFalse(result["detected"], result)
         self.assertEqual(result["opening_white_samples"], 1)
         self.assertEqual(result["blue_window_samples"], 2)
+
+    def test_center_vfe_does_not_read_blue_from_surrounding_map(self):
+        frames = []
+        times = []
+        star_points = []
+        for index in range(240):
+            elapsed = index * 0.05
+            frame = np.full((360, 640, 3), (8, 8, 16), dtype=np.uint8)
+            if elapsed < 1.0:
+                if not star_points:
+                    for point_index in range(16):
+                        angle = -np.pi / 2 + point_index * np.pi / 8
+                        radius = 22 if point_index % 2 == 0 else 9
+                        star_points.append([
+                            round(320 + radius * np.cos(angle)),
+                            round(180 + radius * np.sin(angle)),
+                        ])
+                cv2.fillPoly(
+                    frame,
+                    [np.asarray(star_points, dtype=np.int32)],
+                    (245, 245, 245),
+                )
+            elif 6.0 <= elapsed <= 7.5:
+                # A broad blue ring surrounds the center but leaves the
+                # small color-sampling patch dark.
+                cv2.circle(
+                    frame, (320, 180), 38, (61, 75, 204), thickness=12
+                )
+            frames.append(frame)
+            times.append(elapsed)
+
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(result["white_start"], result)
+        self.assertFalse(result["detected"], result)
+        self.assertEqual(result["blue_window_samples"], 0)
 
     def test_center_vfe_confirms_blue_about_six_seconds_after_white(self):
         colors = []
