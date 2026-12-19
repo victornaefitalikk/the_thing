@@ -38,7 +38,7 @@ class BiomeDetectionTests(unittest.TestCase):
                 self.assertEqual(match_biome_text(f"[{biome}]"), biome)
 
     def test_accepts_ocr_spacing_and_known_label_aliases(self):
-        self.assertEqual(match_biome_text("[LOST FLOREST]"), "LOST FOREST")
+        self.assertEqual(match_biome_text("[WINDY]"), "WINDY")\n        self.assertEqual(match_biome_text("[LOST FLOREST]"), "LOST FOREST")
         self.assertEqual(match_biome_text("[RADIANT FOREST]"), "THE RADIANT FOREST")
         self.assertEqual(match_biome_text("[CYBER SPACE]"), "CYBERSPACE")
         self.assertEqual(match_biome_text("[PUMPKINMOON]"), "PUMPKIN MOON")
@@ -53,7 +53,22 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertIsNone(match_biome_text("ROLL SPEED 1.2x"))
         self.assertIsNone(match_biome_text(""))
 
-    def test_detect_biome_runs_ocr_on_a_small_lower_right_crop(self):
+    def test_ocr_is_configured_for_english_biome_labels(self):
+        params = _ocr_engine_params()
+        self.assertEqual(params["Rec.lang_type"], "en")
+        self.assertEqual(params["Det.lang_type"], "en")
+        self.assertEqual(params["Rec.ocr_version"], "PP-OCRv6")
+        self.assertLessEqual(params["EngineConfig.onnxruntime.intra_op_num_threads"], 1)
+
+    def test_crop_enlarges_the_bottom_right_label(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        roi = extract_biome_roi(frame)
+        self.assertIsNotNone(roi)
+        self.assertGreaterEqual(roi.shape[0], 500)
+        self.assertGreaterEqual(roi.shape[1], 1500)
+        self.assertLess(roi.shape[0] * roi.shape[1], frame.shape[0] * frame.shape[1])
+
+    def test_detect_biome_runs_ocr_on_an_enlarged_lower_right_crop(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         engine = FakeOCREngine(["[SNOWY]"])
         result = detect_biome_from_frame(frame, engine=engine)
@@ -61,8 +76,10 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertEqual(result["biome"], "SNOWY")
         self.assertEqual(result["raw_text"], "[SNOWY]")
         self.assertTrue(result["confidence"] > 0.9)
+        self.assertGreaterEqual(engine.last_image_shape[0], 500)
+        self.assertGreaterEqual(engine.last_image_shape[1], 1500)
         self.assertLess(engine.last_image_shape[0] * engine.last_image_shape[1],
-                        frame.shape[0] * frame.shape[1] * 0.20)
+                        frame.shape[0] * frame.shape[1])
         self.assertFalse(engine.last_options["use_cls"])
 
     def test_stabilizer_ignores_first_read_and_requires_repeat(self):
