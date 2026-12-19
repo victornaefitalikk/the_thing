@@ -184,7 +184,7 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
 
     # Normalize text height across 720p, 1080p and larger captures.
     # The ROI is small and this runs only once every couple of seconds.
-    scale = min(1.8, max(1.0, 420.0 / max(1, gray.shape[0])))
+    scale = min(1.12, max(1.0, 420.0 / max(1, gray.shape[0])))
     if scale > 1.01:
         gray = cv2.resize(
             gray,
