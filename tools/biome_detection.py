@@ -342,7 +342,7 @@ def _get_ocr_engine():
             except ImportError as exc:
                 raise RuntimeError(
                     "Biome OCR is not installed. Run: "
-                    "python -m pip install -r requirements.txt"
+                    "py -3.14 -m pip install -r requirements.txt"
                 ) from exc
             _OCR_ENGINE = RapidOCR(params=_ocr_engine_params())
     return _OCR_ENGINE
