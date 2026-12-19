@@ -3884,7 +3884,6 @@ class JaneWindow(QMainWindow):
                     color, frame_index, elapsed, "late-buffer"
                 )
 
-            elapsed = time.monotonic() - self._aura_reveal_started_at
             if (
                 time.monotonic() >= self._virtual_fatal_error_buffer_deadline
                 or len(self._virtual_fatal_error_frames) >= 600
