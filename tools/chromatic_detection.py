@@ -1198,3 +1198,303 @@ def detect_chromatic_star(
         "tracking": diagnostics["tracking"],
     }
     return result
+
+def _sample_center_chromatic_color(frame: np.ndarray):
+    """Read the saturated color at the fixed reveal center, without shape search."""
+    if (
+        not isinstance(frame, np.ndarray)
+        or frame.size == 0
+        or frame.ndim != 3
+        or frame.shape[2] < 3
+    ):
+        return None
+
+    height, width = frame.shape[:2]
+    minimum_side = min(height, width)
+    if minimum_side < 24:
+        return None
+
+    side = min(49, max(7, int(round(minimum_side * 0.035))))
+    half = side // 2
+    center_x, center_y = width // 2, height // 2
+    patch = frame[
+        max(0, center_y - half):min(height, center_y + half + 1),
+        max(0, center_x - half):min(width, center_x + half + 1),
+        :3,
+    ]
+    if patch.size == 0:
+        return None
+
+    hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+    pixels = hsv.reshape(-1, 3)
+    chromatic = (pixels[:, 1] >= 48) & (pixels[:, 2] >= 64)
+    minimum_pixels = max(4, int(np.ceil(len(pixels) * 0.12)))
+    if int(np.count_nonzero(chromatic)) < minimum_pixels:
+        return None
+
+    selected_hsv = pixels[chromatic]
+    hues = selected_hsv[:, 0].astype(np.int16)
+    hue_counts = np.bincount(hues, minlength=180)
+    peak_hue = int(np.argmax(hue_counts))
+    signed_delta = ((hues - peak_hue + 90) % 180) - 90
+    same_color = np.abs(signed_delta) <= 10
+    if int(np.count_nonzero(same_color)) < minimum_pixels:
+        same_color = np.ones(len(selected_hsv), dtype=bool)
+
+    selected_hsv = selected_hsv[same_color]
+    rgb_pixels = patch.reshape(-1, 3)[chromatic][same_color]
+    hue_offsets = ((selected_hsv[:, 0].astype(np.int16) - peak_hue + 90) % 180) - 90
+    hue = float((peak_hue + np.median(hue_offsets)) % 180.0)
+    saturation = float(np.median(selected_hsv[:, 1]))
+    value = float(np.median(selected_hsv[:, 2]))
+    rgb = np.median(rgb_pixels.astype(np.float32), axis=0)
+
+    if saturation < 48.0 or value < 64.0:
+        return None
+
+    return {
+        "hue": hue,
+        "saturation": saturation,
+        "value": value,
+        "rgb": rgb,
+    }
+
+
+def detect_chromatic_center_color(
+    frames: list[np.ndarray],
+    frame_times=None,
+    include_diagnostics: bool = False,
+) -> dict | None:
+    """Recognize Chromatic from the center star's changing color only.
+
+    The reveal star is sampled at the exact frame center in every frame.
+    No star template, contour, location grid, or screen-wide search is used.
+    """
+    diagnostics = {
+        "detected": False,
+        "name": None,
+        "reason": "not enough centered color samples",
+        "recognition_basis": "chromatic_center_color_sequence",
+        "center_color_samples": 0,
+        "matched_frames": 0,
+        "color_frames": 0,
+        "samples": len(frames) if isinstance(frames, (list, tuple)) else 0,
+        "rgb_change": 0.0,
+        "rgb_color_shift": 0.0,
+        "rgb_color_path": 0.0,
+        "rgb_color_steps": 0,
+        "hue_change": 0.0,
+        "hue_span": 0.0,
+        "hue_sectors": 0,
+        "sequential_hue_steps": 0,
+        "hue_motion": 0.0,
+        "median_saturation": 0.0,
+        "chromatic_base_hue": CHROMATIC_BASE_HUE,
+        "chromatic_base_hue_distance": 180.0,
+        "chromatic_candidate": False,
+        "rgb_trace": [],
+        "frame_trace": [],
+        "thresholds": {
+            "center": "fixed frame center · 3.5% of shortest frame dimension",
+            "minimum_center_color_pixels": "max(4, 12% of center patch)",
+            "minimum_stable_frames": "max(5, min(12, ceil(total_frames * 0.12)))",
+            "candidate": {
+                "median_saturation": 60.0,
+                "rgb_color_shift": 48.0,
+                "rgb_color_path": 70.0,
+                "rgb_color_steps": 3,
+                "hue_span": 22.0,
+                "hue_sectors": 2,
+                "hue_motion": 24.0,
+                "sequential_hue_steps": 3,
+            },
+            "confirmed": {
+                "median_saturation": 60.0,
+                "rgb_color_shift": 72.0,
+                "rgb_color_path": 110.0,
+                "rgb_color_steps": 4,
+                "hue_span": 35.0,
+                "hue_sectors": 3,
+                "hue_motion": 36.0,
+                "sequential_hue_steps": 4,
+            },
+        },
+    }
+
+    def failed(reason: str):
+        diagnostics["reason"] = reason
+        return diagnostics if include_diagnostics else None
+
+    if not isinstance(frames, (list, tuple)) or len(frames) < 3:
+        return failed("fewer than 3 reveal frames captured")
+
+    observations = []
+    for frame_index, frame in enumerate(frames):
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            continue
+
+        elapsed = None
+        if isinstance(frame_times, (list, tuple)) and frame_index < len(frame_times):
+            try:
+                elapsed = float(frame_times[frame_index])
+            except (TypeError, ValueError, OverflowError):
+                elapsed = None
+        if elapsed is not None and not np.isfinite(elapsed):
+            elapsed = None
+
+        sample = _sample_center_chromatic_color(frame)
+        if sample is None:
+            continue
+        observations.append({
+            "frame": int(frame_index),
+            "elapsed_seconds": elapsed,
+            **sample,
+        })
+
+    diagnostics["center_color_samples"] = len(observations)
+    diagnostics["matched_frames"] = len(observations)
+    diagnostics["color_frames"] = len(observations)
+
+    minimum_stable_frames = max(
+        5,
+        min(12, int(np.ceil(len(frames) * 0.12))),
+    )
+    if len(observations) < minimum_stable_frames:
+        return failed(
+            f"only {len(observations)} centered color samples; "
+            f"need {minimum_stable_frames}"
+        )
+
+    hues = [float(item["hue"]) for item in observations]
+    rgb_values = np.asarray(
+        [item["rgb"] for item in observations],
+        dtype=np.float32,
+    )
+    hue_steps = [
+        _hue_distance(first, second)
+        for first, second in zip(hues, hues[1:])
+    ]
+    hue_change = max(
+        (_hue_distance(first, second)
+         for index, first in enumerate(hues)
+         for second in hues[index + 1:]),
+        default=0.0,
+    )
+    hue_span = _circular_hue_span(hues)
+    hue_motion = float(sum(hue_steps))
+    sequential_hue_steps = sum(1 for step in hue_steps if step >= 2.0)
+    hue_sectors = {
+        int((hue % 180.0) // 20.0)
+        for hue in hues
+    }
+
+    rgb_totals = np.maximum(
+        rgb_values.sum(axis=1, keepdims=True),
+        1.0,
+    )
+    chromaticity = (rgb_values / rgb_totals) * 255.0
+    rgb_chroma_steps = np.linalg.norm(
+        np.diff(chromaticity, axis=0),
+        axis=1,
+    )
+    rgb_color_shift = max(
+        (float(np.linalg.norm(first - second))
+         for index, first in enumerate(chromaticity)
+         for second in chromaticity[index + 1:]),
+        default=0.0,
+    )
+    rgb_color_path = float(np.sum(rgb_chroma_steps))
+    rgb_color_steps = int(np.count_nonzero(rgb_chroma_steps >= 8.0))
+    rgb_change = max(
+        (float(np.linalg.norm(first - second))
+         for index, first in enumerate(rgb_values)
+         for second in rgb_values[index + 1:]),
+        default=0.0,
+    )
+    median_saturation = float(np.median([
+        item["saturation"] for item in observations
+    ]))
+    base_hue_distance = min(
+        (_hue_distance(hue, CHROMATIC_BASE_HUE) for hue in hues),
+        default=180.0,
+    )
+
+    chromatic_candidate = (
+        median_saturation >= 60.0
+        and rgb_color_shift >= 48.0
+        and rgb_color_path >= 70.0
+        and rgb_color_steps >= 3
+        and hue_span >= 22.0
+        and len(hue_sectors) >= 2
+        and hue_motion >= 24.0
+        and sequential_hue_steps >= 3
+    )
+    detected = (
+        median_saturation >= 60.0
+        and rgb_color_shift >= 72.0
+        and rgb_color_path >= 110.0
+        and rgb_color_steps >= 4
+        and hue_span >= 35.0
+        and len(hue_sectors) >= 3
+        and hue_motion >= 36.0
+        and sequential_hue_steps >= 4
+    )
+
+    trace_count = min(8, len(observations))
+    trace_indices = np.linspace(
+        0, len(observations) - 1, num=trace_count, dtype=int
+    )
+    rgb_trace = [
+        [int(round(float(channel))) for channel in observations[index]["rgb"]]
+        for index in trace_indices
+    ]
+    frame_trace = [
+        {
+            "frame_index": int(item["frame"]),
+            "elapsed_seconds": (
+                round(float(item["elapsed_seconds"]), 3)
+                if item["elapsed_seconds"] is not None else None
+            ),
+            "hue": round(float(item["hue"]), 2),
+            "saturation": round(float(item["saturation"]), 2),
+            "rgb": [
+                int(round(float(channel))) for channel in item["rgb"]
+            ],
+        }
+        for index, item in enumerate(observations)
+        if index in set(int(value) for value in trace_indices)
+    ]
+
+    diagnostics.update({
+        "detected": bool(detected),
+        "name": "Chromatic" if detected else None,
+        "reason": (
+            "center star color sequence confirmed"
+            if detected else
+            "strong center color sweep found · awaiting full confirmation"
+            if chromatic_candidate else
+            "center color did not show a sustained multi-color sweep"
+        ),
+        "chromatic_candidate": bool(chromatic_candidate and not detected),
+        "rgb_change": float(rgb_change),
+        "rgb_color_shift": float(rgb_color_shift),
+        "rgb_color_path": float(rgb_color_path),
+        "rgb_color_steps": int(rgb_color_steps),
+        "hue_change": float(hue_change),
+        "hue_span": float(hue_span),
+        "hue_sectors": int(len(hue_sectors)),
+        "sequential_hue_steps": int(sequential_hue_steps),
+        "hue_motion": float(hue_motion),
+        "median_saturation": float(median_saturation),
+        "chromatic_base_hue_distance": float(base_hue_distance),
+        "rgb_trace": rgb_trace,
+        "frame_trace": frame_trace,
+        "confidence": 0.98 if detected else 0.72 if chromatic_candidate else 0.0,
+        "visual_score": 0.98 if detected else 0.0,
+        "stability": 1.0,
+        "votes": int(len(observations)),
+        "samples": int(len(frames)),
+        "match_position": [50, 50],
+    })
+    return diagnostics if include_diagnostics or detected else None
+
