@@ -510,6 +510,18 @@ class RevealTransitionTests(unittest.TestCase):
             times.append(index * interval)
         return frames, times
 
+    def test_center_vfe_white_star_alone_never_confirms(self):
+        frames, times = self._center_vfe_frames(["white"] * 240)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(result["white_start"], result)
+        self.assertFalse(result["detected"], result)
+        self.assertEqual(result["blue_window_samples"], 0)
+        self.assertEqual(result["green_window_samples"], 0)
+
     def test_center_vfe_does_not_confirm_blue_before_six_seconds_after_white(self):
         colors = []
         for index in range(240):
