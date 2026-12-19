@@ -186,6 +186,14 @@ class FunctionWorker(QRunnable):
             self.signals.finished.emit(result)
         finally:
             self.function = None
+            # A few callers connect lambdas with a default argument that
+            # references this worker. Disconnect once the one-shot task has
+            # reported its result so the signal/worker cycle can be collected.
+            for signal in (self.signals.finished, self.signals.failed):
+                try:
+                    signal.disconnect()
+                except (RuntimeError, TypeError):
+                    pass
 
 
 class ClickableFrame(QFrame):
