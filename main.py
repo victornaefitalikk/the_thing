@@ -17,6 +17,12 @@ import threading
 import cv2
 cv2.setNumThreads(1)
 import numpy as np
+
+try:
+    import dxcam
+except Exception:
+    # DXcam is Windows-only; GDI capture remains available when it is missing.
+    dxcam = None
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -294,6 +300,76 @@ class _BitmapInfo(ctypes.Structure):
     ]
 
 
+def _resize_bgra_max_dimension(frame, max_dimension):
+    if (
+        max_dimension is None
+        or max_dimension <= 0
+        or frame is None
+        or frame.size == 0
+    ):
+        return frame
+    height, width = frame.shape[:2]
+    longest_side = max(width, height)
+    if longest_side <= max_dimension:
+        return frame
+    scale = float(max_dimension) / float(longest_side)
+    return cv2.resize(
+        frame,
+        (
+            max(1, round(width * scale)),
+            max(1, round(height * scale)),
+        ),
+        interpolation=cv2.INTER_AREA,
+    )
+
+
+def _prepare_captured_bgra(
+    bgra,
+    include_color=True,
+    include_gray=True,
+    max_dimension=None,
+    color_max_dimension=None,
+    gray_max_dimension=None,
+    return_bgra=False,
+):
+    """Prepare independent color/gray outputs from one BGRA capture."""
+    if bgra is None or not isinstance(bgra, np.ndarray) or bgra.size == 0:
+        return None, None
+
+    if max_dimension is not None:
+        if color_max_dimension is None:
+            color_max_dimension = max_dimension
+        if gray_max_dimension is None:
+            gray_max_dimension = max_dimension
+
+    if color_max_dimension is None:
+        color_max_dimension = gray_max_dimension
+    if gray_max_dimension is None and include_gray:
+        gray_max_dimension = color_max_dimension
+
+    color_bgra = _resize_bgra_max_dimension(
+        bgra, color_max_dimension
+    )
+    gray = None
+    if include_gray:
+        gray_bgra = (
+            color_bgra
+            if gray_max_dimension == color_max_dimension
+            else _resize_bgra_max_dimension(bgra, gray_max_dimension)
+        )
+        gray = cv2.cvtColor(gray_bgra, cv2.COLOR_BGRA2GRAY)
+        if gray.size == 0 or float(np.std(gray)) < 1.2:
+            return None, None
+
+    if return_bgra:
+        color = np.ascontiguousarray(color_bgra).copy()
+    elif include_color:
+        color = cv2.cvtColor(color_bgra, cv2.COLOR_BGRA2RGB)
+    else:
+        color = None
+    return gray, color
+
+
 _CAPTURE_THREAD_STATE = threading.local()
 
 
@@ -362,6 +438,9 @@ class _WindowsGdiCaptureSession:
         include_gray=True,
         max_dimension=None,
         capture_desktop=False,
+        color_max_dimension=None,
+        gray_max_dimension=None,
+        return_bgra=False,
     ):
         width = rect.right - rect.left
         height = rect.bottom - rect.top
@@ -405,8 +484,8 @@ class _WindowsGdiCaptureSession:
         info.bmiHeader.biCompression = 0
         info.bmiHeader.biSizeImage = self.pixel_buffer_size
 
-        # GetDIBits requires the bitmap to be deselected. Restore it in a
-        # finally block so the next capture can reuse the same GDI objects.
+        # GetDIBits requires the bitmap to be deselected. Always reselect it
+        # afterwards so the same GDI surface can be reused on the next frame.
         selected_object = self.gdi32.SelectObject(
             self.memory_dc, self.default_object
         )
@@ -432,29 +511,15 @@ class _WindowsGdiCaptureSession:
         bgra = np.ctypeslib.as_array(self.pixel_buffer).reshape(
             height, width, 4
         )
-        if max_dimension is not None and max_dimension > 0:
-            scale = min(1.0, float(max_dimension) / max(width, height))
-            if scale < 1.0:
-                bgra = cv2.resize(
-                    bgra,
-                    (
-                        max(1, round(width * scale)),
-                        max(1, round(height * scale)),
-                    ),
-                    interpolation=cv2.INTER_AREA,
-                )
-
-        gray_check = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
-        if gray_check.size == 0 or float(np.std(gray_check)) < 1.2:
-            return None, None
-
-        gray = gray_check if include_gray else None
-        color = (
-            cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
-            if include_color
-            else None
+        return _prepare_captured_bgra(
+            bgra,
+            include_color=include_color,
+            include_gray=include_gray,
+            max_dimension=max_dimension,
+            color_max_dimension=color_max_dimension,
+            gray_max_dimension=gray_max_dimension,
+            return_bgra=return_bgra,
         )
-        return gray, color
 
     def close(self):
         try:
@@ -685,6 +750,9 @@ def _capture_with_printwindow(
     include_gray=True,
     max_dimension=None,
     capture_desktop=False,
+    color_max_dimension=None,
+    gray_max_dimension=None,
+    return_bgra=False,
 ):
     """Capture with thread-local GDI resources reused from the prior frame."""
     if sys.platform != "win32" or not window_handle:
@@ -711,6 +779,106 @@ def _capture_with_printwindow(
         include_gray=include_gray,
         max_dimension=max_dimension,
         capture_desktop=capture_desktop,
+        color_max_dimension=color_max_dimension,
+        gray_max_dimension=gray_max_dimension,
+        return_bgra=return_bgra,
+    )
+
+
+def _capture_with_dxcam(
+    rect,
+    include_color=True,
+    include_gray=True,
+    color_max_dimension=960,
+    gray_max_dimension=560,
+    return_bgra=False,
+):
+    """Capture a visible primary-monitor region through DXGI Desktop Duplication."""
+    if sys.platform != "win32" or dxcam is None:
+        return None, None
+
+    left, top, right, bottom = (
+        int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)
+    )
+    width = right - left
+    height = bottom - top
+    if width < 2 or height < 2:
+        return None, None
+
+    user32, _gdi32 = _get_win32_apis()
+    user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    user32.GetSystemMetrics.restype = ctypes.c_int
+    screen_width = user32.GetSystemMetrics(0)
+    screen_height = user32.GetSystemMetrics(1)
+
+    # DXcam's default output is the primary monitor. Secondary-monitor or
+    # partly off-screen windows continue through the existing GDI fallback.
+    if (
+        left < 0 or top < 0
+        or right > screen_width or bottom > screen_height
+    ):
+        return None, None
+
+    now = time.monotonic()
+    retry_after = float(
+        getattr(_CAPTURE_THREAD_STATE, "dxcam_retry_after", 0.0)
+    )
+    if now < retry_after:
+        return None, None
+
+    camera = getattr(_CAPTURE_THREAD_STATE, "dxcam_camera", None)
+    if camera is None:
+        try:
+            camera = dxcam.create(
+                output_idx=0,
+                output_color="BGRA",
+                max_buffer_len=4,
+            )
+        except Exception:
+            _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
+            return None, None
+        if camera is None:
+            _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
+            return None, None
+        _CAPTURE_THREAD_STATE.dxcam_camera = camera
+
+    try:
+        frame = camera.grab(
+            region=(left, top, right, bottom),
+            new_frame_only=False,
+            copy=False,
+        )
+    except Exception:
+        try:
+            camera.release()
+        except Exception:
+            pass
+        _CAPTURE_THREAD_STATE.dxcam_camera = None
+        _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
+        return None, None
+
+    if (
+        frame is None
+        or not isinstance(frame, np.ndarray)
+        or frame.size == 0
+        or frame.ndim != 3
+        or frame.shape[2] < 4
+    ):
+        return None, None
+
+    # DXcam returns a view into its ring buffer. Retain an independent copy
+    # only for frames that enter the star pre-roll history.
+    frame = frame[:height, :width, :4]
+    if frame.shape[0] != height or frame.shape[1] != width:
+        return None, None
+
+    return _prepare_captured_bgra(
+        frame,
+        include_color=include_color,
+        include_gray=include_gray,
+        color_max_dimension=color_max_dimension,
+        gray_max_dimension=gray_max_dimension,
+        return_bgra=return_bgra,
     )
 
 
@@ -718,23 +886,36 @@ def capture_window_frame_background(
     window_handle,
     include_gray=True,
     max_dimension=560,
+    color_max_dimension=None,
+    gray_max_dimension=None,
+    return_bgra=False,
 ):
-    """Capture and downscale a Roblox frame without touching Qt GUI objects."""
+    """Capture a Roblox frame in the background with separate color/gray sizes."""
     if not window_handle or not window_is_valid(window_handle):
         return None, None, "Window not found", False, 1.0
 
     minimized = window_is_minimized(window_handle)
     offscreen = window_is_offscreen(window_handle)
-    rect = get_window_rect(window_handle)
-    if rect is None:
+    rect_tuple = get_window_rect(window_handle)
+    if rect_tuple is None:
         return None, None, "Window bounds unavailable", minimized, 1.0
 
-    left, top, right, bottom = rect
+    left, top, right, bottom = rect_tuple
     width = max(1, right - left)
     height = max(1, bottom - top)
+
+    if color_max_dimension is None:
+        color_max_dimension = max_dimension
+    if gray_max_dimension is None and include_gray:
+        gray_max_dimension = max_dimension
+
+    scale_dimension = (
+        gray_max_dimension if include_gray and gray_max_dimension
+        else color_max_dimension
+    )
     display_scale = (
-        min(1.0, float(max_dimension) / max(width, height))
-        if max_dimension and max_dimension > 0
+        min(1.0, float(scale_dimension) / max(width, height))
+        if scale_dimension and scale_dimension > 0
         else 1.0
     )
 
@@ -743,14 +924,26 @@ def capture_window_frame_background(
     foreground = user32.GetForegroundWindow()
     is_foreground = foreground == ctypes.c_void_p(int(window_handle)).value
 
+    if not minimized and not offscreen and is_foreground:
+        gray, color = _capture_with_dxcam(
+            wintypes.RECT(left, top, right, bottom),
+            include_color=True,
+            include_gray=include_gray,
+            color_max_dimension=color_max_dimension,
+            gray_max_dimension=gray_max_dimension,
+            return_bgra=return_bgra,
+        )
+        if color is not None:
+            return (
+                gray, color, "DXGI Desktop Duplication",
+                minimized, display_scale,
+            )
+
     if minimized or offscreen:
         capture_modes = (False,)
     elif is_foreground:
-        # BitBlt follows the visible desktop image first; PrintWindow is the
-        # fallback for GPU windows which do not expose a usable desktop copy.
         capture_modes = (True, False)
     else:
-        # If another window overlaps Roblox, ask Roblox to render itself.
         capture_modes = (False, True)
 
     for capture_desktop in capture_modes:
@@ -758,8 +951,10 @@ def capture_window_frame_background(
             window_handle,
             include_color=True,
             include_gray=include_gray,
-            max_dimension=max_dimension,
             capture_desktop=capture_desktop,
+            color_max_dimension=color_max_dimension,
+            gray_max_dimension=gray_max_dimension,
+            return_bgra=return_bgra,
         )
         if color is not None:
             if minimized:
@@ -772,23 +967,50 @@ def capture_window_frame_background(
                 )
             return gray, color, source, minimized, display_scale
 
-    return None, None, "Window capture returned no usable frame", minimized, display_scale
+    return (
+        None, None,
+        "Window capture returned no usable frame",
+        minimized, display_scale,
+    )
 
 
-def capture_frame_worker_task(window_handle, include_gray=True):
-    """Worker entry point; timestamps the completed frame before UI delivery."""
+def capture_frame_worker_task(
+    window_handle,
+    include_gray=True,
+    capture_mode=None,
+):
+    """Capture the correct quality profile without blocking the Qt UI thread."""
+    if capture_mode is None:
+        capture_mode = "star_scan" if include_gray else "aura_reveal"
+
+    if capture_mode == "star_scan":
+        color_max_dimension = 960
+        gray_max_dimension = 560
+        return_bgra = True
+    elif capture_mode == "aura_reveal":
+        color_max_dimension = 960
+        gray_max_dimension = None
+        return_bgra = False
+    else:
+        color_max_dimension = 560
+        gray_max_dimension = None
+        return_bgra = False
+
     started_at = time.monotonic()
     gray, color, source, minimized, display_scale = (
         capture_window_frame_background(
             window_handle,
             include_gray=include_gray,
-            max_dimension=560,
+            color_max_dimension=color_max_dimension,
+            gray_max_dimension=gray_max_dimension,
+            return_bgra=return_bgra,
         )
     )
     captured_at = time.monotonic()
     return {
         "gray": gray,
         "color": color,
+        "color_format": "BGRA" if return_bgra else "RGB",
         "source": source,
         "minimized": minimized,
         "display_scale": display_scale,
@@ -2548,6 +2770,9 @@ class JaneWindow(QMainWindow):
         self._aura_library_worker = None
         self._aura_recognition_worker = None
         self._roll_scan_worker = None
+        self._roll_last_match_signature = None
+        self._roll_last_match_scale = None
+        self._roll_last_match_result = (False, 0.0)
         self._scan_generation = 0
         # Limit background work so recognition cannot occupy every CPU core.
         self.thread_pool = QThreadPool(self)
@@ -2564,6 +2789,7 @@ class JaneWindow(QMainWindow):
         self._frame_capture_generation = 0
         self._capture_dropped_ticks = 0
         self._capture_last_duration_ms = 0.0
+        self._capture_last_source = "not started"
         self._capture_recent_durations_ms = deque(maxlen=30)
         self._performance_cpu_percent = 0.0
         self._performance_last_wall = time.monotonic()
@@ -2787,7 +3013,10 @@ class JaneWindow(QMainWindow):
             average_capture = sum(
                 self._capture_recent_durations_ms
             ) / len(self._capture_recent_durations_ms)
-            capture_text = f"{average_capture:.1f} ms avg"
+            capture_text = (
+                f"{average_capture:.1f} ms avg · "
+                f"{self._capture_last_source}"
+            )
         else:
             capture_text = "no active captures"
 
@@ -3232,6 +3461,9 @@ class JaneWindow(QMainWindow):
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
+        self._roll_last_match_signature = None
+        self._roll_last_match_scale = None
+        self._roll_last_match_result = (False, 0.0)
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
         self._virtual_fatal_error_pending = False
@@ -3293,6 +3525,9 @@ class JaneWindow(QMainWindow):
         self._star_cutscene_misses = 0
         self._star_cutscene_latched = False
         self._last_roll_ui_frame = None
+        self._roll_last_match_signature = None
+        self._roll_last_match_scale = None
+        self._roll_last_match_result = (False, 0.0)
         self._last_transition_metrics = {}
         self.update_start_button()
         self.set_monitor_status("Detection stopped")
@@ -3353,6 +3588,7 @@ class JaneWindow(QMainWindow):
             lambda: capture_frame_worker_task(
                 window_handle,
                 include_gray=include_gray,
+                capture_mode=mode,
             )
         )
         self._frame_capture_worker = worker
@@ -3393,6 +3629,9 @@ class JaneWindow(QMainWindow):
             return
 
         payload = result if isinstance(result, dict) else {}
+        self._capture_last_source = str(
+            payload.get("source") or "unknown capture"
+        )
         self._capture_last_duration_ms = float(
             payload.get("capture_ms") or 0.0
         )
@@ -3428,6 +3667,9 @@ class JaneWindow(QMainWindow):
         captured_at = float(payload.get("captured_at") or time.monotonic())
 
         if mode == "star_scan":
+            color_format = str(payload.get("color_format") or "RGB").upper()
+            bgra = color if color_format == "BGRA" else None
+            rgb_color = None if bgra is not None else color
             if (
                 not self.monitoring_active
                 or self._aura_reveal_pending
@@ -3436,7 +3678,7 @@ class JaneWindow(QMainWindow):
                 or self._matrix_overdrive_pending
                 or self._aura_recognition_worker is not None
                 or gray is None
-                or color is None
+                or (rgb_color is None and bgra is None)
             ):
                 return
 
@@ -3445,7 +3687,8 @@ class JaneWindow(QMainWindow):
                 "sequence": self._star_scan_capture_sequence,
                 "captured_at": captured_at,
                 "gray": gray,
-                "color": color,
+                "color": rgb_color,
+                "bgra": bgra,
                 "display_scale": float(
                     payload.get("display_scale") or 1.0
                 ),
@@ -3575,6 +3818,9 @@ class JaneWindow(QMainWindow):
             self._roll_button_visible = False
             self._roll_button_was_seen = False
             self._last_roll_ui_frame = None
+            self._roll_last_match_signature = None
+            self._roll_last_match_scale = None
+            self._roll_last_match_result = (False, 0.0)
             self.set_monitor_status("Waiting for the Roblox window…")
             return
 
@@ -3594,6 +3840,26 @@ class JaneWindow(QMainWindow):
 
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
+        signature = cv2.resize(
+            screenshot,
+            (160, 90),
+            interpolation=cv2.INTER_AREA,
+        )
+        previous_signature = self._roll_last_match_signature
+        previous_scale = self._roll_last_match_scale
+        reuse_match = (
+            isinstance(previous_signature, np.ndarray)
+            and previous_signature.shape == signature.shape
+            and previous_scale is not None
+            and abs(float(previous_scale) - float(scale)) < 0.0001
+        )
+        if reuse_match:
+            difference = cv2.absdiff(signature, previous_signature)
+            changed_ratio = float(np.count_nonzero(difference > 4)) / float(
+                max(1, difference.size)
+            )
+            reuse_match = changed_ratio <= 0.0005
+        cached_match, cached_confidence = self._roll_last_match_result
         template = self.roll_template
         generation = self._scan_generation
         roll_was_seen = bool(self._roll_button_was_seen)
@@ -3605,10 +3871,22 @@ class JaneWindow(QMainWindow):
         )
         self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
 
+        def frame_rgb_for_analysis(record):
+            rgb = record.get("color")
+            if isinstance(rgb, np.ndarray) and rgb.size:
+                return rgb
+            bgra = record.get("bgra")
+            if isinstance(bgra, np.ndarray) and bgra.size:
+                return cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
+            return None
+
         def inspect_roll_ui():
-            matched, confidence = find_roll_button_match(
-                screenshot, template, display_scale=scale
-            )
+            if reuse_match:
+                matched, confidence = cached_match, cached_confidence
+            else:
+                matched, confidence = find_roll_button_match(
+                    screenshot, template, display_scale=scale
+                )
             center_hits = []
             # The Roll button must have been seen and then disappeared.
             # Verify the screen transition first; inspect only the exact center.
@@ -3617,7 +3895,8 @@ class JaneWindow(QMainWindow):
                     transition = detect_reveal_transition(roll_reference, record["gray"])
                     if not transition.get("detected"):
                         continue
-                    center_color = detect_center_star_color(record["color"])
+                    record_rgb = frame_rgb_for_analysis(record)
+                    center_color = detect_center_star_color(record_rgb)
                     if center_color.get("detected"):
                         center_hits.append({
                             "index": index,
@@ -3657,8 +3936,16 @@ class JaneWindow(QMainWindow):
                 }
                 star_capture_started_at = center_hits[0]["captured_at"]
                 star_capture_frames = [
-                    {"captured_at": record["captured_at"], "color": record["color"]}
+                    {
+                        "captured_at": record["captured_at"],
+                        "color": frame_rgb_for_analysis(record),
+                    }
                     for record in buffered_records[first_index:]
+                ]
+                star_capture_frames = [
+                    item for item in star_capture_frames
+                    if isinstance(item.get("color"), np.ndarray)
+                    and item["color"].size
                 ]
             else:
                 star_cutscene = {
@@ -3682,6 +3969,8 @@ class JaneWindow(QMainWindow):
                 "screenshot": screenshot,
                 "matched": matched,
                 "confidence": confidence,
+                "match_signature": signature,
+                "match_scale": scale,
                 "star_cutscene": star_cutscene,
                 "star_capture_frames": star_capture_frames,
                 "star_capture_started_at": star_capture_started_at,
@@ -3704,6 +3993,11 @@ class JaneWindow(QMainWindow):
         screenshot = result["screenshot"]
         matched = bool(result["matched"])
         confidence = float(result["confidence"])
+        signature = result.get("match_signature")
+        if isinstance(signature, np.ndarray):
+            self._roll_last_match_signature = signature
+        self._roll_last_match_scale = float(result.get("match_scale") or 0.0)
+        self._roll_last_match_result = (matched, confidence)
         window_title = result.get("window_title") or "Roblox"
         star = result.get("star_cutscene") or {}
         # A first star-shaped candidate can also start the phased search when
