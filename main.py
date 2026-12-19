@@ -4631,6 +4631,37 @@ class JaneWindow(QMainWindow):
         )
         if not accepted:
             return
+        native_biome_choice, accepted = QInputDialog.getItem(
+            self,
+            "Aura's native biome",
+            "Choose the biome this aura is native to:",
+            ["Not biome-specific", *BIOME_NAMES],
+            0,
+            False,
+        )
+        if not accepted:
+            return
+        native_biome = (
+            None
+            if native_biome_choice == "Not biome-specific"
+            else native_biome_choice
+        )
+        biome_exclusive = False
+        if native_biome:
+            answer = QMessageBox.question(
+                self,
+                "Biome-exclusive aura",
+                (
+                    "Is this aura biome-exclusive?\n\n"
+                    "Yes: it is native to this biome and can only be rolled "
+                    "outside it through Breakthrough.\n"
+                    "No: it can also be obtained normally outside this biome."
+                ),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            biome_exclusive = answer == QMessageBox.Yes
+
         try:
             rarity = parse_rarity_denominator(rarity_text)
             result = save_custom_aura_reference(
@@ -4638,6 +4669,8 @@ class JaneWindow(QMainWindow):
                 aura_name,
                 rarity,
                 BASE_DIR / "assets" / "aura_library",
+                native_biome=native_biome,
+                biome_exclusive=biome_exclusive,
             )
         except (OSError, RuntimeError, ValueError) as exc:
             QMessageBox.warning(
@@ -4647,8 +4680,15 @@ class JaneWindow(QMainWindow):
             )
             return
 
+        biome_summary = (
+            f" · native biome: {result['native_biome']}"
+            if result.get("native_biome") else " · not biome-specific"
+        )
+        if result.get("biome_exclusive"):
+            biome_summary += " · Breakthrough eligible outside native biome"
         self._custom_aura_summary = (
             f"Saved {result['name']} · 1 in {result['rarity']:,}"
+            + biome_summary
         )
         self._set_aura_library_status(
             f"{self._custom_aura_summary} · reloading references…"
@@ -7145,8 +7185,8 @@ class JaneWindow(QMainWindow):
         add_aura_button.clicked.connect(self.add_custom_aura_reference)
 
         add_aura_note = QLabel(
-            "Add your own star image, aura name and base rarity. "
-            "The reference stays in this Jane folder."
+            "Add a local star image, base rarity, native biome and whether "
+            "the aura is eligible for Breakthrough outside that biome."
         )
         add_aura_note.setObjectName("SmallMuted")
         add_aura_note.setWordWrap(True)
