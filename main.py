@@ -4049,7 +4049,7 @@ class JaneWindow(QMainWindow):
             center_hits = []
             center_candidate_seen = False
             baseline_transition_seen = False
-            baseline_transition_started_at = None
+            baseline_hold_started_at = None
             # Do not require a recognized Roll button. Compare every buffered
             # frame with the last stable, star-free gameplay reference. This
             # also catches a star that appears a little after the first fade.
@@ -4058,6 +4058,10 @@ class JaneWindow(QMainWindow):
                 center_color = detect_center_star_color(record_rgb)
                 if center_color.get("detected"):
                     center_candidate_seen = True
+                    if baseline_hold_started_at is None:
+                        baseline_hold_started_at = float(
+                            record.get("captured_at") or time.monotonic()
+                        )
 
                 if baseline_reference is None:
                     continue
@@ -4068,8 +4072,8 @@ class JaneWindow(QMainWindow):
                     continue
 
                 baseline_transition_seen = True
-                if baseline_transition_started_at is None:
-                    baseline_transition_started_at = float(
+                if baseline_hold_started_at is None:
+                    baseline_hold_started_at = float(
                         record.get("captured_at") or time.monotonic()
                     )
                 if center_color.get("detected"):
@@ -4151,7 +4155,7 @@ class JaneWindow(QMainWindow):
                 "star_capture_started_at": star_capture_started_at,
                 "center_candidate_seen": center_candidate_seen,
                 "baseline_transition_seen": baseline_transition_seen,
-                "baseline_transition_started_at": baseline_transition_started_at,
+                "baseline_hold_started_at": baseline_hold_started_at,
                 "baseline_candidate": (
                     screenshot if not center_candidate_seen else None
                 ),
@@ -4186,15 +4190,19 @@ class JaneWindow(QMainWindow):
         # star appears during the hold window, rebase on the new stable screen
         # so later unrelated scene changes cannot compare against stale frames.
         transition_seen = bool(result.get("baseline_transition_seen"))
-        if transition_seen and self._star_scan_baseline_frozen_at is None:
+        center_candidate_seen = bool(result.get("center_candidate_seen"))
+        if (
+            (transition_seen or center_candidate_seen)
+            and self._star_scan_baseline_frozen_at is None
+        ):
             self._star_scan_baseline_frozen_at = float(
-                result.get("baseline_transition_started_at") or time.monotonic()
+                result.get("baseline_hold_started_at") or time.monotonic()
             )
         should_refresh_baseline = (
             self._star_scan_baseline_frame is None
             or should_refresh_star_scan_baseline(
                 transition_seen=transition_seen,
-                center_candidate_seen=bool(result.get("center_candidate_seen")),
+                center_candidate_seen=center_candidate_seen,
                 transition_started_at=self._star_scan_baseline_frozen_at,
                 now=time.monotonic(),
             )
