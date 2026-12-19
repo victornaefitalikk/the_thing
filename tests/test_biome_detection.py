@@ -68,15 +68,16 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertEqual(params["Rec.ocr_version"], "PP-OCRv6")
         self.assertLessEqual(params["EngineConfig.onnxruntime.intra_op_num_threads"], 1)
 
-    def test_crop_enlarges_the_bottom_left_label(self):
+    def test_crop_is_a_compact_bottom_left_label_region(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         roi = extract_biome_roi(frame)
         self.assertIsNotNone(roi)
-        self.assertGreaterEqual(roi.shape[0], 600)
-        self.assertGreaterEqual(roi.shape[1], 1600)
-        self.assertLess(roi.shape[0] * roi.shape[1], frame.shape[0] * frame.shape[1])
+        # A narrow bottom-left crop replaces the previous oversized quarter-screen region.
+        self.assertLess(roi.shape[0] * roi.shape[1], frame.shape[0] * frame.shape[1] * 0.30)
+        self.assertLess(roi.shape[0], 550)
+        self.assertGreater(roi.shape[1], 1500)
 
-    def test_detect_biome_runs_ocr_on_an_enlarged_lower_left_crop(self):
+    def test_detect_biome_runs_ocr_on_a_compact_lower_left_crop(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         engine = FakeOCREngine(["[SNOWY]"])
         result = detect_biome_from_frame(frame, engine=engine)
@@ -90,14 +91,18 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertEqual(result["frame_preview"].shape, frame.shape)
         # The green preview outline must be at the lower-left edge.
         self.assertEqual(
-            tuple(result["frame_preview"][int(frame.shape[0] * 0.58), 0]),
+            tuple(result["frame_preview"][int(frame.shape[0] * 0.84), 0]),
             (40, 255, 70),
         )
         self.assertNotEqual(
-            tuple(result["frame_preview"][int(frame.shape[0] * 0.58), -1]),
+            tuple(result["frame_preview"][int(frame.shape[0] * 0.84) - 1, 0]),
             (40, 255, 70),
         )
-        self.assertGreaterEqual(engine.last_image_shape[0], 500)
+        self.assertNotEqual(
+            tuple(result["frame_preview"][int(frame.shape[0] * 0.84), -1]),
+            (40, 255, 70),
+        )
+        self.assertGreaterEqual(engine.last_image_shape[0], 300)
         self.assertGreaterEqual(engine.last_image_shape[1], 1500)
         self.assertLess(engine.last_image_shape[0] * engine.last_image_shape[1],
                         frame.shape[0] * frame.shape[1])
