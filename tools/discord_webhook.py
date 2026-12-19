@@ -32,6 +32,12 @@ WIKI_BASE_URL = "https://solsrngwiki.com"
 WIKI_AURAS_INDEX_URL = f"{WIKI_BASE_URL}/wiki/auras/"
 WIKI_USER_AGENT = "JaneSolRNGCompanion/1.0 (+https://solsrngwiki.com)"
 APP_ICON_PATH = Path(__file__).resolve().parent.parent / "anchor_icon.png"
+
+# Original summaries for selected aura flavor text. Keep these paraphrased rather
+# than copying the in-game/Wiki wording into notifications.
+_AURA_DESCRIPTION_OVERRIDES = {
+    "chromatic": "A lively declaration of color and rhythm that refuses to slow down.",
+}
 _ALLOWED_WEBHOOK_HOSTS = {"discord.com", "discordapp.com"}
 _WEBHOOK_PATH_RE = re.compile(r"^/api/webhooks/\d{15,25}/[A-Za-z0-9._-]{20,200}/?$")
 
@@ -484,7 +490,10 @@ def build_aura_embed(
             "inline": True,
         })
 
-    description = _clean_text(wiki.get("description"), 900)
+    description = (
+        _AURA_DESCRIPTION_OVERRIDES.get(_normalized_name(name))
+        or _clean_text(wiki.get("description"), 900)
+    )
     wiki_url = wiki.get("url")
     wiki_image = wiki.get("image_url")
     footer = {"text": "Abyssal's Aura Detector"}
