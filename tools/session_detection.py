@@ -1405,7 +1405,10 @@ def detect_virtual_fatal_error(
             continue
 
         best = None
-        should_relocate = tracked_box is None or frame_index % 6 == 0
+        should_relocate = (
+            (tracked_box is None and frame_index % 3 == 0)
+            or (tracked_box is not None and frame_index % 12 == 0)
+        )
         if should_relocate:
             search_templates = (
                 prepared
@@ -1594,17 +1597,10 @@ def detect_virtual_fatal_error(
                             reference_mask,
                             reference_gray,
                         )
-                elif anchor_label in ("blue", "red"):
-                    # Late-start anchor: retain the first valid RGB baseline
-                    # and track this same star with the original shape mask.
-                    opening_color_reference = {
-                        "label": anchor_label,
-                        "rgb": [
-                            float(value) for value in anchor_rgb
-                        ],
-                        "box": tuple(int(value) for value in box),
-                        "elapsed_seconds": float(frame_elapsed),
-                    }
+                else:
+                    # A red/blue star is not sufficient evidence for VFE.
+                    # Only a verified neutral-white star may arm this detector.
+                    accepted_match = None
                 else:
                     accepted_match = None
 
@@ -2042,8 +2038,8 @@ def detect_virtual_fatal_error(
     star_labels = [item["star_label"] for item in stable]
     background_labels = [item["background_label"] for item in stable]
 
-    # The opening white image is the strongest anchor. If that brief phase
-    # was missed, use the first exact VFE red/blue star color instead.
+    # VFE must begin with an actual tracked white star. Red/blue-only
+    # late-start guesses are deliberately not accepted as an alternative.
     if opening_white_reference is not None:
         reference_elapsed = float(
             opening_white_reference["elapsed_seconds"]
@@ -2054,16 +2050,6 @@ def detect_virtual_fatal_error(
         )
         baseline_box = opening_white_reference["box"]
         late_start = False
-    elif opening_color_reference is not None:
-        reference_elapsed = float(
-            opening_color_reference["elapsed_seconds"]
-        )
-        baseline_label = opening_color_reference["label"]
-        baseline_rgb = np.asarray(
-            opening_color_reference["rgb"], dtype=np.float32
-        )
-        baseline_box = opening_color_reference["box"]
-        late_start = baseline_label in ("red", "blue")
     else:
         reference_elapsed = 0.0
         baseline_label = None
