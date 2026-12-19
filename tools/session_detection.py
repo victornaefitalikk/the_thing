@@ -1076,7 +1076,7 @@ def detect_virtual_fatal_error_center_color(
             axis=0,
         )
         white_shape_points = None
-        if float(np.min(color)) >= 195.0 and float(np.ptp(color)) <= 64.0:
+        if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
             # A center glow or round map object is not enough. Only a compact
             # radial silhouette in this small ROI may arm the VFE sequence.
             white_shape = _center_white_star_radial_shape(frame)
@@ -1254,12 +1254,12 @@ def detect_virtual_fatal_error_center_color(
         )
     elif final_check:
         result["reason"] = (
-            "repeated white opening signal found; waiting for at least "
-            "three sustained blue/green samples 5.5–8.5 seconds later"
+            "radial white opening-star sample found; waiting for at least "
+            "three blue/green samples 5.5–8.5 seconds later"
         )
     else:
         result["reason"] = (
-            "repeated white opening signal found; waiting about 6 seconds "
+            "radial white opening-star sample found; waiting about 6 seconds "
             "for a sustained blue/green phase"
         )
     return result
