@@ -329,12 +329,14 @@ def classify_breakthrough(
     """
     native = str(native_biome or "").strip().upper()
     current = str(current_biome or "").strip().upper()
-    if native not in BIOME_NAMES or current not in BIOME_NAMES:
+    if native not in BIOME_NAMES:
         return None
     if biome_exclusive is None:
         return None
     if biome_exclusive is False:
         # The aura can drop outside its native biome normally, so it can
-        # never be classified as a Breakthrough.
+        # never be classified as a Breakthrough, even without a biome reading.
         return False
+    if current not in BIOME_NAMES:
+        return None
     return current != native
