@@ -11,6 +11,7 @@ import ctypes
 import json
 import re
 import sys
+from datetime import datetime, timezone
 import uuid
 from pathlib import Path
 from html.parser import HTMLParser
@@ -26,12 +27,16 @@ import cv2
 import numpy as np
 
 from tools.session_detection import detect_center_star_color
+from tools.biome_detection import BIOME_DESCRIPTIONS, BIOME_NAMES
 
 
 WIKI_BASE_URL = "https://solsrngwiki.com"
 WIKI_AURAS_INDEX_URL = f"{WIKI_BASE_URL}/wiki/auras/"
 WIKI_USER_AGENT = "JaneSolRNGCompanion/1.0 (+https://solsrngwiki.com)"
 APP_ICON_PATH = Path(__file__).resolve().parent.parent / "anchor_icon.png"
+BIOME_ICON_PATH = Path(__file__).resolve().parent.parent / "biome_icon.png"
+BIOME_WIKI_URL = f"{WIKI_BASE_URL}/wiki/biomes/"
+STARFALL_PREVIEW_URL = "https://static.wikia.nocookie.net/sol-rng/images/c/cd/0-3-10-26.Starfall.gif/revision/latest?cb=20261003091407"
 
 # Original summaries for selected aura flavor text. Keep these paraphrased rather
 # than copying the in-game/Wiki wording into notifications.
@@ -173,6 +178,92 @@ def load_app_icon_bytes() -> bytes | None:
         return APP_ICON_PATH.read_bytes() if APP_ICON_PATH.is_file() else None
     except OSError:
         return None
+
+
+def load_biome_icon_bytes() -> bytes | None:
+    """Read the bundled biome thumbnail used in biome notifications."""
+    try:
+        return BIOME_ICON_PATH.read_bytes() if BIOME_ICON_PATH.is_file() else None
+    except OSError:
+        return None
+
+
+def fetch_wiki_biome_metadata(name: str) -> dict:
+    """Find a matching biome preview in the current Sol's RNG Biomes article."""
+    biome_name = str(name or "").strip().upper()
+    if biome_name not in BIOME_NAMES:
+        biome_name = "NORMAL"
+
+    image_url = STARFALL_PREVIEW_URL if biome_name == "STARFALL" else None
+    try:
+        html = _fetch_wiki_html(BIOME_WIKI_URL)
+        parser = _WikiHTMLParser()
+        parser.feed(html)
+        wanted = _normalized_name(biome_name)
+        aliases = {
+            "LOST FOREST": ("LOSTFOREST", "LOSTFLOREST"),
+            "THE RADIANT FOREST": ("THERADIANTFOREST", "RADIANTFOREST"),
+        }
+        targets = (wanted,) + aliases.get(biome_name, ())
+        for source, alt in parser.images:
+            normalized_alt = _normalized_name(alt)
+            if any(target and target in normalized_alt for target in targets):
+                candidate = urljoin(BIOME_WIKI_URL, source)
+                parsed = urlsplit(candidate)
+                if parsed.scheme == "https" and parsed.hostname:
+                    image_url = candidate
+                    break
+    except (OSError, ValueError, URLError, HTTPError):
+        pass
+
+    return {
+        "name": biome_name,
+        "url": BIOME_WIKI_URL,
+        "image_url": image_url,
+        "description": BIOME_DESCRIPTIONS.get(
+            biome_name,
+            "A Sol's RNG biome has appeared.",
+        ),
+    }
+
+
+def build_biome_embed(
+    biome_name: str,
+    wiki_metadata: dict | None = None,
+    *,
+    app_icon_attached: bool = False,
+    biome_icon_attached: bool = False,
+    timestamp: str | None = None,
+) -> dict:
+    """Build the requested Discord message for a newly detected biome."""
+    name = str(biome_name or "UNKNOWN").strip().upper()
+    if name not in BIOME_NAMES:
+        name = "UNKNOWN"
+    wiki = wiki_metadata if isinstance(wiki_metadata, dict) else {}
+    footer = {"text": "Abyssal's Biome Detector"}
+    if app_icon_attached:
+        footer["icon_url"] = "attachment://anchor_icon.png"
+    embed = {
+        "title": name,
+        "description": _clean_text(
+            wiki.get("description") or BIOME_DESCRIPTIONS.get(name)
+            or "A new Sol's RNG biome has been detected.",
+            900,
+        ),
+        "color": 13311,
+        "author": {"name": "New Biome Detected..."},
+        "footer": footer,
+        "timestamp": timestamp or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    wiki_url = wiki.get("url")
+    wiki_image = wiki.get("image_url")
+    if wiki_url:
+        embed["url"] = wiki_url
+    if wiki_image:
+        embed["image"] = {"url": wiki_image}
+    if biome_icon_attached:
+        embed["thumbnail"] = {"url": "attachment://biome_icon.png"}
+    return embed
 
 
 def sample_center_star_rgb(frames, frame_index: int | None) -> list[int] | None:
@@ -629,6 +720,35 @@ def send_test_notification(webhook_url: str) -> dict:
         extra_files={"anchor_icon.png": icon_bytes} if icon_bytes else None,
     )
     return {"test": True, "app_icon_attached": bool(icon_bytes)}
+
+
+def send_biome_notification(webhook_url: str, biome_name: str) -> dict:
+    """Post a biome alert using the shared webhook and bundled detector icons."""
+    metadata = fetch_wiki_biome_metadata(biome_name)
+    app_icon = load_app_icon_bytes()
+    biome_icon = load_biome_icon_bytes()
+    embed = build_biome_embed(
+        biome_name,
+        metadata,
+        app_icon_attached=bool(app_icon),
+        biome_icon_attached=bool(biome_icon),
+    )
+    extra_files = {}
+    if app_icon:
+        extra_files["anchor_icon.png"] = app_icon
+    if biome_icon:
+        extra_files["biome_icon.png"] = biome_icon
+    post_discord_webhook(
+        webhook_url,
+        {"embeds": [embed]},
+        extra_files=extra_files or None,
+    )
+    return {
+        "biome": str(biome_name or "UNKNOWN").upper(),
+        "wiki_preview_attached": bool(metadata.get("image_url")),
+        "app_icon_attached": bool(app_icon),
+        "biome_icon_attached": bool(biome_icon),
+    }
 
 
 def send_aura_notification(
