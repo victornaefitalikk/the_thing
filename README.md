@@ -30,13 +30,17 @@ py main.py
 - Capture reveal frames only after that UI-transition gate fires
 - Compare the reveal against locally stored aura references using center-color matching
 - Add recognized auras to the current session, increasing duplicates as x2, x3, and so on
-- Show total rolls and unique auras in the Auras session page; counts reset when Jane closes
+- Keep the first captured reveal print for each aura in the Auras session page; click a card to view the print, Wiki description, Wiki preview and article link
+- Show total rolls, unique auras and known Breakthrough/non-Breakthrough outcomes; session data resets when Jane closes
+- Detect the persistent lower-right biome label while monitoring, including Normal, standard, rare and event biomes
+- Recognize the GLITCHED biome from its Server Info alert when the normal biome label is corrupted
+- Sample biome text every two seconds on a dedicated background worker and require two matching reads before accepting a change
 - Optional Windows notifications for Roll-button and possible aura matches
-- Optional Discord webhook notifications for confirmed auras, with tier/rarity, the clearest centered star capture, and optional Sol's RNG Wiki preview/description
+- Optional Discord webhook notifications for confirmed auras and new biome changes, with Wiki previews and Jane's bundled detector icons
 
 ## Build your local aura library
 
-Open Jane → Settings → **Add aura reference**. Choose a PNG, JPG, JPEG, WEBP or BMP image of the aura's star, enter its name, then enter the base rarity denominator (for example, `45000000` for **1 in 45,000,000**). Jane saves the image under:
+Open Jane → Settings → **Add aura reference**. Choose a PNG, JPG, JPEG, WEBP or BMP image of the aura's star, enter its name, then enter the base rarity denominator (for example, `45000000` for **1 in 45,000,000**). Jane also asks for the aura's native biome and whether it is biome-exclusive. Choose **Cancel** when you are not sure yet; Jane will leave Breakthrough status unclassified until the reference is confirmed. Jane saves the image under:
 
 ```text
 assets/aura_library/custom/references/
@@ -61,11 +65,27 @@ Only after this transition does Jane compare captured frames with the local aura
 
 The **Auras** page is a session log. Each recognized aura appears once, and subsequent copies increase its count (x2, x3, etc.). The summary shows total aura rolls and unique auras found. Counts are kept for the current Jane run and reset when Jane closes; use **Clear session** to reset them manually.
 
+## Biome detection and Breakthrough status
+
+Biome detection reads the bracketed status label in the lower-right of the Roblox game window. It recognises Normal, the standard biomes, rare biomes and event biomes; time-of-day is intentionally excluded. Jane establishes the current biome as a baseline when monitoring starts, so the biome already active when you begin monitoring does not trigger a new-biome alert. A later change must be read twice before it is accepted.
+
+The GLITCHED biome can replace its usual label with a corrupted display. Jane also checks the lower-right alert area for the distinctive **SERVER INFO** notice as a fallback signal.
+
+Biome OCR runs every two seconds on a separate background worker. The OCR packages and ONNX Runtime are included in `requirements.txt`; after updating Jane, install any new dependencies with:
+
+```powershell
+py -m pip install -r requirements.txt
+```
+
+For local aura references, set the native biome and choose whether the aura is biome-exclusive. Jane only marks a roll as **Breakthrough** when the aura is confirmed exclusive to a known native biome and the biome at the start of that reveal is different. A confirmed non-exclusive aura is never a Breakthrough. Missing reference data or an unavailable roll-time biome remains unclassified.
+
 ## Discord aura notifications
 
 Open **Settings → Discord aura notifications**, paste a Discord webhook URL, choose whether to send aura notifications, then press **Save webhook** and **Send test message**. The URL field is masked, and Jane encrypts the saved webhook with Windows DPAPI for the current Windows account. Do not post the webhook URL in chat or share it with anyone; anyone who has it can post to that Discord channel.
 
 When Jane confirms an aura, the webhook embed includes its name, tier and rarity when available, the best centered star frame selected from the captured reveal, and optional article imagery/description from the [Sol's RNG Wiki](https://solsrngwiki.com/wiki/auras/). Wiki access is optional: if the site is unavailable or an aura page is missing, Jane still sends the recognition and any captured star image. Wiki metadata is retrieved only for a confirmed aura; reference images used by Jane's local recognition library remain local.
+
+Enable **Send a Discord message whenever a new biome appears** in the same Settings section to receive biome-change embeds through the same webhook. Biome alerts use the biome's Wiki preview as the large image, the bundled `biome_icon.png` as the thumbnail, and `anchor_icon.png` in the **Abyssal's Biome Detector** footer. The first biome recognised after monitoring starts is only a baseline and is not sent as a new-biome alert.
 
 ## Local-only library
 
