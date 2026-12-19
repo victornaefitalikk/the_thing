@@ -81,6 +81,7 @@ from tools.add_custom_aura_reference import (
 from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
+    should_refresh_star_scan_baseline,
     detect_virtual_fatal_error_center_color,
 )
 from tools.chromatic_detection import (
@@ -2873,6 +2874,11 @@ class JaneWindow(QMainWindow):
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
+        # Rolling reference to the latest stable, star-free gameplay frame.
+        # It is held across screen transitions so a star that appears after
+        # the initial fade is still compared with the pre-transition screen.
+        self._star_scan_baseline_frame = None
+        self._star_scan_baseline_frozen_at = None
         self._last_transition_metrics = {}
         # Keep a short, high-frequency pre-roll so brief opening stars are
         # still available when the slower template detector finishes a scan.
@@ -3568,10 +3574,10 @@ class JaneWindow(QMainWindow):
             dialog.setIcon(QMessageBox.Icon.Information)
             dialog.setText("Jane hasn't been configured yet.")
             dialog.setInformativeText(
-                "Start watches for the Roll button to disappear and the reveal "
-                "background transition. Jane then reads the star color at the "
-                "exact center of the Roblox window. Jane does not press buttons "
-                "or automate gameplay."
+                "Start builds a stable gameplay reference and watches for a "
+                "reveal transition with a colored star at the exact center of "
+                "the Roblox window. Roll-button detection is optional. Jane "
+                "does not press buttons or automate gameplay."
             )
             configure_button = dialog.addButton(
                 "Configure first", QMessageBox.ButtonRole.ActionRole
@@ -3610,6 +3616,8 @@ class JaneWindow(QMainWindow):
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
+        self._star_scan_baseline_frame = None
+        self._star_scan_baseline_frozen_at = None
         self._roll_last_match_signature = None
         self._roll_last_match_scale = None
         self._roll_last_match_result = (False, 0.0)
@@ -3635,7 +3643,7 @@ class JaneWindow(QMainWindow):
         self.aura_capture_timer.stop()
         self.update_start_button()
         self.set_star_detection_status(
-            "STAR SCAN ACTIVE · waiting for the Roll button to disappear."
+            "STAR SCAN ACTIVE · building a stable gameplay baseline, then watching the center."
         )
         self.set_monitor_status("Looking for the Roblox window…")
         self.star_scan_capture_timer.start()
@@ -3679,6 +3687,8 @@ class JaneWindow(QMainWindow):
         self._star_cutscene_misses = 0
         self._star_cutscene_latched = False
         self._last_roll_ui_frame = None
+        self._star_scan_baseline_frame = None
+        self._star_scan_baseline_frozen_at = None
         self._roll_last_match_signature = None
         self._roll_last_match_scale = None
         self._roll_last_match_result = (False, 0.0)
@@ -3950,7 +3960,7 @@ class JaneWindow(QMainWindow):
         self._request_background_capture("star_scan", window_handle)
 
     def scan_for_roll_button(self):
-        """Watch Roll UI, then sample only the fixed center after it disappears."""
+        """Compare the fixed center against a rolling pre-star gameplay baseline."""
         if (
             not self.monitoring_active or self._roll_scan_worker is not None
             or self._aura_reveal_pending or self._virtual_fatal_error_pending
@@ -3971,6 +3981,8 @@ class JaneWindow(QMainWindow):
             self._roll_button_visible = False
             self._roll_button_was_seen = False
             self._last_roll_ui_frame = None
+            self._star_scan_baseline_frame = None
+            self._star_scan_baseline_frozen_at = None
             self._roll_last_match_signature = None
             self._roll_last_match_scale = None
             self._roll_last_match_result = (False, 0.0)
@@ -4015,12 +4027,12 @@ class JaneWindow(QMainWindow):
         cached_match, cached_confidence = self._roll_last_match_result
         template = self.roll_template
         generation = self._scan_generation
-        roll_was_seen = bool(self._roll_button_was_seen)
         # Captured frames are immutable after insertion into the buffer.
-        # Keep a reference instead of copying the entire screenshot each scan.
-        roll_reference = (
-            self._last_roll_ui_frame
-            if isinstance(self._last_roll_ui_frame, np.ndarray) else None
+        # Keep a reference to the last stable star-free screen instead of
+        # copying a full screenshot on every scan.
+        baseline_reference = (
+            self._star_scan_baseline_frame
+            if isinstance(self._star_scan_baseline_frame, np.ndarray) else None
         )
         self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
 
@@ -4035,25 +4047,38 @@ class JaneWindow(QMainWindow):
                     screenshot, template, display_scale=scale
                 )
             center_hits = []
-            # Keep the fast fixed-center trigger: the full-frame star matcher
-            # missed genuine reveal stars too often. The temporal color
-            # recognizers decide whether this captured transition is an aura.
-            if not matched and roll_was_seen and roll_reference is not None:
-                for index, record in enumerate(buffered_records):
-                    transition = detect_reveal_transition(
-                        roll_reference, record["gray"]
+            center_candidate_seen = False
+            baseline_transition_seen = False
+            baseline_transition_started_at = None
+            # Do not require a recognized Roll button. Compare every buffered
+            # frame with the last stable, star-free gameplay reference. This
+            # also catches a star that appears a little after the first fade.
+            for index, record in enumerate(buffered_records):
+                record_rgb = frame_rgb_for_analysis(record)
+                center_color = detect_center_star_color(record_rgb)
+                if center_color.get("detected"):
+                    center_candidate_seen = True
+
+                if baseline_reference is None:
+                    continue
+                transition = detect_reveal_transition(
+                    baseline_reference, record["gray"]
+                )
+                if not transition.get("detected"):
+                    continue
+
+                baseline_transition_seen = True
+                if baseline_transition_started_at is None:
+                    baseline_transition_started_at = float(
+                        record.get("captured_at") or time.monotonic()
                     )
-                    if not transition.get("detected"):
-                        continue
-                    record_rgb = frame_rgb_for_analysis(record)
-                    center_color = detect_center_star_color(record_rgb)
-                    if center_color.get("detected"):
-                        center_hits.append({
-                            "index": index,
-                            "captured_at": record["captured_at"],
-                            "color": center_color,
-                            "transition": transition,
-                        })
+                if center_color.get("detected"):
+                    center_hits.append({
+                        "index": index,
+                        "captured_at": record["captured_at"],
+                        "color": center_color,
+                        "transition": transition,
+                    })
 
             star_capture_frames = []
             star_capture_started_at = None
@@ -4101,9 +4126,9 @@ class JaneWindow(QMainWindow):
                 star_cutscene = {
                     "detected": False,
                     "reason": (
-                        "Roll UI is still visible" if matched
-                        else "Waiting for the Roll UI to disappear" if not roll_was_seen
-                        else "Waiting for the screen transition and center star color"
+                        "Building the initial gameplay reference"
+                        if baseline_reference is None
+                        else "Waiting for a screen transition and centered star color"
                     ),
                     "template_score": 0.0,
                     "shape_similarity": 0.0,
@@ -4124,6 +4149,12 @@ class JaneWindow(QMainWindow):
                 "star_cutscene": star_cutscene,
                 "star_capture_frames": star_capture_frames,
                 "star_capture_started_at": star_capture_started_at,
+                "center_candidate_seen": center_candidate_seen,
+                "baseline_transition_seen": baseline_transition_seen,
+                "baseline_transition_started_at": baseline_transition_started_at,
+                "baseline_candidate": (
+                    screenshot if not center_candidate_seen else None
+                ),
             }
 
         worker = FunctionWorker(inspect_roll_ui)
@@ -4150,6 +4181,30 @@ class JaneWindow(QMainWindow):
         self._roll_last_match_result = (matched, confidence)
         window_title = result.get("window_title") or "Roblox"
         star = result.get("star_cutscene") or {}
+
+        # Freeze the reference across a real scene transition. If no centered
+        # star appears during the hold window, rebase on the new stable screen
+        # so later unrelated scene changes cannot compare against stale frames.
+        transition_seen = bool(result.get("baseline_transition_seen"))
+        if transition_seen and self._star_scan_baseline_frozen_at is None:
+            self._star_scan_baseline_frozen_at = float(
+                result.get("baseline_transition_started_at") or time.monotonic()
+            )
+        should_refresh_baseline = should_refresh_star_scan_baseline(
+            transition_seen=transition_seen,
+            center_candidate_seen=bool(result.get("center_candidate_seen")),
+            transition_started_at=self._star_scan_baseline_frozen_at,
+            now=time.monotonic(),
+        )
+        if should_refresh_baseline:
+            baseline_candidate = result.get("baseline_candidate")
+            self._star_scan_baseline_frame = (
+                baseline_candidate
+                if isinstance(baseline_candidate, np.ndarray)
+                else screenshot
+            )
+            self._star_scan_baseline_frozen_at = None
+
         # A first star-shaped candidate can also start the phased search when
         # the Roll button was never visible in this capture session.
         if star.get("box") is not None and self._star_search_phase_started_at is None:
@@ -4180,6 +4235,8 @@ class JaneWindow(QMainWindow):
                 self._star_cutscene_streak = 0
                 self._roll_button_was_seen = False
                 self._last_roll_ui_frame = None
+                self._star_scan_baseline_frame = None
+                self._star_scan_baseline_frozen_at = None
                 score = round(float(star.get("template_score") or 0.0) * 100)
                 dark = round(float(star.get("dark_ratio") or 0.0) * 100)
                 box = star.get("box")
@@ -4284,8 +4341,9 @@ class JaneWindow(QMainWindow):
         star_reason = star.get("reason", "waiting for the center star color")
         self.set_monitor_status(f"Waiting for center star color · {star_reason}")
         self.aura_result_label.setText(
-            "Center-color scan: " + star_reason + ". Jane checks the exact center "
-            "after the Roll UI disappears and the reveal transition is visible."
+            "Center-color scan: " + star_reason + ". Jane compares the exact "
+            "center against the stable gameplay reference; Roll-button detection "
+            "is only additional context."
         )
 
     def on_roll_scan_failed(self, message):
