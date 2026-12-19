@@ -2873,13 +2873,14 @@ class JaneWindow(QMainWindow):
             return
 
         # A slow scan must not turn into an ever-growing queue of stale frames.
-        # Sample at most three frames evenly across the pending pre-roll, always
-        # including its newest frame so the detector stays close to real time.
-        if len(buffered_records) > 3:
+        # Sample at most five frames evenly across the pending pre-roll, always
+        # including its newest frame. At 30 FPS this preserves nearly every
+        # frame from the short interval between scans.
+        if len(buffered_records) > 5:
             last_index = len(buffered_records) - 1
             sample_indices = sorted({
-                round(last_index * step / 2)
-                for step in range(3)
+                round(last_index * step / 4)
+                for step in range(5)
             })
             buffered_records = [
                 buffered_records[index] for index in sample_indices
