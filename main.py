@@ -537,6 +537,9 @@ _STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS = False
 # Temporary diagnostic: disable every recurring screen capture request.
 _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS = False
 
+# Temporary diagnostic: block PrintWindow and test foreground Desktop BitBlt only.
+_PRINTWINDOW_MEMORY_DIAGNOSTIC_BYPASS = True
+
 
 def _stop_dxcam_stream(release=False):
     """Stop the shared DXGI stream, optionally releasing its camera."""
@@ -1192,7 +1195,17 @@ def capture_window_frame_background(
         # minimized, or parked off-screen.
         _stop_dxcam_stream(release=False)
 
-    if minimized or offscreen:
+    if _PRINTWINDOW_MEMORY_DIAGNOSTIC_BYPASS:
+        # Only capture the actual foreground desktop. Do not fall back to
+        # PrintWindow, including for minimized/background windows.
+        if minimized or offscreen or not is_foreground:
+            return (
+                None, None,
+                "PrintWindow disabled · waiting for visible foreground Roblox",
+                minimized, display_scale,
+            )
+        capture_modes = (True,)
+    elif minimized or offscreen:
         capture_modes = (False,)
     elif is_foreground:
         capture_modes = (True, False)
@@ -1219,6 +1232,13 @@ def capture_window_frame_background(
                     "Desktop BitBlt" if capture_desktop else "PrintWindow"
                 )
             return gray, color, source, minimized, display_scale
+
+    if _PRINTWINDOW_MEMORY_DIAGNOSTIC_BYPASS:
+        return (
+            None, None,
+            "PrintWindow disabled · Desktop BitBlt returned no usable frame",
+            minimized, display_scale,
+        )
 
     return (
         None, None,
