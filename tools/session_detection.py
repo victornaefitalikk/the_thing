@@ -916,8 +916,7 @@ def detect_virtual_fatal_error_center_color(
         "target_window_samples": 0,
         "target_color_samples": 0,
         "target_color_ratio": 0.0,
-        "target_window_seconds": [10.5, 13.2],
-        "phase_observation_window_seconds": [7.0, 13.2],
+        "target_window_seconds": [7.0, 13.2],
         "white_to_green_rgb_shift": 0.0,
         "white_rgb": None,
         "target_rgb": None,
@@ -927,10 +926,8 @@ def detect_virtual_fatal_error_center_color(
             "center_patch": "fixed center · same patch as reveal trigger",
             "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.75],
-            "target_window_seconds": [10.5, 13.2],
-            "phase_observation_window_seconds": [7.0, 13.2],
-            "minimum_late_blue_or_green_samples": 1,
-            "minimum_green_phase_samples": 1,
+            "target_window_seconds": [7.0, 13.2],
+            "minimum_blue_or_green_samples": 2,
             "minimum_center_coverage": 0.06,
         },
     }
@@ -1034,33 +1031,27 @@ def detect_virtual_fatal_error_center_color(
     white_start = len(opening_white) >= minimum_white_samples
     result["white_start"] = bool(white_start)
 
-    phase_observations = [
+    target = [
         item for item in observations
         if 7.0 <= item["elapsed_seconds"] <= 13.2
     ]
-    # Blue around 8 seconds is an intermediate phase. Do not let it finish
-    # recognition before the later 10.5–13.2 second phase has been sampled.
-    late_target = [
-        item for item in phase_observations
-        if 10.5 <= item["elapsed_seconds"] <= 13.2
-    ]
-    blue = [item for item in phase_observations if item["color"] == "blue"]
-    green = [item for item in phase_observations if item["color"] == "green"]
-    red = [item for item in phase_observations if item["color"] == "red"]
-    late_colors = [
-        item for item in late_target
-        if item["color"] in ("blue", "green")
-    ]
+    # Once a genuine white opening star has been seen, two blue/green samples
+    # from the same centered star in the later phase are enough. Green is not
+    # mandatory: the real sequence can still be blue when capture is slow.
+    blue = [item for item in target if item["color"] == "blue"]
+    green = [item for item in target if item["color"] == "green"]
+    red = [item for item in target if item["color"] == "red"]
+    target_colors = blue + green
     target_ratio = (
-        len(late_colors) / len(late_target)
-        if late_target else 0.0
+        len(target_colors) / len(target)
+        if target else 0.0
     )
     target_rgb = (
         np.median(
-            np.asarray([item["rgb"] for item in late_colors], dtype=np.float32),
+            np.asarray([item["rgb"] for item in target_colors], dtype=np.float32),
             axis=0,
         )
-        if late_colors else None
+        if target_colors else None
     )
     white_rgb = (
         np.median(
@@ -1079,9 +1070,8 @@ def detect_virtual_fatal_error_center_color(
         "blue_window_samples": len(blue),
         "green_window_samples": len(green),
         "red_window_samples": len(red),
-        "target_window_samples": len(phase_observations),
-        "late_target_samples": len(late_target),
-        "target_color_samples": len(late_colors),
+        "target_window_samples": len(target),
+        "target_color_samples": len(target_colors),
         "target_color_ratio": float(target_ratio),
         "white_rgb": (
             [int(round(float(value))) for value in white_rgb]
@@ -1097,8 +1087,7 @@ def detect_virtual_fatal_error_center_color(
 
     confirmed = (
         white_start
-        and len(late_colors) >= 1
-        and len(green) >= 1
+        and len(target_colors) >= 2
     )
     result["detected"] = bool(confirmed)
     result["candidate"] = bool(white_start and not confirmed and not final_check)
@@ -1108,11 +1097,10 @@ def detect_virtual_fatal_error_center_color(
             "confidence": 0.98,
             "visual_score": 0.98,
             "stability": target_ratio,
-            "votes": len(late_colors),
+            "votes": len(target_colors),
             "reason": (
                 "white opening star followed by "
-                f"{len(blue)} blue and {len(green)} green samples in the 7.0–13.2 second phase, "
-                f"with {len(late_colors)} late samples in the 10.5–13.2 second window"
+                f"{len(blue)} blue and {len(green)} green samples in the 7.0–13.2 second window"
             ),
         })
     elif not white_start:
@@ -1121,12 +1109,12 @@ def detect_virtual_fatal_error_center_color(
         )
     elif final_check:
         result["reason"] = (
-            "white opening star confirmed, but the later 10.5–13.2 second "
-            "phase or its green evidence was not captured"
+            "white opening star confirmed, but fewer than two blue/green "
+            "samples were captured in the 7.0–13.2 second window"
         )
     else:
         result["reason"] = (
-            "white opening star confirmed; waiting for the later 10.5–13.2 second phase"
+            "white opening star confirmed; waiting for blue/green near 8 seconds"
         )
     return result
 
@@ -2085,17 +2073,14 @@ def detect_virtual_fatal_error(
     )
     candidate = white_start or late_start
 
-    # Treat the 7–10.5s blue/green activity as an intermediate phase.
-    # Only samples from the later 10.5–13.2s window may finish VFE. An early
-    # green sample is retained as supporting evidence for alternate timings.
+    # The white star is the identity anchor. Once that same tracked star
+    # turns blue or green from about 7 seconds onward, VFE can be confirmed;
+    # green is not mandatory because slow screenshot processing may still
+    # show blue at the end of the capture window.
     if late_start:
         target_start = max(reference_elapsed + 2.0, 5.5)
     else:
-        target_start = max(reference_elapsed + 9.5, 10.5)
-    phase_window = [
-        item for item in stable
-        if 7.0 <= item["elapsed_seconds"] <= 13.2
-    ]
+        target_start = max(reference_elapsed + 4.25, 7.0)
     target_window = [
         item for item in stable
         if target_start <= item["elapsed_seconds"] <= 13.2
@@ -2105,11 +2090,11 @@ def detect_virtual_fatal_error(
         if item["star_label"] in ("green", "blue", "red", "white")
     ]
     green_samples = [
-        item for item in phase_window
+        item for item in target_window
         if item["star_label"] == "green"
     ]
     blue_samples = [
-        item for item in phase_window
+        item for item in target_window
         if item["star_label"] == "blue"
     ]
     final_color_samples = [
@@ -2263,9 +2248,8 @@ def detect_virtual_fatal_error(
         )
     else:
         final_color_at_target = (
-            len(final_color_samples) >= 1
+            len(final_color_samples) >= 2
             and final_color_ratio >= 0.45
-            and bool(green_samples)
             and baseline_to_final_shift >= 60.0
         )
     detected = candidate and final_color_at_target and len(stable) >= 8
@@ -2289,13 +2273,9 @@ def detect_virtual_fatal_error(
             "minimum_template_score": 0.34,
             "minimum_stable_samples": 8,
             "initial_white_star_max_seconds": 1.8,
-            "late_target_start_after_white_anchor_seconds": 9.5,
-            "late_target_start_not_before_seconds": 10.5,
             "target_window_start_seconds": round(float(target_start), 2),
             "target_window_end_seconds": 13.2,
-            "phase_observation_window_seconds": [7.0, 13.2],
-            "minimum_late_color_samples": 1,
-            "minimum_green_phase_samples": 1,
+            "minimum_blue_or_green_samples": 2,
             "minimum_late_color_ratio": 0.45,
             "minimum_late_growth_ratio": 1.28,
             "minimum_width_height_growth_ratio": 1.20,
@@ -2313,7 +2293,7 @@ def detect_virtual_fatal_error(
             if detected else
             "Late red/blue VFE star found · waiting for green/blue approach growth"
             if late_start else
-            "White opening star tracked · waiting for late blue/green near 11–12 seconds"
+            "White opening star tracked · waiting for blue/green near 8 seconds"
             if candidate else
             "Initial VFE white/red/blue star anchor not confirmed"
         ),
