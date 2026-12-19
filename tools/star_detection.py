@@ -7,6 +7,41 @@ import cv2
 import numpy as np
 
 
+class StarCutsceneLatch:
+    """Keep one reveal latched until normal gameplay has clearly returned."""
+
+    def __init__(self, clear_scans_required: int = 8):
+        self.clear_scans_required = max(1, int(clear_scans_required))
+        self.latched = False
+        self.clear_scans = 0
+
+    def reset(self) -> None:
+        self.latched = False
+        self.clear_scans = 0
+
+    def arm(self) -> None:
+        self.latched = True
+        self.clear_scans = 0
+
+    def observe(
+        self,
+        *,
+        star_detected: bool,
+        cutscene_obscured: bool,
+    ) -> bool:
+        """Release the latch after consecutive unobscured, star-free scans."""
+        if not self.latched:
+            return False
+        if star_detected or cutscene_obscured:
+            self.clear_scans = 0
+            return False
+        self.clear_scans += 1
+        if self.clear_scans < self.clear_scans_required:
+            return False
+        self.reset()
+        return True
+
+
 def radial_star_points(contour: np.ndarray, center: tuple[float, float]) -> int | None:
     """Estimate radial tips in a segmented silhouette."""
     points = contour.reshape(-1, 2).astype(np.float32)
