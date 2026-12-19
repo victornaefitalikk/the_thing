@@ -4791,6 +4791,12 @@ class JaneWindow(QMainWindow):
         if self._aura_reveal_pending:
             return
         self._aura_reveal_pending = True
+        # Freeze the biome at the moment the reveal begins; later changes must
+        # not retroactively alter this aura's Breakthrough classification.
+        self._aura_reveal_biome = (
+            self._biome_tracker.current_biome
+            if self._biome_tracker is not None else None
+        )
         pre_roll_frames = list(pre_roll_frames or [])
         self._aura_reveal_frames = [
             item["color"]
@@ -5335,8 +5341,17 @@ class JaneWindow(QMainWindow):
             )
             return
 
-        count = self.record_aura_found(result)
+        result["biome_at_roll"] = (
+            self._aura_reveal_biome
+            or self._biome_tracker.current_biome
+        )
+        first_capture = self._first_aura_capture_bytes()
+        count = self.record_aura_found(
+            result,
+            first_capture=first_capture,
+        )
         self.queue_discord_aura_notification(result, count)
+        self._aura_reveal_biome = None
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
         if result.get("recognition_basis") in (
