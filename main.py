@@ -112,6 +112,22 @@ from tools.biome_detection import (
 )
 
 
+def get_process_gdi_object_count():
+    """Return the process GDI handle count, useful for spotting a capture leak."""
+    if sys.platform != "win32":
+        return None
+    try:
+        user32, _gdi32 = _get_win32_apis()
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        user32.GetGuiResources.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+        user32.GetGuiResources.restype = wintypes.DWORD
+        count = user32.GetGuiResources(kernel32.GetCurrentProcess(), 0)
+        return int(count) if count else 0
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
+
+
 def get_process_memory_usage_mb():
     """Return this process's private bytes and working set in MiB on Windows."""
     if sys.platform != "win32":
@@ -3452,6 +3468,66 @@ class JaneWindow(QMainWindow):
             self.update_check_timer.start()
             QTimer.singleShot(6500, self.check_for_updates)
 
+    def _known_retained_image_bytes(self):
+        """Count image arrays in known bounded containers without recursive scans."""
+        seen = set()
+        total = 0
+
+        def add_image(value):
+            nonlocal total
+            if isinstance(value, np.ndarray) and value.size:
+                identity = id(value)
+                if identity not in seen:
+                    seen.add(identity)
+                    total += int(value.nbytes)
+
+        def add_record(record):
+            if not isinstance(record, dict):
+                return
+            for key in ("gray", "color", "bgra", "image", "star_crop"):
+                add_image(record.get(key))
+
+        for record in self._star_scan_frame_buffer:
+            add_record(record)
+
+        for attribute in (
+            "_aura_reveal_frames",
+            "_virtual_fatal_error_initial_frames",
+            "_virtual_fatal_error_frames",
+            "_matrix_overdrive_frames",
+        ):
+            for frame in getattr(self, attribute, ()) or ():
+                add_image(frame)
+
+        for attribute in ("_star_scan_baseline_frame", "_last_roll_ui_frame"):
+            add_image(getattr(self, attribute, None))
+
+        for record in self._detection_debug_frames:
+            add_record(record)
+        for record in self._detection_debug_analysis_frames:
+            add_record(record)
+        for record in self._detection_debug_analysis_by_frame.values():
+            add_record(record)
+
+        biome_result = self._last_biome_ocr_result
+        if isinstance(biome_result, dict):
+            for key in ("frame_preview", "ocr_preview", "binary_preview"):
+                add_image(biome_result.get(key))
+
+        virtual_reference = self._virtual_fatal_error_reference
+        if isinstance(virtual_reference, dict):
+            for value in virtual_reference.values():
+                add_image(value)
+
+        return total
+
+    def _aura_session_print_bytes(self):
+        """Count compressed first-print bytes retained by the current session."""
+        return sum(
+            len(entry.get("first_capture") or b"")
+            for entry in self._aura_session_counts.values()
+        )
+
     def update_performance_metrics(self):
         """Sample process CPU continuously and RAM only while diagnostics is visible."""
         now_wall = time.monotonic()
@@ -3526,10 +3602,16 @@ class JaneWindow(QMainWindow):
                 self.capture_thread_pool.activeThreadCount(),
                 self.biome_thread_pool.activeThreadCount(),
             )
+            retained_mb = self._known_retained_image_bytes() / (1024.0 ** 2)
+            print_mb = self._aura_session_print_bytes() / (1024.0 ** 2)
+            gdi_count = get_process_gdi_object_count()
+            gdi_text = f"{gdi_count} GDI" if gdi_count is not None else "GDI n/a"
             memory_text = (
                 f"RAM: {private_mb:.0f} MiB private / "
                 f"{working_mb:.0f} MiB working · "
                 f"growth {memory_growth_mb_min:+.0f} MiB/min · "
+                f"images {retained_mb:.1f} MiB · prints {print_mb:.1f} MiB · "
+                f"{gdi_text} · frames {len(self._star_scan_frame_buffer)}/36 · "
                 f"workers {background_threads[0]}/2 "
                 f"{background_threads[1]}/1 "
                 f"OCR {background_threads[2]}/1"
