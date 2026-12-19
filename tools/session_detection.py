@@ -86,6 +86,25 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
     }
 
 
+def should_refresh_star_scan_baseline(
+    transition_seen: bool,
+    center_candidate_seen: bool,
+    transition_started_at: float | None,
+    now: float,
+    max_transition_hold_seconds: float = 8.0,
+) -> bool:
+    """Keep the pre-transition reference while a reveal may still be unfolding."""
+    if center_candidate_seen:
+        return False
+    if transition_started_at is not None:
+        try:
+            elapsed = float(now) - float(transition_started_at)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        return elapsed >= max(0.0, float(max_transition_hold_seconds))
+    return not transition_seen
+
+
 def detect_center_star_color(frame_rgb) -> dict:
     """Read only the fixed center patch where the reveal star always appears."""
     result = {
