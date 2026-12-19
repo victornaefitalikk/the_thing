@@ -3886,7 +3886,7 @@ class JaneWindow(QMainWindow):
 
             elapsed = time.monotonic() - self._aura_reveal_started_at
             if (
-                elapsed >= self._virtual_fatal_error_buffer_deadline
+                time.monotonic() >= self._virtual_fatal_error_buffer_deadline
                 or len(self._virtual_fatal_error_frames) >= 600
             ):
                 self._virtual_fatal_error_buffering = False
@@ -4676,9 +4676,9 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
-        # The center-color VFE check only needs the phase around 8 seconds.
-        # Leave a small margin after the 9.75-second target window.
-        target_deadline = self._aura_reveal_started_at + 10.0
+        # Keep sampling beyond the initial blue phase so a later green return
+        # is not lost. The verifier's target window ends at 13.2 seconds.
+        target_deadline = self._aura_reveal_started_at + 13.5
         self._virtual_fatal_error_deadline = max(
             time.monotonic() + 0.25,
             target_deadline,
@@ -4687,13 +4687,13 @@ class JaneWindow(QMainWindow):
             self._virtual_fatal_error_capture_interval_ms
         )
         self.aura_result_label.setText(
-            "White opening star confirmed · checking for blue/green around 8 seconds…"
+            "White opening star confirmed · tracking blue/green through 13 seconds…"
         )
         self.set_monitor_status(
             "VFE check · waiting for the center star to turn blue or green"
         )
         self.set_detection_debug_status(
-            "VFE provisional · white opening color saved; checking the 7.0–9.75 second window."
+            "VFE provisional · white opening color saved; tracking the 7.0–13.2 second window."
         )
         self.aura_capture_timer.start()
 
@@ -4743,7 +4743,7 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            "Reveal captured · checking for blue/green center color around 8 seconds…"
+            "Reveal captured · checking the full blue/green phase through 13 seconds…"
         )
         self.set_monitor_status(
             f"Final VFE color check · {len(frames)} frames"
@@ -4839,7 +4839,7 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_frame_times = list(frame_times)
         self._virtual_fatal_error_buffering = True
         self._virtual_fatal_error_buffer_deadline = (
-            self._aura_reveal_started_at + 10.0
+            self._aura_reveal_started_at + 13.5
         )
         self.aura_capture_timer.setInterval(
             self._virtual_fatal_error_capture_interval_ms
