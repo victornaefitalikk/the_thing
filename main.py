@@ -3243,8 +3243,6 @@ class JaneWindow(QMainWindow):
         self._memory_recent_samples = deque(maxlen=12)
         self._performance_last_wall = time.monotonic()
         self._performance_last_process = time.process_time()
-        self._memory_safety_shutdown = False
-        self._memory_shutdown_exit_scheduled = False
         self._app_minimized = False
         self._minimized_monitoring_was_active = False
         self._suspended_ui_timers = []
@@ -3429,7 +3427,7 @@ class JaneWindow(QMainWindow):
         self.refresh_roblox_status()
         self.load_aura_library_async()
         self.performance_timer = QTimer(self)
-        self.performance_timer.setInterval(1000)
+        self.performance_timer.setInterval(2000)
         self.performance_timer.timeout.connect(
             self.update_performance_metrics
         )
@@ -3442,79 +3440,22 @@ class JaneWindow(QMainWindow):
             self.update_check_timer.start()
             QTimer.singleShot(6500, self.check_for_updates)
 
-    def _retained_capture_array_bytes(self):
-        """Estimate NumPy image bytes still referenced by capture/debug state."""
-        arrays = {}
-        visited = set()
-
-        def visit(value):
-            identity = id(value)
-            if identity in visited:
-                return
-            visited.add(identity)
-            if isinstance(value, np.ndarray):
-                if value.size:
-                    arrays[identity] = int(value.nbytes)
-                return
-            if isinstance(value, dict):
-                for item in value.values():
-                    visit(item)
-            elif isinstance(value, (list, tuple, deque, set)):
-                for item in value:
-                    visit(item)
-            elif callable(value):
-                # Queued workers can still own arrays through closure cells.
-                for cell in getattr(value, "__closure__", None) or ():
-                    try:
-                        visit(cell.cell_contents)
-                    except ValueError:
-                        continue
-
-        visit(self._star_scan_frame_buffer)
-        visit(self._star_scan_baseline_frame)
-        visit(self._last_roll_ui_frame)
-        visit(self._aura_reveal_frames)
-        visit(self._virtual_fatal_error_initial_frames)
-        visit(self._virtual_fatal_error_frames)
-        visit(self._virtual_fatal_error_reference)
-        visit(self._matrix_overdrive_frames)
-        visit(self._detection_debug_frames)
-        visit(self._detection_debug_analysis_frames)
-        visit(self._detection_debug_analysis_by_frame)
-        visit(self._detection_debug_result)
-        visit(self._detection_debug_vfe)
-        visit(self._detection_debug_chromatic)
-        visit(self._last_biome_ocr_result)
-
-        worker_registries = (
-            self._biome_detection_workers,
-            self._discord_notification_workers,
-            self._aura_detail_workers,
-        )
-        for registry in worker_registries:
-            for worker in registry.values():
-                visit(getattr(worker, "function", None))
-        for attribute in (
-            "_frame_capture_worker",
-            "_aura_recognition_worker",
-            "_roll_scan_worker",
-            "_aura_library_worker",
-            "_update_check_worker",
-            "_dxcam_release_worker",
-        ):
-            worker = getattr(self, attribute, None)
-            if worker is not None:
-                visit(getattr(worker, "function", None))
-        return sum(arrays.values())
-
     def update_performance_metrics(self):
-        """Sample process CPU and memory once per second for diagnostics."""
+        """Sample process CPU continuously and RAM only while diagnostics is visible."""
         now_wall = time.monotonic()
         now_process = time.process_time()
         wall_delta = max(0.001, now_wall - self._performance_last_wall)
         process_delta = max(0.0, now_process - self._performance_last_process)
         self._performance_last_wall = now_wall
         self._performance_last_process = now_process
+        logical_cpus = max(1, os.cpu_count() or 1)
+        self._performance_cpu_percent = (
+            process_delta / wall_delta * 100.0 / logical_cpus
+        )
+
+        label = getattr(self, "debugger_performance_label", None)
+        if label is None or self.pages.currentIndex() != 4:
+            return
 
         memory = get_process_memory_usage_mb()
         private_mb = (
@@ -3531,31 +3472,6 @@ class JaneWindow(QMainWindow):
             memory_growth_mb_min = (
                 (private_mb - first_mb) / elapsed_memory * 60.0
             )
-
-        if private_mb >= 1024.0 and not self._memory_safety_shutdown:
-            self._emergency_memory_recovery(private_mb)
-        elif (
-            self._memory_safety_shutdown
-            and private_mb >= 1536.0
-            and not self._memory_shutdown_exit_scheduled
-        ):
-            self._memory_shutdown_exit_scheduled = True
-            self.set_monitor_status(
-                "Jane exceeded 1.5 GiB private memory after capture shutdown; closing to protect system RAM."
-            )
-            QTimer.singleShot(
-                300, lambda: QApplication.instance().quit()
-                if QApplication.instance() is not None else None
-            )
-
-        logical_cpus = max(1, os.cpu_count() or 1)
-        self._performance_cpu_percent = (
-            process_delta / wall_delta * 100.0 / logical_cpus
-        )
-
-        label = getattr(self, "debugger_performance_label", None)
-        if label is None:
-            return
 
         if self._capture_recent_durations_ms:
             average_capture = sum(
@@ -3593,7 +3509,6 @@ class JaneWindow(QMainWindow):
         )
         if memory is not None:
             working_mb = float(memory.get("working_set_mb") or 0.0)
-            retained_mb = self._retained_capture_array_bytes() / (1024.0 ** 2)
             background_threads = (
                 self.thread_pool.activeThreadCount(),
                 self.capture_thread_pool.activeThreadCount(),
@@ -3602,7 +3517,6 @@ class JaneWindow(QMainWindow):
             memory_text = (
                 f"RAM: {private_mb:.0f} MiB private / "
                 f"{working_mb:.0f} MiB working · "
-                f"tracked images {retained_mb:.0f} MiB · "
                 f"growth {memory_growth_mb_min:+.0f} MiB/min · "
                 f"workers {background_threads[0]}/2 "
                 f"{background_threads[1]}/1 "
@@ -3619,62 +3533,6 @@ class JaneWindow(QMainWindow):
             f"Capture: {capture_text}  ·  "
             f"Skipped ticks: {self._capture_dropped_ticks}"
         )
-
-    def _emergency_memory_recovery(self, private_mb):
-        """Stop capture and release retained frame data before RAM is exhausted."""
-        if self._memory_safety_shutdown:
-            return
-        self._memory_safety_shutdown = True
-        if self.monitoring_active:
-            self.stop_monitoring()
-
-        self._star_scan_frame_buffer.clear()
-        self._aura_reveal_frames.clear()
-        self._aura_reveal_frame_times.clear()
-        self._virtual_fatal_error_initial_frames.clear()
-        self._virtual_fatal_error_frames.clear()
-        self._virtual_fatal_error_frame_times.clear()
-        self._matrix_overdrive_frames.clear()
-        self._matrix_overdrive_frame_times.clear()
-        self._detection_debug_frames.clear()
-        self._detection_debug_analysis_frames.clear()
-        self._detection_debug_analysis_by_frame.clear()
-        self._detection_debug_result = {}
-        self._detection_debug_vfe = {}
-        self._detection_debug_chromatic = {}
-        self._last_biome_ocr_result = None
-        self._star_scan_baseline_frame = None
-        self._last_roll_ui_frame = None
-        self._roll_last_match_signature = None
-        self._last_transition_metrics = {}
-        if self._biome_ocr_preview_dialog is not None:
-            self._biome_ocr_preview_dialog.close()
-            self._biome_ocr_preview_dialog._source_pixmaps.clear()
-            for label in self._biome_ocr_preview_dialog._image_labels:
-                label.clear()
-
-        self.biome_thread_pool.clear()
-        self.thread_pool.clear()
-        # Keep capture_thread_pool intact: stop_monitoring queued the DXcam
-        # release worker there, and clearing the pool could discard that cleanup.
-        if self.ambient_background is not None:
-            self.ambient_background._ambient_base_cache.clear()
-            self.ambient_background._sunlight_layer_cache.clear()
-            self.ambient_background._bubble_scaled_cache.clear()
-            self.ambient_background._bubble_particles.clear()
-            self.ambient_background._fish_particles.clear()
-            self.ambient_background._abyssal_afterimages.clear()
-        gc.collect()
-
-        message = (
-            f"MEMORY SAFETY STOP · Jane reached {private_mb:.0f} MiB private memory. "
-            "Monitoring stopped and retained capture images were released."
-        )
-        self.set_monitor_status(message)
-        if hasattr(self, "aura_result_label"):
-            self.aura_result_label.setText(message)
-        if hasattr(self, "debugger_status_label"):
-            self.debugger_status_label.setText(message)
 
     def register_intro_button(self, button):
         """Hide a control initially so it can expand smoothly during startup."""
@@ -4067,14 +3925,6 @@ class JaneWindow(QMainWindow):
         self.start_monitoring()
 
     def start_monitoring(self):
-        if self._memory_safety_shutdown:
-            QMessageBox.critical(
-                self,
-                "Memory safety lockout",
-                "Jane stopped monitoring after exceeding its RAM safety limit. "
-                "Please close and relaunch Jane before trying again.",
-            )
-            return
         if sys.platform != "win32":
             QMessageBox.warning(
                 self, "Windows required",
