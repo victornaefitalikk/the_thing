@@ -122,19 +122,20 @@ def detect_center_star_color(frame_rgb) -> dict:
     selected_hsv = hsv[visible]
     selected_rgb = patch[visible]
     center_value = float(np.median(selected_hsv[:, 2]))
-    ring_side = min(minimum_side, side * 3)
-    ring_half = ring_side // 2
-    ring_left, ring_right = max(0, center_x - ring_half), min(width, center_x + ring_half + 1)
-    ring_top, ring_bottom = max(0, center_y - ring_half), min(height, center_y + ring_half + 1)
-    ring = frame_rgb[ring_top:ring_bottom, ring_left:ring_right, :3]
-    ring_hsv = cv2.cvtColor(ring, cv2.COLOR_RGB2HSV)
-    ring_mask = np.ones(ring_hsv.shape[:2], dtype=bool)
-    patch_y0, patch_x0 = max(0, top - ring_top), max(0, left - ring_left)
-    patch_y1 = min(ring_hsv.shape[0], patch_y0 + patch.shape[0])
-    patch_x1 = min(ring_hsv.shape[1], patch_x0 + patch.shape[1])
-    ring_mask[patch_y0:patch_y1, patch_x0:patch_x1] = False
-    ring_values = ring_hsv[:, :, 2][ring_mask]
-    background_value = float(np.median(ring_values)) if ring_values.size else 0.0
+    # Use the outer screen border as backdrop, not a tiny ring around the star;
+    # the star can grow well beyond the center sample during its reveal.
+    band_x = max(2, int(round(width * 0.08)))
+    band_y = max(2, int(round(height * 0.08)))
+    background_pixels = np.concatenate((
+        frame_rgb[:band_y, :, :3].reshape(-1, 3),
+        frame_rgb[-band_y:, :, :3].reshape(-1, 3),
+        frame_rgb[:, :band_x, :3].reshape(-1, 3),
+        frame_rgb[:, -band_x:, :3].reshape(-1, 3),
+    ), axis=0)
+    background_hsv = cv2.cvtColor(
+        background_pixels.reshape(-1, 1, 3), cv2.COLOR_RGB2HSV
+    )
+    background_value = float(np.median(background_hsv[:, :, 2]))
     contrast = center_value - background_value
     center_hsv = [int(round(float(v))) for v in np.median(selected_hsv.astype(np.float32), axis=0)]
     center_rgb = [int(round(float(v))) for v in np.median(selected_rgb.astype(np.float32), axis=0)]

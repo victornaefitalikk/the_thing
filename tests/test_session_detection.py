@@ -5,6 +5,7 @@ import numpy as np
 
 from tools.session_detection import (
     analyze_star_color_gradient,
+    detect_center_star_color,
     detect_matrix_overdrive,
     detect_reveal_transition,
     detect_star_cutscene,
@@ -13,6 +14,32 @@ from tools.session_detection import (
 
 
 class RevealTransitionTests(unittest.TestCase):
+    def test_center_star_color_detects_visible_color_at_exact_center(self):
+        frame = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.circle(frame, (320, 180), 28, (35, 90, 245), -1)
+        result = detect_center_star_color(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["coverage"], 0.22)
+        self.assertGreaterEqual(result["contrast"], 14.0)
+
+    def test_center_star_color_ignores_off_center_object(self):
+        frame = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.circle(frame, (410, 180), 34, (245, 245, 245), -1)
+        self.assertFalse(detect_center_star_color(frame)["detected"])
+
+    def test_center_star_color_ignores_tiny_center_dot(self):
+        frame = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.circle(frame, (320, 180), 2, (255, 255, 255), -1)
+        self.assertFalse(detect_center_star_color(frame)["detected"])
+
+    def test_center_star_color_accepts_white_opening_star(self):
+        frame = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.circle(frame, (320, 180), 26, (250, 250, 250), -1)
+        result = detect_center_star_color(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertIsNotNone(result["rgb"])
+        self.assertIsNotNone(result["hsv"])
+
     def test_star_box_cannot_shrink_during_approach_phase(self):
         from tools.session_detection import _is_growth_compatible
 

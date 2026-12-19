@@ -80,7 +80,7 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(library.auras[0]["name"], "Recognizer Test Aura")
         self.assertEqual(library.auras[0]["rarity"], 1234567)
 
-    def test_color_similarity_alone_does_not_force_an_aura_name(self):
+    def test_center_star_color_matches_the_correct_aura(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             library_dir = root / "library"
@@ -110,9 +110,11 @@ class CustomAuraReferenceTests(unittest.TestCase):
 
             result = library.recognize(frames)
 
-        # It is a color match, but the frames contain no star geometry or
-        # strong full-frame visual reference match.
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Magenta Aura")
+        self.assertEqual(result["recognition_basis"], "center_star_color")
+        self.assertEqual(result["match_position"], [50, 50])
+        self.assertGreaterEqual(result["visual_score"], 0.86)
 
     def test_color_similarity_with_an_off_center_dot_does_not_force_aura_name(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -168,9 +170,31 @@ class CustomAuraReferenceTests(unittest.TestCase):
 
         self.assertIsNotNone(result)
         self.assertEqual(result["name"], "Runic Reference")
-        self.assertEqual(result["recognition_basis"], "image_references")
+        self.assertEqual(result["recognition_basis"], "center_star_color")
         self.assertGreaterEqual(result["votes"], 3)
         self.assertGreaterEqual(result["stability"], 0.60)
+
+    def test_unmatched_center_color_does_not_force_the_closest_aura(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library_dir = root / "library"
+            for name, color in (
+                ("Magenta Aura", (230, 35, 210)),
+                ("Blue Aura", (30, 70, 235)),
+            ):
+                source = root / f"{name.replace(' ', '_')}.png"
+                reference = np.zeros((120, 120, 3), dtype=np.uint8)
+                cv2.circle(reference, (60, 60), 36, (color[2], color[1], color[0]), -1)
+                self.assertTrue(cv2.imwrite(str(source), reference))
+                add_reference(source, name, 1000000, library_dir)
+            library = AuraReferenceLibrary(library_dir)
+            frames = []
+            for _ in range(6):
+                frame = np.zeros((450, 800, 3), dtype=np.uint8)
+                cv2.circle(frame, (400, 225), 35, (20, 230, 80), -1)
+                frames.append(frame)
+            result = library.recognize(frames)
+        self.assertIsNone(result)
 
     def test_recognizer_ignores_externally_sourced_images(self):
         with tempfile.TemporaryDirectory() as temporary:
