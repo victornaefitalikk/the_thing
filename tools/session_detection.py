@@ -924,10 +924,13 @@ def detect_virtual_fatal_error_center_color(
         "match_position": [50, 50],
         "thresholds": {
             "center_patch": "fixed center · same patch as reveal trigger",
-            "minimum_opening_white_samples": 1,
-            "opening_white_window_seconds": [0.0, 1.75],
+            "minimum_opening_white_samples": 2,
+            "opening_white_window_seconds": [0.0, 1.0],
+            "minimum_opening_white_ratio": 0.35,
             "blue_change_delay_seconds": [5.5, 8.5],
-            "minimum_blue_or_green_samples": 2,
+            "minimum_blue_or_green_samples": 3,
+            "minimum_target_color_ratio": 0.45,
+            "minimum_target_color_span_seconds": 0.06,
             "minimum_center_coverage": 0.06,
         },
     }
@@ -981,10 +984,10 @@ def detect_virtual_fatal_error_center_color(
             patch[visible].astype(np.float32),
             axis=0,
         )
-        if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
+        if float(np.min(color)) >= 195.0 and float(np.ptp(color)) <= 64.0:
             label = "white"
         else:
-            label = _classify_vfe_star_color(color, tolerance=45.0)
+            label = _classify_vfe_star_color(color, tolerance=34.0)
         if label is None:
             continue
 
@@ -1010,7 +1013,7 @@ def detect_virtual_fatal_error_center_color(
 
     opening = [
         item for item in observations
-        if 0.0 <= item["elapsed_seconds"] <= 1.75
+        if 0.0 <= item["elapsed_seconds"] <= 1.0
     ]
     opening_white = [
         item for item in opening if item["color"] == "white"
@@ -1018,15 +1021,18 @@ def detect_virtual_fatal_error_center_color(
     result["opening_samples"] = len(opening)
     result["opening_white_samples"] = len(opening_white)
 
-    # The brief white star can appear after unrelated center colors or
-    # background flashes. Any clear white sample in the opening window only
-    # arms the delayed check; it is never a VFE confirmation by itself.
-    minimum_white_samples = 1
+    # A single white pixel flash is not an opening star. Require a repeated
+    # near-neutral center sample in the first second, with white representing
+    # a meaningful share of the observed opening colors.
+    minimum_white_samples = 2
     white_ratio = (
         len(opening_white) / len(opening)
         if opening else 0.0
     )
-    white_start = len(opening_white) >= minimum_white_samples
+    white_start = (
+        len(opening_white) >= minimum_white_samples
+        and white_ratio >= 0.35
+    )
     result["white_start"] = bool(white_start)
 
     # Anchor the delay to the actual first white-star sample, not to the
@@ -1080,6 +1086,13 @@ def detect_virtual_fatal_error_center_color(
         if target_rgb is not None and white_rgb is not None
         else 0.0
     )
+    target_times = [
+        float(item["elapsed_seconds"]) for item in target_colors
+    ]
+    target_span = (
+        max(target_times) - min(target_times)
+        if len(target_times) >= 2 else 0.0
+    )
 
     result.update({
         "white_start_seconds": white_start_seconds,
@@ -1093,6 +1106,8 @@ def detect_virtual_fatal_error_center_color(
         "target_window_samples": len(target),
         "target_color_samples": len(target_colors),
         "target_color_ratio": float(target_ratio),
+        "target_color_span_seconds": float(target_span),
+        "white_ratio": float(white_ratio),
         "white_rgb": (
             [int(round(float(value))) for value in white_rgb]
             if white_rgb is not None else None
@@ -1107,7 +1122,10 @@ def detect_virtual_fatal_error_center_color(
 
     confirmed = (
         white_start
-        and len(target_colors) >= 2
+        and len(target_colors) >= 3
+        and target_ratio >= 0.45
+        and target_span >= 0.06
+        and shift >= 90.0
     )
     result["detected"] = bool(confirmed)
     result["candidate"] = bool(white_start and not confirmed and not final_check)
@@ -1119,23 +1137,26 @@ def detect_virtual_fatal_error_center_color(
             "stability": target_ratio,
             "votes": len(target_colors),
             "reason": (
-                "white opening star followed by "
-                f"{len(blue)} blue and {len(green)} green samples "
-                f"{5.5:.1f}–{8.5:.1f} seconds after the white star"
+                "repeated white opening sample followed by a sustained "
+                f"blue/green phase ({len(blue)} blue, {len(green)} green, "
+                f"{target_ratio:.0%} target-color ratio) "
+                f"{5.5:.1f}–{8.5:.1f} seconds later"
             ),
         })
     elif not white_start:
         result["reason"] = (
-            "no white opening star at the center; VFE sequence not armed"
+            "no repeated white opening-star signal at the center; "
+            "VFE sequence not armed"
         )
     elif final_check:
         result["reason"] = (
-            "white star found; waiting for the blue/green change 5.5–8.5 "
-            "seconds after that exact white frame"
+            "repeated white opening signal found; waiting for at least "
+            "three sustained blue/green samples 5.5–8.5 seconds later"
         )
     else:
         result["reason"] = (
-            "white star found; waiting about 6 seconds for blue/green"
+            "repeated white opening signal found; waiting about 6 seconds "
+            "for a sustained blue/green phase"
         )
     return result
 
