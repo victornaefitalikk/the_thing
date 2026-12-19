@@ -71,6 +71,7 @@ from tools.add_custom_aura_reference import (
 from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
+    detect_virtual_fatal_error_center_color,
 )
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
@@ -118,7 +119,53 @@ def recognize_chromatic_or_library(
     white_reference=None,
     final_check=False,
 ):
-    """Check Chromatic's center-color animation before local aura references."""
+    """Check the white-to-blue/green VFE sequence before Chromatic or local references."""
+    virtual_fatal = detect_virtual_fatal_error_center_color(
+        frames,
+        frame_times=frame_times,
+        final_check=final_check,
+    )
+    virtual_debug = {
+        key: value for key, value in virtual_fatal.items()
+        if key not in ("name",)
+    }
+
+    if virtual_fatal.get("detected"):
+        result = {
+            "name": "Virtual: Fatal Error",
+            "tier": None,
+            "rarity": None,
+            "recognition_basis": "virtual_fatal_error_center_color_sequence",
+            "confidence": virtual_fatal.get("confidence", 0.98),
+            "visual_score": virtual_fatal.get("visual_score", 0.98),
+            "stability": virtual_fatal.get("stability", 1.0),
+            "votes": virtual_fatal.get("votes", 0),
+            "samples": virtual_fatal.get("samples", len(frames)),
+            "virtual_sequence": virtual_debug,
+            "_virtual_fatal_error_diagnostics": virtual_debug,
+        }
+        if library is not None and library.ready:
+            metadata = next(
+                (
+                    aura for aura in library.auras
+                    if str(aura.get("name", "")).casefold()
+                    in ("virtual: fatal error", "virtual fatal error")
+                ),
+                None,
+            )
+            if metadata is not None:
+                result["tier"] = metadata.get("tier")
+                result["rarity"] = metadata.get("rarity")
+        return result
+
+    if virtual_fatal.get("candidate"):
+        return {
+            "name": None,
+            "_virtual_fatal_error_candidate": True,
+            "_virtual_fatal_error_diagnostics": virtual_debug,
+            "_virtual_fatal_error_reference": None,
+        }
+
     chromatic = detect_chromatic_center_color(
         frames,
         frame_times=frame_times,
@@ -153,12 +200,14 @@ def recognize_chromatic_or_library(
             "_chromatic_diagnostics": (
                 chromatic if chromatic.get("center_color_samples") else None
             ),
+            "_virtual_fatal_error_diagnostics": virtual_debug,
         }
 
     result = library.recognize(frames)
     if result is not None:
         if chromatic.get("center_color_samples"):
             result["_chromatic_diagnostics"] = chromatic
+        result["_virtual_fatal_error_diagnostics"] = virtual_debug
         return result
 
     return {
@@ -166,6 +215,7 @@ def recognize_chromatic_or_library(
         "_chromatic_diagnostics": (
             chromatic if chromatic.get("center_color_samples") else None
         ),
+        "_virtual_fatal_error_diagnostics": virtual_debug,
     }
 
 
@@ -3465,9 +3515,9 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
-        # Keep capturing through the late approach. The star can remain blue/red
-        # for several seconds before the final green/blue phase appears.
-        target_deadline = self._aura_reveal_started_at + 13.2
+        # The center-color VFE check only needs the phase around 8 seconds.
+        # Leave a small margin after the 9.75-second target window.
+        target_deadline = self._aura_reveal_started_at + 10.0
         self._virtual_fatal_error_deadline = max(
             time.monotonic() + 0.25,
             target_deadline,
@@ -3476,13 +3526,13 @@ class JaneWindow(QMainWindow):
             self._virtual_fatal_error_capture_interval_ms
         )
         self.aura_result_label.setText(
-            "VFE opening color saved · tracking the same star toward the screen…"
+            "White opening star confirmed · checking for blue/green around 8 seconds…"
         )
         self.set_monitor_status(
-            "VFE opening anchor saved · tracking the same star's growth and color"
+            "VFE check · waiting for the center star to turn blue or green"
         )
         self.set_detection_debug_status(
-            "VFE verification running · waiting for the later green/blue phase."
+            "VFE provisional · white opening color saved; checking the 7.0–9.75 second window."
         )
         self.aura_capture_timer.start()
 
@@ -3574,10 +3624,10 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            "Reveal captured · verifying the same-star VFE color and growth sequence…"
+            "Reveal captured · checking for blue/green center color around 8 seconds…"
         )
         self.set_monitor_status(
-            f"Final aura check · saved VFE reference · {len(frames)} frames"
+            f"Final VFE color check · {len(frames)} frames"
         )
         self.set_detection_debug_status(
             f"Final analysis running · {len(frames)} captured frames are being inspected."
@@ -3651,7 +3701,7 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            "Reveal captured · verifying VFE first, then Chromatic"
+            "Reveal captured · checking white-to-blue/green VFE first, then Chromatic"
             + (
                 f" and {len(library.auras)} local auras…"
                 if library is not None and library.ready
@@ -3659,7 +3709,7 @@ class JaneWindow(QMainWindow):
             )
         )
         self.set_monitor_status(
-            "Checking the full reveal · VFE first, Chromatic fallback"
+            "Checking the center-color sequence · VFE first, Chromatic fallback"
         )
         self.set_detection_debug_status(
             "Initial reveal analysis running · continuing to collect the same frames."
@@ -3861,13 +3911,16 @@ class JaneWindow(QMainWindow):
         count = self.record_aura_found(result)
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
-        if result.get("recognition_basis") == "virtual_fatal_error_sequence":
+        if result.get("recognition_basis") in (
+            "virtual_fatal_error_sequence",
+            "virtual_fatal_error_center_color_sequence",
+        ):
             sequence = result.get("virtual_sequence") or {}
             detail = (
-                "Ordered sequence confirmed · "
-                f"star red/blue switches {sequence.get('star_red_blue_switches', 0)} · "
-                f"background green/blue switches {sequence.get('background_green_blue_switches', 0)} · "
-                "final green star"
+                "White opening star confirmed · "
+                f"{sequence.get('blue_window_samples', 0)} blue + "
+                f"{sequence.get('green_window_samples', 0)} green samples "
+                "around 8 seconds"
             )
         elif result.get("recognition_basis") == "matrix_overdrive_temporal":
             matrix_debug = result.get("_matrix_overdrive_diagnostics") or {}
