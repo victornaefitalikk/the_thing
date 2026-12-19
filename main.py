@@ -4019,6 +4019,7 @@ class JaneWindow(QMainWindow):
             not self.monitoring_active
             or self._app_minimized
             or self._biome_detection_in_flight
+            or self._biome_ocr_error_shown
         ):
             return
         now = time.monotonic()
@@ -4051,6 +4052,7 @@ class JaneWindow(QMainWindow):
         result = result if isinstance(result, dict) else {}
         biome = result.get("biome")
         if biome not in BIOME_NAMES:
+            self._biome_tracker.reset_pending()
             reason = str(result.get("reason") or "")
             if (
                 "OCR is not installed" in reason
@@ -6494,7 +6496,16 @@ class JaneWindow(QMainWindow):
         elif result.get("breakthrough") is False and result.get("native_biome"):
             facts.append("NON-BREAKTHROUGH")
         else:
-            facts.append("Breakthrough status · not configured")
+            if result.get("native_biome") and not result.get("biome_at_roll"):
+                facts.append("Breakthrough status · biome unavailable")
+            else:
+                facts.append("Breakthrough status · not configured")
+        counts = entry.get("breakthrough_counts") or {}
+        if counts.get("breakthrough") or counts.get("regular"):
+            facts.append(
+                f"Session outcomes · BT {counts.get('breakthrough', 0)}"
+                f" / non-BT {counts.get('regular', 0)}"
+            )
         facts_label = QLabel(" · ".join(facts) or "Local aura match")
         facts_label.setObjectName("Muted")
         facts_label.setWordWrap(True)
