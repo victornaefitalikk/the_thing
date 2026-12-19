@@ -86,6 +86,93 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
     }
 
 
+def detect_cutscene_obscuration(frame_gray) -> dict:
+    """Check whether the reveal backdrop actually hides normal gameplay and HUD.
+
+    This is deliberately a cheap frame-level gate. It does not locate a star or
+    run template matching; it only checks the outer scene around the fixed
+    center sample for a dark, low-detail cutscene backdrop.
+    """
+    result = {
+        "detected": False,
+        "reason": "No usable frame",
+        "dark_ratio": 0.0,
+        "background_mean": 0.0,
+        "background_std": 0.0,
+        "background_edge_ratio": 0.0,
+        "hud_edge_ratio": 0.0,
+    }
+    if (
+        frame_gray is None
+        or not isinstance(frame_gray, np.ndarray)
+        or frame_gray.size == 0
+    ):
+        return result
+    frame = frame_gray
+    if frame.ndim == 3:
+        frame = cv2.cvtColor(frame[:, :, :3], cv2.COLOR_RGB2GRAY)
+    elif frame.ndim != 2:
+        return result
+    frame = cv2.resize(frame, (320, 180), interpolation=cv2.INTER_AREA)
+    frame = cv2.GaussianBlur(frame, (5, 5), 0)
+
+    height, width = frame.shape[:2]
+    # Exclude the center where the star itself appears. Assess the surrounding
+    # gameplay and HUD, which should be obscured during the actual reveal.
+    center_mask = np.zeros((height, width), dtype=bool)
+    center_mask[round(height * 0.25):round(height * 0.75),
+                round(width * 0.30):round(width * 0.70)] = True
+    background = frame[~center_mask]
+    if background.size == 0:
+        return result
+
+    dark_ratio = float(np.mean(background <= 80))
+    background_mean = float(np.mean(background))
+    background_std = float(np.std(background))
+    edges = cv2.Canny(frame, 55, 125)
+    background_edge_ratio = float(np.mean(edges[~center_mask] > 0))
+
+    # HUD and menu controls usually occupy the outside bands. The Sol/VFE
+    # reveal has a near-empty perimeter; small capture/performance overlays
+    # are tolerated, but visible gameplay UI is not.
+    hud_mask = np.zeros((height, width), dtype=bool)
+    top = round(height * 0.20)
+    bottom = round(height * 0.80)
+    left = round(width * 0.18)
+    right = round(width * 0.82)
+    hud_mask[:top, :] = True
+    hud_mask[bottom:, :] = True
+    hud_mask[top:bottom, :left] = True
+    hud_mask[top:bottom, right:] = True
+    hud_edge_ratio = float(np.mean(edges[hud_mask] > 0))
+
+    dark_reveal = (
+        dark_ratio >= 0.42
+        and background_mean <= 112.0
+        and background_edge_ratio <= 0.14
+        and hud_edge_ratio <= 0.12
+    )
+    smooth_reveal = (
+        background_std <= 48.0
+        and background_edge_ratio <= 0.085
+        and hud_edge_ratio <= 0.10
+    )
+    detected = bool(dark_reveal or smooth_reveal)
+    result.update({
+        "detected": detected,
+        "reason": (
+            "Reveal backdrop obscures normal gameplay"
+            if detected else "Gameplay background or HUD remains visible"
+        ),
+        "dark_ratio": dark_ratio,
+        "background_mean": background_mean,
+        "background_std": background_std,
+        "background_edge_ratio": background_edge_ratio,
+        "hud_edge_ratio": hud_edge_ratio,
+    })
+    return result
+
+
 def should_refresh_star_scan_baseline(
     transition_seen: bool,
     center_candidate_seen: bool,
