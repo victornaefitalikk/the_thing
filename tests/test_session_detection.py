@@ -754,7 +754,7 @@ class RevealTransitionTests(unittest.TestCase):
                 self.assertFalse(result["white_start"], result)
                 self.assertFalse(result["late_start"], result)
                 self.assertFalse(result["candidate"], result)
-                self.assertFalse(result["detected"], result))
+                self.assertFalse(result["detected"], result)
 
     def test_virtual_fatal_error_late_ordered_color_sequence_can_confirm_without_growth(self):
         frames, template = self._virtual_fatal_late_start_frames(
@@ -770,7 +770,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertFalse(result["white_start"], result)
         self.assertFalse(result["late_start"], result)
         self.assertFalse(result["candidate"], result)
-        self.assertFalse(result["detected"], result))
+        self.assertFalse(result["detected"], result)
 
     def test_virtual_fatal_error_does_not_claim_static_chromatic_like_cycle(self):
         from tools.session_detection import choose_reveal_detection
@@ -1047,8 +1047,8 @@ class RevealTransitionTests(unittest.TestCase):
         )
         self.assertFalse(result["detected"], result)
         self.assertFalse(result["white_start"])
-        self.assertTrue(result["late_start"], result)
-        self.assertTrue(result["candidate"], result)
+        self.assertFalse(result["late_start"], result)
+        self.assertFalse(result["candidate"], result)
         self.assertFalse(result["growth_confirmed"], result)
 
     def test_virtual_fatal_error_rejects_green_before_but_not_during_target_window(self):
