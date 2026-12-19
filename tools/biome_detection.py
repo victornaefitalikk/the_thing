@@ -203,6 +203,20 @@ _BIOME_ROI_TOP = 0.78
 _BIOME_ROI_BOTTOM = 0.8883333333
 
 
+def is_biome_ocr_engine_error(reason: str | None) -> bool:
+    """Identify fatal OCR failures that must not be retried in a loop."""
+    message = str(reason or "").casefold()
+    return any(
+        marker in message
+        for marker in (
+            "ocr is not installed",
+            "initialization failed",
+            "inference failed",
+            "unsupported det.lang_type",
+        )
+    )
+
+
 def _compact(value: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
 
