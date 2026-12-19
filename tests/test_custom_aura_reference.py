@@ -8,8 +8,10 @@ import numpy as np
 
 from aura_recognition import (
     AuraReferenceLibrary,
+    _best_center_color_similarity,
     _center_color_samples,
     _center_color_samples_from_hsv,
+    _center_color_similarity,
 )
 from tools.add_custom_aura_reference import (
     add_reference,
@@ -36,6 +38,22 @@ class CustomAuraReferenceTests(unittest.TestCase):
                 center=(0.5, 0.5),
             )
             self.assertEqual(optimized, original)
+
+    def test_vectorized_reference_score_matches_pairwise_comparison(self):
+        rng = np.random.default_rng(412)
+        references = rng.integers(
+            0, 256, size=(19, 3), dtype=np.uint8
+        ).astype(np.float32)
+        observed = rng.integers(
+            0, 256, size=(4, 3), dtype=np.uint8
+        ).tolist()
+        expected = max(
+            _center_color_similarity(sample, reference.tolist())
+            for sample in observed
+            for reference in references
+        )
+        actual = _best_center_color_similarity(observed, references)
+        self.assertAlmostEqual(actual, expected, places=6)
 
     def test_parse_plain_rarity_denominator(self):
         self.assertEqual(parse_rarity_denominator("45000000"), 45000000)
@@ -102,6 +120,13 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(library.reference_count, 1)
         self.assertEqual(library.auras[0]["name"], "Recognizer Test Aura")
         self.assertEqual(library.auras[0]["rarity"], 1234567)
+        self.assertIs(
+            library.get_aura("recognizer test aura"), library.auras[0]
+        )
+        self.assertIn(0, library._star_color_reference_arrays)
+        self.assertFalse(
+            library._star_color_reference_arrays[0].flags.writeable
+        )
 
     def test_center_star_color_matches_the_correct_aura(self):
         with tempfile.TemporaryDirectory() as temporary:
