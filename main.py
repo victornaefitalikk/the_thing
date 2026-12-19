@@ -2962,6 +2962,7 @@ class JaneWindow(QMainWindow):
         self._biome_tracker = BiomeStabilizer(confirmations=2)
         self._biome_detection_in_flight = False
         self._last_biome_detection_submitted = 0.0
+        self._last_biome_read_at = None
         self._biome_detection_workers = set()
         self._biome_ocr_error_shown = False
         self._aura_detail_workers = set()
@@ -3661,6 +3662,7 @@ class JaneWindow(QMainWindow):
         # changes while monitoring was stopped should not fire old alerts.
         self._biome_tracker = BiomeStabilizer(confirmations=2)
         self._last_biome_detection_submitted = 0.0
+        self._last_biome_read_at = None
         if hasattr(self, "current_biome_label"):
             self.current_biome_label.setText("BIOME · Waiting for Roblox…")
         self._roll_button_visible = False
@@ -4082,6 +4084,7 @@ class JaneWindow(QMainWindow):
                     )
             return
 
+        self._last_biome_read_at = time.monotonic()
         transition = self._biome_tracker.observe(biome)
         current = self._biome_tracker.current_biome
         if current and hasattr(self, "current_biome_label"):
@@ -4827,9 +4830,19 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_pending = True
         # Freeze the biome at the moment the reveal begins; later changes must
         # not retroactively alter this aura's Breakthrough classification.
+        last_biome_read = self._last_biome_read_at
+        biome_read_is_fresh = (
+            isinstance(last_biome_read, (int, float))
+            and time.monotonic() - float(last_biome_read) <= 4.5
+        )
         self._aura_reveal_biome = (
             self._biome_tracker.current_biome
-            if self._biome_tracker is not None else None
+            if (
+                self._biome_tracker is not None
+                and biome_read_is_fresh
+                and not self._biome_tracker.pending_biome
+            )
+            else None
         )
         pre_roll_frames = list(pre_roll_frames or [])
         self._aura_reveal_frames = [
