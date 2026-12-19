@@ -893,12 +893,11 @@ def detect_virtual_fatal_error_center_color(
     sample_interval_seconds: float = 0.025,
     final_check: bool = False,
 ) -> dict:
-    """Confirm VFE from a white center star followed by its later blue/green phase.
+    """Confirm a delayed blue/green change after a white opening-star sample.
 
-    Only the fixed center patch is sampled. A white opening star arms a
-    provisional check; the result is confirmed only by #3D4BCC blue or
-    #3DCC4B green in the 7.0–13.2 second window. Red flickers are recorded
-    for diagnostics but never cancel the sequence or count as confirmation.
+    White only arms a provisional check. The center color must change to
+    blue or green roughly 5.5–8.5 seconds after the first white sample.
+    Red flickers are diagnostic only and never confirm the sequence.
     """
     result = {
         "detected": False,
@@ -1020,10 +1019,8 @@ def detect_virtual_fatal_error_center_color(
     result["opening_white_samples"] = len(opening_white)
 
     # The brief white star can appear after unrelated center colors or
-    # background flashes. Any clear white sample in the opening window is
-    # enough to keep Chromatic provisional; it is NOT VFE confirmation.
-    # Final recognition still requires a tracked, genuinely white star
-    # silhouette plus the later blue/green phase.
+    # background flashes. Any clear white sample in the opening window only
+    # arms the delayed check; it is never a VFE confirmation by itself.
     minimum_white_samples = 1
     white_ratio = (
         len(opening_white) / len(opening)
