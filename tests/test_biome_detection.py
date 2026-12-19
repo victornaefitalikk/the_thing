@@ -84,6 +84,10 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertEqual(result["biome"], "SNOWY")
         self.assertEqual(result["raw_text"], "[SNOWY]")
         self.assertTrue(result["confidence"] > 0.9)
+        self.assertIsInstance(result["frame_preview"], np.ndarray)
+        self.assertIsInstance(result["ocr_preview"], np.ndarray)
+        self.assertIsInstance(result["binary_preview"], np.ndarray)
+        self.assertEqual(result["frame_preview"].shape, frame.shape)
         self.assertGreaterEqual(engine.last_image_shape[0], 500)
         self.assertGreaterEqual(engine.last_image_shape[1], 1500)
         self.assertLess(engine.last_image_shape[0] * engine.last_image_shape[1],
