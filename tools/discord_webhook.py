@@ -27,7 +27,11 @@ import cv2
 import numpy as np
 
 from tools.session_detection import detect_center_star_color
-from tools.biome_detection import BIOME_DESCRIPTIONS, BIOME_NAMES
+from tools.biome_detection import (
+    BIOME_DESCRIPTIONS,
+    BIOME_NAMES,
+    format_biome_description,
+)
 
 
 WIKI_BASE_URL = "https://solsrngwiki.com"
@@ -278,8 +282,11 @@ def build_biome_embed(
     embed = {
         "title": name,
         "description": _clean_text(
-            wiki.get("description") or BIOME_DESCRIPTIONS.get(name)
-            or "A new Sol's RNG biome has been detected.",
+            format_biome_description(
+                name,
+                wiki.get("description") or BIOME_DESCRIPTIONS.get(name)
+                or "A new Sol's RNG biome has been detected.",
+            ),
             900,
         ),
         "color": 13311,
