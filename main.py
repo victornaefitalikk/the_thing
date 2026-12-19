@@ -6223,50 +6223,207 @@ class JaneWindow(QMainWindow):
         layout.addWidget(card, 1)
         return page
 
-    def record_aura_found(self, result):
+    def _aura_reference_metadata(self, aura_name):
+        """Return the locally saved biome/rareness metadata for one aura."""
+        library = getattr(self, "aura_library", None)
+        if library is None:
+            return {}
+        wanted = str(aura_name or "").strip().casefold()
+        for item in getattr(library, "auras", []):
+            if str(item.get("name") or "").strip().casefold() == wanted:
+                return item
+        return {}
+
+    def _first_aura_capture_bytes(self):
+        """Encode the first captured frame that contains the reveal star."""
+        frames = [
+            frame for frame in self._aura_reveal_frames
+            if isinstance(frame, np.ndarray) and frame.size
+        ]
+        if not frames:
+            frames = [
+                item["image"]
+                for item in self._detection_debug_frames
+                if isinstance(item, dict)
+                and isinstance(item.get("image"), np.ndarray)
+                and item["image"].size
+            ]
+        if not frames:
+            return None
+
+        selected = frames[0]
+        for frame in frames:
+            try:
+                if detect_center_star_color(frame).get("detected"):
+                    selected = frame
+                    break
+            except (cv2.error, TypeError, ValueError):
+                continue
+
+        rgb = np.ascontiguousarray(selected[:, :, :3])
+        height, width = rgb.shape[:2]
+        scale = min(1.0, 1280.0 / max(width, height))
+        if scale < 1.0:
+            rgb = cv2.resize(
+                rgb,
+                (max(1, round(width * scale)), max(1, round(height * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+        ok, encoded = cv2.imencode(
+            ".jpg",
+            cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR),
+            [cv2.IMWRITE_JPEG_QUALITY, 82],
+        )
+        return encoded.tobytes() if ok else None
+
+    @staticmethod
+    def _set_session_preview(label, image_bytes):
+        """Display a small local capture without repeatedly decoding it."""
+        if image_bytes:
+            pixmap = QPixmap()
+            if pixmap.loadFromData(image_bytes):
+                label.setPixmap(
+                    pixmap.scaled(
+                        92, 58,
+                        Qt.KeepAspectRatio,
+                        Qt.SmoothTransformation,
+                    )
+                )
+                label.setText("")
+                return
+        label.setPixmap(QPixmap())
+        label.setText("NO PRINT")
+
+    def _format_aura_session_metadata(self, entry):
+        result = entry.get("result") or {}
+        parts = []
+        if result.get("tier"):
+            parts.append(str(result["tier"]))
+        rarity = result.get("rarity")
+        if rarity:
+            try:
+                parts.append(f"1 in {int(rarity):,}")
+            except (TypeError, ValueError, OverflowError):
+                pass
+        native_biome = result.get("native_biome")
+        if native_biome:
+            parts.append(f"Native · {native_biome}")
+        breakdown = entry.get("breakthrough_counts") or {}
+        if breakdown.get("breakthrough"):
+            parts.append(f"Breakthrough ×{breakdown['breakthrough']}")
+        if breakdown.get("regular"):
+            parts.append(f"Non-breakthrough ×{breakdown['regular']}")
+        if not parts:
+            parts.append("Click to view Sol's RNG Wiki details")
+        return " · ".join(parts)
+
+    def record_aura_found(self, result, first_capture=None):
         name = str(result.get("name") or "Unknown aura").strip()
         key = name.casefold()
-        entry = self._aura_session_counts.get(key)
+        reference = self._aura_reference_metadata(name)
+        result = dict(result or {})
+        native_biome = (
+            result.get("native_biome")
+            or reference.get("native_biome")
+        )
+        biome_exclusive = (
+            result.get("biome_exclusive")
+            if "biome_exclusive" in result
+            else reference.get("biome_exclusive")
+        )
+        biome_at_roll = (
+            result.get("biome_at_roll")
+            or self._biome_tracker.current_biome
+        )
+        result["native_biome"] = native_biome
+        result["biome_exclusive"] = biome_exclusive
+        result["biome_at_roll"] = biome_at_roll
+        result["breakthrough"] = classify_breakthrough(
+            native_biome,
+            biome_exclusive,
+            biome_at_roll,
+        )
 
+        entry = self._aura_session_counts.get(key)
         if entry is None:
             if self.aura_session_rows.indexOf(self.aura_session_empty) >= 0:
                 self.aura_session_rows.removeWidget(self.aura_session_empty)
                 self.aura_session_empty.hide()
 
-            row = QFrame()
+            row = ClickableFrame()
             row.setObjectName("AuraSessionRow")
+            row.setCursor(Qt.PointingHandCursor)
+            row.setToolTip("Click to view this aura's Sol's RNG Wiki details.")
+            row.clicked.connect(
+                lambda current_key=key:
+                    self.open_aura_session_details(current_key)
+            )
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(14, 10, 14, 10)
+            row_layout.setContentsMargins(12, 9, 12, 9)
             row_layout.setSpacing(12)
+
+            preview_label = QLabel()
+            preview_label.setObjectName("AuraSessionPreview")
+            preview_label.setFixedSize(92, 58)
+            preview_label.setAlignment(Qt.AlignCenter)
+            preview_label.setStyleSheet(
+                "background:#061521; border:1px solid #1b465c; "
+                "border-radius:7px; color:#7893a4; font-size:8pt;"
+            )
+            preview_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            self._set_session_preview(preview_label, first_capture)
 
             name_label = QLabel(name)
             name_label.setObjectName("AuraSessionName")
-            metadata_parts = []
-            if result.get("tier"):
-                metadata_parts.append(str(result["tier"]))
-            if result.get("rarity"):
-                metadata_parts.append(f"1 in {int(result['rarity']):,}")
-            metadata_label = QLabel(" · ".join(metadata_parts) or "Local match")
+            name_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            metadata_label = QLabel()
             metadata_label.setObjectName("AuraSessionMeta")
+            metadata_label.setWordWrap(True)
+            metadata_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             count_label = QLabel("x1")
             count_label.setObjectName("AuraSessionCount")
             count_label.setAlignment(Qt.AlignCenter)
+            count_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
             text_column = QVBoxLayout()
             text_column.setSpacing(3)
             text_column.addWidget(name_label)
             text_column.addWidget(metadata_label)
+            row_layout.addWidget(preview_label)
             row_layout.addLayout(text_column, 1)
             row_layout.addWidget(count_label)
 
             insert_at = max(0, self.aura_session_rows.count() - 1)
             self.aura_session_rows.insertWidget(insert_at, row)
             self._refresh_ambience_styles()
-            entry = {"count": 0, "row": row, "count_label": count_label}
+            entry = {
+                "count": 0,
+                "row": row,
+                "count_label": count_label,
+                "preview_label": preview_label,
+                "metadata_label": metadata_label,
+                "result": dict(result),
+                "first_capture": first_capture,
+                "breakthrough_counts": {
+                    "breakthrough": 0,
+                    "regular": 0,
+                },
+            }
             self._aura_session_counts[key] = entry
+        elif not entry.get("first_capture") and first_capture:
+            # Keep the first usable print for this aura in the session.
+            entry["first_capture"] = first_capture
+            self._set_session_preview(entry["preview_label"], first_capture)
 
         entry["count"] += 1
         self._aura_session_total += 1
+        if result.get("breakthrough") is True:
+            entry["breakthrough_counts"]["breakthrough"] += 1
+        elif result.get("breakthrough") is False and result.get("native_biome"):
+            entry["breakthrough_counts"]["regular"] += 1
+        entry["metadata_label"].setText(
+            self._format_aura_session_metadata(entry)
+        )
         entry["count_label"].setText(f"x{entry['count']}")
 
         unique_count = len(self._aura_session_counts)
@@ -6279,6 +6436,195 @@ class JaneWindow(QMainWindow):
             f"{self._aura_session_total} total aura rolls this session"
         )
         return entry["count"]
+
+    def open_aura_session_details(self, key):
+        """Open a non-blocking details dialog and load its Wiki content off-thread."""
+        entry = self._aura_session_counts.get(str(key))
+        if not entry:
+            return
+
+        result = entry.get("result") or {}
+        name = str(result.get("name") or "Unknown aura")
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"{name} · Aura details")
+        dialog.resize(820, 620)
+        dialog.setMinimumSize(680, 500)
+        dialog_layout = QVBoxLayout(dialog)
+        dialog_layout.setContentsMargins(18, 16, 18, 16)
+        dialog_layout.setSpacing(10)
+
+        heading = QLabel(name)
+        heading.setObjectName("CardTitle")
+        heading.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        dialog_layout.addWidget(heading)
+
+        facts = []
+        if result.get("tier"):
+            facts.append(str(result["tier"]))
+        rarity = result.get("rarity")
+        if rarity:
+            try:
+                facts.append(f"1 in {int(rarity):,}")
+            except (TypeError, ValueError, OverflowError):
+                pass
+        if result.get("biome_at_roll"):
+            facts.append(f"Biome · {result['biome_at_roll']}")
+        if result.get("native_biome"):
+            facts.append(f"Native biome · {result['native_biome']}")
+        if result.get("breakthrough") is True:
+            facts.append("BREAKTHROUGH")
+        elif result.get("breakthrough") is False and result.get("native_biome"):
+            facts.append("NON-BREAKTHROUGH")
+        else:
+            facts.append("Breakthrough status · not configured")
+        facts_label = QLabel(" · ".join(facts) or "Local aura match")
+        facts_label.setObjectName("Muted")
+        facts_label.setWordWrap(True)
+        dialog_layout.addWidget(facts_label)
+
+        image_row = QHBoxLayout()
+        image_row.setSpacing(12)
+        first_print = QLabel()
+        first_print.setAlignment(Qt.AlignCenter)
+        first_print.setMinimumSize(300, 190)
+        first_print.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
+            "color:#7893a4; padding:5px;"
+        )
+        first_pixmap = QPixmap()
+        if entry.get("first_capture") and first_pixmap.loadFromData(
+            entry["first_capture"]
+        ):
+            first_print.setPixmap(
+                first_pixmap.scaled(
+                    410, 260,
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+            )
+        else:
+            first_print.setText("First aura print unavailable")
+        first_column = QVBoxLayout()
+        first_title = QLabel("First captured aura print")
+        first_title.setObjectName("SmallMuted")
+        first_column.addWidget(first_title)
+        first_column.addWidget(first_print, 1)
+        image_row.addLayout(first_column, 3)
+
+        wiki_preview = QLabel("Loading Wiki preview…")
+        wiki_preview.setAlignment(Qt.AlignCenter)
+        wiki_preview.setMinimumSize(180, 190)
+        wiki_preview.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
+            "color:#7893a4; padding:5px;"
+        )
+        wiki_column = QVBoxLayout()
+        wiki_title = QLabel("Sol's RNG Wiki preview")
+        wiki_title.setObjectName("SmallMuted")
+        wiki_column.addWidget(wiki_title)
+        wiki_column.addWidget(wiki_preview, 1)
+        image_row.addLayout(wiki_column, 2)
+        dialog_layout.addLayout(image_row, 1)
+
+        description_title = QLabel("Wiki information")
+        description_title.setObjectName("CardTitle")
+        description_label = QLabel("Loading aura information from the Wiki…")
+        description_label.setObjectName("Muted")
+        description_label.setWordWrap(True)
+        description_label.setTextInteractionFlags(
+            Qt.TextSelectableByMouse
+        )
+        dialog_layout.addWidget(description_title)
+        dialog_layout.addWidget(description_label)
+
+        bottom_row = QHBoxLayout()
+        bottom_row.addStretch()
+        wiki_button = MotionButton("Open Sol's RNG Wiki")
+        wiki_button.setObjectName("SecondaryButton")
+        wiki_button.setEnabled(False)
+        close_button = MotionButton("Close")
+        close_button.setObjectName("SecondaryButton")
+        close_button.clicked.connect(dialog.close)
+        bottom_row.addWidget(wiki_button)
+        bottom_row.addWidget(close_button)
+        dialog_layout.addLayout(bottom_row)
+
+        self._aura_detail_dialogs.add(dialog)
+        dialog.finished.connect(
+            lambda _result, current=dialog:
+                self._aura_detail_dialogs.discard(current)
+        )
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+        worker = FunctionWorker(
+            lambda: fetch_wiki_aura_details(name)
+        )
+        self._aura_detail_workers.add(worker)
+        worker.signals.finished.connect(
+            lambda metadata, current=worker, target=dialog,
+                   description=description_label, preview=wiki_preview,
+                   link=wiki_button:
+                self._on_aura_wiki_details_loaded(
+                    current, target, description, preview, link, metadata
+                )
+        )
+        worker.signals.failed.connect(
+            lambda message, current=worker, target=dialog,
+                   description=description_label:
+                self._on_aura_wiki_details_failed(
+                    current, target, description, message
+                )
+        )
+        self.thread_pool.start(worker)
+
+    def _on_aura_wiki_details_loaded(
+        self, worker, dialog, description_label,
+        preview_label, wiki_button, metadata,
+    ):
+        self._aura_detail_workers.discard(worker)
+        if not dialog.isVisible():
+            return
+        metadata = metadata if isinstance(metadata, dict) else {}
+        description_label.setText(
+            str(metadata.get("description") or
+                "No description was available on the Sol's RNG Wiki.")
+        )
+        image_bytes = metadata.get("image_bytes")
+        if image_bytes:
+            pixmap = QPixmap()
+            if pixmap.loadFromData(image_bytes):
+                preview_label.setPixmap(
+                    pixmap.scaled(
+                        320, 260,
+                        Qt.KeepAspectRatio,
+                        Qt.SmoothTransformation,
+                    )
+                )
+                preview_label.setText("")
+            else:
+                preview_label.setText("Wiki preview unavailable")
+        else:
+            preview_label.setText("Wiki preview unavailable")
+        wiki_url = str(metadata.get("url") or "")
+        if wiki_url.startswith("https://"):
+            wiki_button.setEnabled(True)
+            wiki_button.clicked.connect(
+                lambda _checked=False, target=wiki_url:
+                    QDesktopServices.openUrl(QUrl(target))
+            )
+
+    def _on_aura_wiki_details_failed(
+        self, worker, dialog, description_label, message,
+    ):
+        self._aura_detail_workers.discard(worker)
+        if dialog.isVisible():
+            description_label.setText(
+                "Jane could not load the Wiki details. "
+                + str(message or "Unknown error")[:200]
+            )
+
 
     def clear_aura_session(self):
         while self.aura_session_rows.count():
