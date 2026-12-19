@@ -887,6 +887,93 @@ def _classify_vfe_star_color(rgb, tolerance=45.0):
 
 
 
+def _center_white_star_radial_shape(frame_rgb):
+    """Recognize a white star inside a fixed center ROI without template search."""
+    empty = {"points": None, "mask": None}
+    if (
+        not isinstance(frame_rgb, np.ndarray)
+        or frame_rgb.size == 0
+        or frame_rgb.ndim != 3
+        or frame_rgb.shape[2] < 3
+    ):
+        return empty
+
+    height, width = frame_rgb.shape[:2]
+    side = max(25, min(181, int(round(min(height, width) * 0.20))))
+    side = min(side, height, width)
+    if side < 15:
+        return empty
+    half = side // 2
+    center_x, center_y = width // 2, height // 2
+    patch = frame_rgb[
+        max(0, center_y - half):min(height, center_y + half + 1),
+        max(0, center_x - half):min(width, center_x + half + 1),
+        :3,
+    ]
+    if patch.size == 0:
+        return empty
+
+    pixels = patch.astype(np.int16)
+    white_mask = (
+        (np.min(pixels, axis=2) >= 172)
+        & ((np.max(pixels, axis=2) - np.min(pixels, axis=2)) <= 92)
+    ).astype(np.uint8)
+    if int(np.count_nonzero(white_mask)) < 8:
+        return empty
+    white_mask = cv2.morphologyEx(
+        white_mask,
+        cv2.MORPH_CLOSE,
+        np.ones((3, 3), dtype=np.uint8),
+        iterations=1,
+    )
+    contours, _hierarchy = cv2.findContours(
+        white_mask,
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE,
+    )
+    if not contours:
+        return empty
+
+    from tools.star_detection import radial_star_points
+
+    patch_height, patch_width = white_mask.shape[:2]
+    patch_area = float(patch_height * patch_width)
+    patch_center = (patch_width / 2.0, patch_height / 2.0)
+    candidates = []
+    for contour in contours:
+        area = float(cv2.contourArea(contour))
+        if area < max(8.0, patch_area * 0.001) or area > patch_area * 0.72:
+            continue
+        moments = cv2.moments(contour)
+        if moments["m00"] <= 0:
+            continue
+        contour_center = (
+            moments["m10"] / moments["m00"],
+            moments["m01"] / moments["m00"],
+        )
+        distance = float(np.hypot(
+            contour_center[0] - patch_center[0],
+            contour_center[1] - patch_center[1],
+        ))
+        if distance > min(patch_height, patch_width) * 0.18:
+            continue
+        x, y, box_width, box_height = cv2.boundingRect(contour)
+        aspect = box_width / max(1.0, float(box_height))
+        if not 0.45 <= aspect <= 2.2:
+            continue
+        points = radial_star_points(contour, contour_center)
+        if points is None or not 4 <= int(points) <= 12:
+            continue
+        candidates.append((area, int(points), contour))
+
+    if not candidates:
+        return empty
+    _area, points, contour = max(candidates, key=lambda item: item[0])
+    star_mask = np.zeros_like(white_mask, dtype=np.uint8)
+    cv2.drawContours(star_mask, [contour], -1, 1, thickness=-1)
+    return {"points": points, "mask": star_mask.astype(bool)}
+
+
 def detect_virtual_fatal_error_center_color(
     frames: list[np.ndarray],
     frame_times=None,
@@ -931,7 +1018,8 @@ def detect_virtual_fatal_error_center_color(
             "minimum_blue_or_green_samples": 3,
             "minimum_target_color_ratio": 0.45,
             "minimum_target_color_span_seconds": 0.06,
-            "minimum_center_coverage": 0.06,
+            "minimum_center_coverage": 0.002,
+            "white_anchor_shape": "4–12 radial tips in a fixed center ROI",
         },
     }
 
@@ -961,7 +1049,9 @@ def detect_virtual_fatal_error_center_color(
         minimum_side = min(height, width)
         if minimum_side < 24:
             continue
-        side = min(49, max(7, int(round(minimum_side * 0.035))))
+        # Keep the whole opening star and a small border in one fixed center
+        # ROI. No screen-wide template or scale search is performed.
+        side = max(25, min(181, int(round(minimum_side * 0.20))))
         half = side // 2
         center_x, center_y = width // 2, height // 2
         patch = frame[
@@ -978,13 +1068,25 @@ def detect_virtual_fatal_error_center_color(
         coverage = float(np.mean(visible))
         # The opening star can be tiny. Still reject single-pixel noise, but
         # allow a compact centered star to establish its initial white color.
-        if int(np.count_nonzero(visible)) < 4 or coverage < 0.06:
+        if int(np.count_nonzero(visible)) < 4 or coverage < 0.002:
             continue
+
         color = np.median(
             patch[visible].astype(np.float32),
             axis=0,
         )
+        white_shape_points = None
         if float(np.min(color)) >= 195.0 and float(np.ptp(color)) <= 64.0:
+            # A center glow or round map object is not enough. Only a compact
+            # radial silhouette in this small ROI may arm the VFE sequence.
+            white_shape = _center_white_star_radial_shape(frame)
+            if white_shape["points"] is None:
+                continue
+            white_shape_points = int(white_shape["points"])
+            color = np.median(
+                patch[white_shape["mask"]].astype(np.float32),
+                axis=0,
+            )
             label = "white"
         else:
             label = _classify_vfe_star_color(color, tolerance=34.0)
@@ -997,6 +1099,7 @@ def detect_virtual_fatal_error_center_color(
             "color": label,
             "rgb": [int(round(float(value))) for value in color],
             "coverage": coverage,
+            "white_star_points": white_shape_points,
         })
 
     result["stable_frames"] = len(observations)
@@ -1020,6 +1123,10 @@ def detect_virtual_fatal_error_center_color(
     ]
     result["opening_samples"] = len(opening)
     result["opening_white_samples"] = len(opening_white)
+    result["opening_white_shape_samples"] = sum(
+        1 for item in opening_white
+        if item.get("white_star_points") is not None
+    )
 
     # A single white pixel flash is not an opening star. Require a repeated
     # near-neutral center sample in the first second, with white representing
