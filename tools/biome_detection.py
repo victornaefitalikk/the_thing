@@ -192,6 +192,8 @@ _ALIASES = {
 }
 
 _OCR_ENGINE = None
+_OCR_ENGINE_ERROR: str | None = None
+_OCR_ENGINE_INITIALIZATION_ATTEMPTED = False
 _OCR_ENGINE_LOCK = threading.Lock()
 
 # Sol's RNG displays the persistent biome label in the lower-left HUD.
@@ -346,22 +348,46 @@ def _ocr_engine_params(engine_type, model_type, ocr_version) -> dict:
 
 
 def _get_ocr_engine():
-    global _OCR_ENGINE
+    global _OCR_ENGINE, _OCR_ENGINE_ERROR
+    global _OCR_ENGINE_INITIALIZATION_ATTEMPTED
+
     if _OCR_ENGINE is not None:
         return _OCR_ENGINE
+    if _OCR_ENGINE_ERROR is not None:
+        raise RuntimeError(_OCR_ENGINE_ERROR)
+
     with _OCR_ENGINE_LOCK:
-        if _OCR_ENGINE is None:
-            try:
-                from rapidocr import EngineType, ModelType, OCRVersion, RapidOCR
-            except ImportError as exc:
-                raise RuntimeError(
-                    "Biome OCR is not installed or a dependency is missing "
-                    f"({exc}). Run: "
-                    "py -3.14 -m pip install -r requirements.txt"
-                ) from exc
+        if _OCR_ENGINE is not None:
+            return _OCR_ENGINE
+        if _OCR_ENGINE_ERROR is not None:
+            raise RuntimeError(_OCR_ENGINE_ERROR)
+        if _OCR_ENGINE_INITIALIZATION_ATTEMPTED:
+            raise RuntimeError(
+                "RapidOCR initialization already failed in this app process; "
+                "restart Jane after fixing the OCR installation."
+            )
+
+        # Never repeatedly construct a partially initialized native inference
+        # engine. If setup fails, cache the failure for the life of this process.
+        _OCR_ENGINE_INITIALIZATION_ATTEMPTED = True
+        try:
+            from rapidocr import EngineType, ModelType, OCRVersion, RapidOCR
             _OCR_ENGINE = RapidOCR(
                 params=_ocr_engine_params(EngineType, ModelType, OCRVersion)
             )
+        except ImportError as exc:
+            _OCR_ENGINE_ERROR = (
+                "Biome OCR is not installed or a dependency is missing "
+                f"({exc}). Run: py -3.14 -m pip install -r requirements.txt"
+            )
+            raise RuntimeError(_OCR_ENGINE_ERROR) from exc
+        except Exception as exc:
+            _OCR_ENGINE_ERROR = (
+                "RapidOCR initialization failed once and has been disabled "
+                f"for this process: {type(exc).__name__}: {exc}"
+            )
+            raise RuntimeError(_OCR_ENGINE_ERROR) from exc
+
     return _OCR_ENGINE
 
 
