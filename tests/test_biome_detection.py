@@ -108,7 +108,9 @@ class BiomeDetectionTests(unittest.TestCase):
     def test_detect_biome_runs_ocr_on_a_compact_lower_left_crop(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         engine = FakeOCREngine(["[SNOWY]"])
-        result = detect_biome_from_frame(frame, engine=engine)
+        result = detect_biome_from_frame(
+            frame, engine=engine, include_preview=True
+        )
 
         self.assertEqual(result["biome"], "SNOWY")
         self.assertEqual(result["raw_text"], "[SNOWY]")
@@ -149,6 +151,31 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertLess(engine.last_image_shape[0] * engine.last_image_shape[1],
                         frame.shape[0] * frame.shape[1])
         self.assertFalse(engine.last_options["use_cls"])
+
+    def test_normal_detection_does_not_allocate_preview_images(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        result = detect_biome_from_frame(
+            frame, engine=FakeOCREngine(["[SNOWY]"])
+        )
+        self.assertEqual(result["biome"], "SNOWY")
+        self.assertIsNone(result["frame_preview"])
+        self.assertIsNone(result["ocr_preview"])
+        self.assertIsNone(result["binary_preview"])
+
+    def test_inference_exception_does_not_retry_same_engine_twice(self):
+        class CountingBrokenEngine:
+            def __init__(self):
+                self.calls = 0
+
+            def __call__(self, image, **kwargs):
+                self.calls += 1
+                raise RuntimeError("broken inference engine")
+
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        engine = CountingBrokenEngine()
+        result = detect_biome_from_frame(frame, engine=engine)
+        self.assertIn("OCR inference failed", result["reason"])
+        self.assertEqual(engine.calls, 1)
 
     def test_ocr_errors_are_returned_for_ui_diagnostics(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
