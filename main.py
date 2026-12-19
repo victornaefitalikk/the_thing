@@ -171,10 +171,21 @@ class FunctionWorker(QRunnable):
 
     @Slot()
     def run(self):
+        # Worker callables are often closures over large NumPy frame batches.
+        # Drop the stored callable before emitting a signal: Qt signal callbacks
+        # can retain the QRunnable briefly, and must not retain those frames.
+        function = self.function
+        self.function = None
         try:
-            self.signals.finished.emit(self.function())
+            result = function()
         except Exception as exc:
+            function = None
             self.signals.failed.emit(str(exc))
+        else:
+            function = None
+            self.signals.finished.emit(result)
+        finally:
+            self.function = None
 
 
 class ClickableFrame(QFrame):
