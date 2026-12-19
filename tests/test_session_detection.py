@@ -518,12 +518,10 @@ class RevealTransitionTests(unittest.TestCase):
                 colors.append("white")
             elif elapsed < 7.5:
                 colors.append("red" if int(elapsed / 0.25) % 2 else "blue")
-            elif elapsed < 10.8:
+            elif elapsed <= 9.0:
                 colors.append("blue")
-            elif elapsed <= 12.5:
-                colors.append("green")
             else:
-                colors.append("red")
+                colors.append("dark")
         frames, times = self._center_vfe_frames(colors)
 
         early = detect_virtual_fatal_error_center_color(
@@ -555,8 +553,10 @@ class RevealTransitionTests(unittest.TestCase):
                 colors.append("white")
             elif elapsed < 7.5:
                 colors.append("red" if int(elapsed / 0.25) % 2 else "blue")
-            elif elapsed <= 9.0:
+            elif elapsed < 10.8:
                 colors.append("blue")
+            elif elapsed <= 12.5:
+                colors.append("green")
             else:
                 colors.append("red")
         frames, times = self._center_vfe_frames(colors)
@@ -714,7 +714,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["blue_window_samples"], 2)
         self.assertGreaterEqual(result["green_window_samples"], 2)
         self.assertGreaterEqual(result["red_window_samples"], 1)
-        self.assertEqual(result["target_window_seconds"], [7.0, 13.2])
+        self.assertEqual(result["target_window_seconds"], [10.5, 13.2])
 
 
     def test_center_vfe_blue_without_any_green_phase_does_not_confirm(self):
