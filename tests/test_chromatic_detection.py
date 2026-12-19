@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -14,6 +15,7 @@ from tools.chromatic_detection import (
     _sample_star_rgb,
     detect_chromatic_center_color,
     detect_chromatic_star,
+    inspect_star_frame,
 )
 
 
@@ -50,6 +52,37 @@ def make_frames(colors):
         frame[90:270, 230:410] = star
         frames.append(frame)
     return frames
+
+
+class StarInspectorOverlayTests(unittest.TestCase):
+    @patch("tools.chromatic_detection._sample_star_rgb")
+    @patch("tools.chromatic_detection._make_star_mask")
+    @patch("tools.session_detection._star_silhouette_check")
+    @patch("tools.chromatic_detection._match_star")
+    @patch("tools.chromatic_detection._load_sol_star_template")
+    def test_rejected_candidate_is_not_drawn_as_a_confirmed_star(
+        self,
+        load_template,
+        match_star,
+        silhouette_check,
+        make_mask,
+        sample_rgb,
+    ):
+        load_template.return_value = np.ones((32, 32), dtype=np.uint8)
+        match_star.return_value = [(0.205, (20, 20, 40, 40))]
+        silhouette_check.return_value = {"valid": True}
+        make_mask.return_value = np.ones((32, 32), dtype=np.uint8)
+        sample_rgb.return_value = ([44, 36, 109], 123.0, 172.0, [0.0] * 8)
+
+        frame = np.zeros((100, 100, 3), dtype=np.uint8)
+        result = inspect_star_frame(frame)
+
+        self.assertFalse(result["detected"])
+        self.assertEqual(result["overlay_label"], "CANDIDATE 20.5%")
+        self.assertTrue(np.array_equal(
+            result["annotated"][20, 20],
+            np.asarray((245, 165, 70), dtype=np.uint8),
+        ))
 
 
 class ChromaticDetectionTests(unittest.TestCase):
