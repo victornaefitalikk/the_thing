@@ -510,7 +510,7 @@ class RevealTransitionTests(unittest.TestCase):
             times.append(index * interval)
         return frames, times
 
-    def test_center_vfe_blue_near_eight_seconds_waits_for_late_phase(self):
+    def test_center_vfe_blue_near_eight_seconds_confirms_without_green(self):
         colors = []
         for index in range(210):
             elapsed = index * 0.05
@@ -538,9 +538,9 @@ class RevealTransitionTests(unittest.TestCase):
             frame_times=times,
             final_check=True,
         )
-        self.assertFalse(result["detected"], result)
+        self.assertTrue(result["detected"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
-        self.assertEqual(result["late_target_samples"], 0)
+        self.assertEqual(result["green_window_samples"], 0)
 
     def test_center_vfe_white_sample_after_initial_color_still_arms_provisional_check(self):
         colors = []
@@ -602,14 +602,13 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(early["candidate"], early)
         self.assertFalse(early["detected"], early)
 
-        # VFE is not confirmed from the 8-second blue phase alone. It needs
-        # a sample from the later phase and at least one green observation.
+        # A white opening star followed by blue samples is sufficient.
         final = detect_virtual_fatal_error_center_color(
             frames,
             frame_times=times,
             final_check=True,
         )
-        self.assertFalse(final["detected"], final)
+        self.assertTrue(final["detected"], final)
         self.assertGreaterEqual(final["blue_window_samples"], 2)
         self.assertEqual(final["green_window_samples"], 0)
 
@@ -1052,9 +1051,10 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertFalse(result["final_color_at_target"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
 
+        complete_frames, complete_template = self._virtual_fatal_frames()
         complete = detect_virtual_fatal_error(
-            self._virtual_fatal_frames()[0],
-            template_images=[("test", self._virtual_fatal_frames()[1])],
+            complete_frames,
+            template_images=[("test", complete_template)],
             sample_interval_seconds=1.0 / 30.0,
         )
         self.assertTrue(complete["detected"], complete)
