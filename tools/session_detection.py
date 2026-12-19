@@ -1010,7 +1010,6 @@ def detect_virtual_fatal_error_center_color(
     white_start = (
         len(opening_white) >= minimum_white_samples
         and first_opening_samples_are_white
-        and white_ratio >= 0.35
     )
     result["white_start"] = bool(white_start)
 
