@@ -2966,10 +2966,6 @@ class BiomeOCRPreviewDialog(QDialog):
 
     def update_result(self, result):
         result = result if isinstance(result, dict) else {}
-        self._last_biome_ocr_result = result
-        preview = self._biome_ocr_preview_dialog
-        if preview is not None and preview.isVisible():
-            preview.update_result(result)
         biome = result.get("biome") or "NOT RECOGNIZED"
         raw_text = " ".join(str(result.get("raw_text") or "").split())
         confidence = float(result.get("confidence") or 0.0)
@@ -4246,6 +4242,10 @@ class JaneWindow(QMainWindow):
         ):
             return
         result = result if isinstance(result, dict) else {}
+        self._last_biome_ocr_result = result
+        preview = self._biome_ocr_preview_dialog
+        if preview is not None and preview.isVisible():
+            preview.update_result(result)
         biome = result.get("biome")
         if biome not in BIOME_NAMES:
             self._biome_tracker.reset_pending()
