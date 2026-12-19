@@ -532,7 +532,7 @@ _DXCAM_LAST_FRAME_TIMESTAMP = None
 _DXCAM_MEMORY_DIAGNOSTIC_BYPASS = True
 
 # Temporary diagnostic: keep frame capture active but skip continuous star analysis.
-_STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS = False
+_STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS = True
 
 # Temporary diagnostic: disable every recurring screen capture request.
 _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS = False
@@ -4101,6 +4101,14 @@ class JaneWindow(QMainWindow):
         self.aura_result_label.setText(
             "Live star analysis active · waiting for the next Roblox reveal."
         )
+        if _STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS:
+            self.set_star_detection_status(
+                "MEMORY ISOLATION · capture active, star analysis paused."
+            )
+            self.aura_result_label.setText(
+                "Memory isolation test: Roblox frames are captured and buffered, "
+                "but star analysis workers are paused."
+            )
         if _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS:
             self.star_scan_capture_timer.stop()
             self.aura_capture_timer.stop()
