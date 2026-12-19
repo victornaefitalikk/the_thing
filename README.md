@@ -1,6 +1,6 @@
 # Jane — Sol's RNG Companion
 
-Jane is a Windows desktop companion built with Python, PySide6, NumPy and OpenCV.
+Jane is a Windows desktop companion built with Python, PySide6, NumPy, OpenCV and DXcam.
 
 ## Run on Windows 11
 
@@ -68,7 +68,7 @@ Jane does not sync aura images, query the Sol's RNG Wiki, download remote refere
 
 - Keep Roblox in normal windowed mode before parking it. Jane saves its size and location, moves it beyond all connected monitors without activating it, and restores it from the dashboard.
 - If Jane closes normally, it restores a parked Roblox window automatically.
-- Some GPU-rendered windows may stop producing fresh frames when parked off-screen or minimized. Jane reports capture failures rather than treating a frozen frame as current.
+- Jane uses DXGI Desktop Duplication through DXcam for fast capture when Roblox is visible on the primary monitor, and falls back to Windows GDI/PrintWindow when the game is minimized, parked, covered or outside that monitor. Some GPU-rendered windows may stop producing fresh frames when parked off-screen or minimized; Jane reports capture failures rather than treating a frozen frame as current.
 - F7 and F8 are registered as global hotkeys while Jane is running.
 - Jane performs visual recognition only. It does not click the Roll button, send game inputs, inspect Roblox memory, or modify the game.
 
