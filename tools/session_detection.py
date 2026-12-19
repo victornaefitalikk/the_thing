@@ -1568,8 +1568,8 @@ def detect_virtual_fatal_error(
                         axis=0,
                     )
                 anchor_label = _classify_vfe_star_color(anchor_rgb)
-                # The inspector can miss the white opening. VFE can first be
-                # seen as its exact blue/red palette before the star approaches.
+                # VFE cannot be armed by a colored star; its opening anchor
+                # must be a genuinely white star silhouette.
                 if anchor_label == "white":
                     # A white-looking median alone is not enough: a tiny
                     # white glint on a blue star must not arm the white path.
@@ -1606,8 +1606,6 @@ def detect_virtual_fatal_error(
                 else:
                     # A red/blue star is not sufficient evidence for VFE.
                     # Only a verified neutral-white star may arm this detector.
-                    accepted_match = None
-                else:
                     accepted_match = None
 
         if accepted_match is not None:
