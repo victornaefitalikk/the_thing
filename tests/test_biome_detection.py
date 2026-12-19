@@ -10,6 +10,8 @@ from tools.biome_detection import (
     detect_biome_from_frame,
     format_biome_description,
     match_biome_text,
+    extract_biome_roi,
+    _ocr_engine_params,
 )
 
 
@@ -38,7 +40,8 @@ class BiomeDetectionTests(unittest.TestCase):
                 self.assertEqual(match_biome_text(f"[{biome}]"), biome)
 
     def test_accepts_ocr_spacing_and_known_label_aliases(self):
-        self.assertEqual(match_biome_text("[WINDY]"), "WINDY")\n        self.assertEqual(match_biome_text("[LOST FLOREST]"), "LOST FOREST")
+        self.assertEqual(match_biome_text("[WINDY]"), "WINDY")
+        self.assertEqual(match_biome_text("[LOST FLOREST]"), "LOST FOREST")
         self.assertEqual(match_biome_text("[RADIANT FOREST]"), "THE RADIANT FOREST")
         self.assertEqual(match_biome_text("[CYBER SPACE]"), "CYBERSPACE")
         self.assertEqual(match_biome_text("[PUMPKINMOON]"), "PUMPKIN MOON")
