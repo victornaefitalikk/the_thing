@@ -806,7 +806,7 @@ def _capture_with_dxcam(
     gray_max_dimension=560,
     return_bgra=False,
 ):
-    """Capture a visible primary-monitor region through DXGI Desktop Duplication."""
+    """Capture the newest visible primary-monitor frame through a live DXGI stream."""
     if sys.platform != "win32" or dxcam is None:
         return None, None
 
@@ -885,8 +885,7 @@ def _capture_with_dxcam(
     ):
         return None, None
 
-    # DXcam returns a view into its ring buffer. Retain an independent copy
-    # only for frames that enter the star pre-roll history.
+    # grab(copy=True) returned an owned snapshot of the newest buffered frame.
     frame = frame[:height, :width, :4]
     if frame.shape[0] != height or frame.shape[1] != width:
         return None, None
@@ -954,7 +953,7 @@ def capture_window_frame_background(
         )
         if color is not None:
             return (
-                gray, color, "DXGI Desktop Duplication",
+                gray, color, "DXGI Desktop Duplication · latest frame",
                 minimized, display_scale,
             )
         if getattr(_CAPTURE_THREAD_STATE, "dxcam_no_new_frame", False):
