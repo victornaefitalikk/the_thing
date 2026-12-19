@@ -1214,11 +1214,21 @@ class AmbientBackground(QWidget):
             return
 
         direction = random.choice((-1, 1))
-        fish = {
-            "x": (
+        # The first few nighttime fish should already be visible when the
+        # lights go down; later arrivals swim in from the window edges.
+        if night and len(self._fish_particles) < 3:
+            fish_x = random.uniform(
+                self.width() * 0.10,
+                self.width() * 0.90,
+            )
+        else:
+            fish_x = (
                 -fish_width if direction > 0
                 else self.width() + fish_width
-            ),
+            )
+
+        fish = {
+            "x": fish_x,
             "base_y": random.uniform(0.12, 0.88) * max(1, self.height()),
             "y": 0.0,
             "width": fish_width,
@@ -2932,7 +2942,10 @@ class JaneWindow(QMainWindow):
 
         if window_handle is None:
             window_handle = self.roblox_window_handle
-        if not window_handle or not window_is_valid(window_handle):
+            if not window_handle or not window_is_valid(window_handle):
+                window_handle, _title = find_roblox_window()
+                self.roblox_window_handle = window_handle
+        elif not window_handle:
             window_handle, _title = find_roblox_window()
             self.roblox_window_handle = window_handle
 
