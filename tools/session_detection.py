@@ -161,7 +161,7 @@ def detect_cutscene_obscuration(frame_gray) -> dict:
         background_std <= 48.0
         and background_edge_ratio <= 0.085
         and hud_edge_ratio <= 0.025
-        and hud_bright_ratio <= 0.055
+        and hud_bright_ratio <= 0.025
     )
     detected = bool(dark_reveal or smooth_reveal)
     result.update({
@@ -198,23 +198,27 @@ def analyze_cutscene_obscuration_sequence(
         "minimum_ratio": float(minimum_ratio),
         "median_hud_edge_ratio": 0.0,
         "median_hud_bright_ratio": 0.0,
+        "obscured_frame_indices": [],
     }
     if not isinstance(frames, (list, tuple)) or not frames:
         return result
 
     checks = []
-    for frame in frames:
+    for frame_index, frame in enumerate(frames):
         if not isinstance(frame, np.ndarray) or frame.size == 0:
             continue
-        checks.append(detect_cutscene_obscuration(frame))
+        checks.append((frame_index, detect_cutscene_obscuration(frame)))
 
     if not checks:
         return result
 
-    obscured_count = sum(1 for item in checks if item.get("detected"))
+    obscured_indices = [
+        index for index, item in checks if item.get("detected")
+    ]
+    obscured_count = len(obscured_indices)
     ratio = float(obscured_count) / float(len(checks))
-    edge_values = [float(item.get("hud_edge_ratio", 0.0)) for item in checks]
-    bright_values = [float(item.get("hud_bright_ratio", 0.0)) for item in checks]
+    edge_values = [float(item.get("hud_edge_ratio", 0.0)) for _, item in checks]
+    bright_values = [float(item.get("hud_bright_ratio", 0.0)) for _, item in checks]
     threshold = min(1.0, max(0.0, float(minimum_ratio)))
     detected = len(checks) >= 2 and ratio >= threshold
     result.update({
@@ -230,6 +234,7 @@ def analyze_cutscene_obscuration_sequence(
         "minimum_ratio": threshold,
         "median_hud_edge_ratio": round(float(np.median(edge_values)), 4),
         "median_hud_bright_ratio": round(float(np.median(bright_values)), 4),
+        "obscured_frame_indices": obscured_indices,
     })
     return result
 
@@ -1205,9 +1210,14 @@ def detect_virtual_fatal_error_center_color(
         result["reason"] = obscuration["reason"]
         return result
 
+    obscured_indices = set(obscuration.get("obscured_frame_indices", []))
     observations = []
     for frame_index, frame in enumerate(frames):
-        if not isinstance(frame, np.ndarray) or frame.size == 0:
+        if (
+            frame_index not in obscured_indices
+            or not isinstance(frame, np.ndarray)
+            or frame.size == 0
+        ):
             continue
 
         elapsed = None
