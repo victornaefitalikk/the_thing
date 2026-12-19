@@ -189,43 +189,75 @@ def load_biome_icon_bytes() -> bytes | None:
 
 
 def fetch_wiki_biome_metadata(name: str) -> dict:
-    """Find a matching biome preview in the current Sol's RNG Biomes article."""
+    """Find a matching biome article and its preview on the current Sol's RNG Wiki."""
     biome_name = str(name or "").strip().upper()
     if biome_name not in BIOME_NAMES:
         biome_name = "NORMAL"
 
+    page_url = BIOME_WIKI_URL
     image_url = STARFALL_PREVIEW_URL if biome_name == "STARFALL" else None
+    description = BIOME_DESCRIPTIONS.get(
+        biome_name,
+        "A Sol's RNG biome has appeared.",
+    )
+
     try:
-        html = _fetch_wiki_html(BIOME_WIKI_URL)
-        parser = _WikiHTMLParser()
-        parser.feed(html)
+        index_html = _fetch_wiki_html(BIOME_WIKI_URL)
+        index_parser = _WikiHTMLParser()
+        index_parser.feed(index_html)
         wanted = _normalized_name(biome_name)
         aliases = {
-            "LOST FOREST": ("LOSTFOREST", "LOSTFLOREST"),
-            "THE RADIANT FOREST": ("THERADIANTFOREST", "RADIANTFOREST"),
+            "LOST FOREST": ("LOSTFLOREST",),
+            "THE RADIANT FOREST": ("RADIANTFOREST",),
+            "CYBERSPACE": ("CYBERSPACE", "CYBER SPACE"),
         }
         targets = (wanted,) + aliases.get(biome_name, ())
-        for source, alt in parser.images:
-            normalized_alt = _normalized_name(alt)
-            if any(target and target in normalized_alt for target in targets):
-                candidate = urljoin(BIOME_WIKI_URL, source)
-                parsed = urlsplit(candidate)
-                if parsed.scheme == "https" and parsed.hostname:
-                    image_url = candidate
-                    break
+        for label, href in index_parser.links:
+            normalized_label = _normalized_name(label)
+            if not any(
+                target and (
+                    normalized_label == _normalized_name(target)
+                    or _normalized_name(target) in normalized_label
+                )
+                for target in targets
+            ):
+                continue
+            candidate = urljoin(WIKI_BASE_URL, href)
+            parsed = urlsplit(candidate)
+            if parsed.scheme == "https" and parsed.hostname == "solsrngwiki.com":
+                page_url = candidate
+                try:
+                    article_html = _fetch_wiki_html(page_url)
+                    article = parse_wiki_aura_page(
+                        biome_name, page_url, article_html
+                    )
+                    image_url = article.get("image_url") or image_url
+                    description = article.get("description") or description
+                except (OSError, ValueError, URLError, HTTPError):
+                    pass
+                break
+
+        if image_url is None:
+            for source, alt in index_parser.images:
+                normalized_alt = _normalized_name(alt)
+                if any(
+                    target and _normalized_name(target) in normalized_alt
+                    for target in targets
+                ):
+                    candidate = urljoin(BIOME_WIKI_URL, source)
+                    parsed = urlsplit(candidate)
+                    if parsed.scheme == "https" and parsed.hostname:
+                        image_url = candidate
+                        break
     except (OSError, ValueError, URLError, HTTPError):
         pass
 
     return {
         "name": biome_name,
-        "url": BIOME_WIKI_URL,
+        "url": page_url,
         "image_url": image_url,
-        "description": BIOME_DESCRIPTIONS.get(
-            biome_name,
-            "A Sol's RNG biome has appeared.",
-        ),
+        "description": description,
     }
-
 
 def build_biome_embed(
     biome_name: str,
