@@ -512,6 +512,9 @@ _DXCAM_CAMERA = None
 _DXCAM_REGION = None
 _DXCAM_LAST_FRAME_TIMESTAMP = None
 
+# Temporary diagnostic: bypass DXcam while isolating monitoring-time RAM growth.
+_DXCAM_MEMORY_DIAGNOSTIC_BYPASS = True
+
 
 def _stop_dxcam_stream(release=False):
     """Stop the shared DXGI stream, optionally releasing its camera."""
@@ -1136,7 +1139,10 @@ def capture_window_frame_background(
     foreground = user32.GetForegroundWindow()
     is_foreground = foreground == ctypes.c_void_p(int(window_handle)).value
 
-    if not minimized and not offscreen and is_foreground:
+    if (
+        not minimized and not offscreen and is_foreground
+        and not _DXCAM_MEMORY_DIAGNOSTIC_BYPASS
+    ):
         gray, color = _capture_with_dxcam(
             wintypes.RECT(left, top, right, bottom),
             include_color=True,
