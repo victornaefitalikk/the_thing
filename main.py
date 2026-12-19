@@ -6624,9 +6624,10 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(
             lambda metadata, current=worker, target=dialog,
                    description=description_label, preview=wiki_preview,
-                   link=wiki_button:
+                   link=wiki_button, facts_widget=facts_label:
                 self._on_aura_wiki_details_loaded(
-                    current, target, description, preview, link, metadata
+                    current, target, description, preview, link,
+                    facts_widget, metadata
                 )
         )
         worker.signals.failed.connect(
@@ -6640,16 +6641,27 @@ class JaneWindow(QMainWindow):
 
     def _on_aura_wiki_details_loaded(
         self, worker, dialog, description_label,
-        preview_label, wiki_button, metadata,
+        preview_label, wiki_button, facts_label, metadata,
     ):
         self._aura_detail_workers.discard(worker)
-        if not dialog.isVisible():
+        if dialog not in self._aura_detail_dialogs:
             return
         metadata = metadata if isinstance(metadata, dict) else {}
         description_label.setText(
             str(metadata.get("description") or
                 "No description was available on the Sol's RNG Wiki.")
         )
+        if metadata.get("rarity"):
+            existing_facts = facts_label.text()
+            try:
+                rarity_text = f"1 in {int(metadata['rarity']):,}"
+            except (TypeError, ValueError, OverflowError):
+                rarity_text = ""
+            if rarity_text and rarity_text not in existing_facts:
+                facts_label.setText(
+                    (existing_facts + " · " if existing_facts else "")
+                    + "Wiki rarity · " + rarity_text
+                )
         image_bytes = metadata.get("image_bytes")
         if image_bytes:
             pixmap = QPixmap()
@@ -6678,7 +6690,7 @@ class JaneWindow(QMainWindow):
         self, worker, dialog, description_label, message,
     ):
         self._aura_detail_workers.discard(worker)
-        if dialog.isVisible():
+        if dialog in self._aura_detail_dialogs:
             description_label.setText(
                 "Jane could not load the Wiki details. "
                 + str(message or "Unknown error")[:200]
