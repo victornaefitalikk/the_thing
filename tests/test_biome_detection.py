@@ -1,8 +1,13 @@
 """Tests for Sol's RNG biome label recognition and breakthrough metadata."""
+import sys
+import types
 import unittest
 from enum import Enum
+from unittest.mock import patch
 
 import numpy as np
+
+import tools.biome_detection as biome_module
 
 from tools.biome_detection import (
     BIOME_NAMES,
@@ -176,6 +181,48 @@ class BiomeDetectionTests(unittest.TestCase):
         result = detect_biome_from_frame(frame, engine=engine)
         self.assertIn("OCR inference failed", result["reason"])
         self.assertEqual(engine.calls, 1)
+
+    def test_ocr_engine_initialization_failure_is_cached_once_per_process(self):
+        class EngineType(Enum):
+            ONNXRUNTIME = "onnxruntime"
+
+        class ModelType(Enum):
+            SMALL = "small"
+
+        class OCRVersion(Enum):
+            PPOCRV6 = "PP-OCRv6"
+
+        class FailingRapidOCR:
+            calls = 0
+
+            def __init__(self, params):
+                type(self).calls += 1
+                raise RuntimeError("synthetic ONNX initialization failure")
+
+        fake_module = types.ModuleType("rapidocr")
+        fake_module.EngineType = EngineType
+        fake_module.ModelType = ModelType
+        fake_module.OCRVersion = OCRVersion
+        fake_module.RapidOCR = FailingRapidOCR
+
+        old_engine = biome_module._OCR_ENGINE
+        old_error = biome_module._OCR_ENGINE_ERROR
+        old_attempted = biome_module._OCR_ENGINE_INITIALIZATION_ATTEMPTED
+        try:
+            biome_module._OCR_ENGINE = None
+            biome_module._OCR_ENGINE_ERROR = None
+            biome_module._OCR_ENGINE_INITIALIZATION_ATTEMPTED = False
+            with patch.dict(sys.modules, {"rapidocr": fake_module}):
+                for _ in range(2):
+                    with self.assertRaisesRegex(
+                        RuntimeError, "initialization failed once"
+                    ):
+                        biome_module._get_ocr_engine()
+            self.assertEqual(FailingRapidOCR.calls, 1)
+        finally:
+            biome_module._OCR_ENGINE = old_engine
+            biome_module._OCR_ENGINE_ERROR = old_error
+            biome_module._OCR_ENGINE_INITIALIZATION_ATTEMPTED = old_attempted
 
     def test_ocr_errors_are_returned_for_ui_diagnostics(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
