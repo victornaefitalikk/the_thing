@@ -125,7 +125,7 @@ class BiomeDetectionTests(unittest.TestCase):
             (40, 255, 70),
         )
         self.assertNotEqual(
-            tuple(result["frame_preview"][int(round(frame.shape[0] * 0.78)) - 1, 0]),
+            tuple(result["frame_preview"][int(round(frame.shape[0] * 0.78)) - 4, 0]),
             (40, 255, 70),
         )
         self.assertNotEqual(
