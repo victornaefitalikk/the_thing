@@ -4357,10 +4357,17 @@ class JaneWindow(QMainWindow):
 
         self._last_biome_detection_submitted = now
         self._biome_detection_in_flight = True
-        snapshot = np.ascontiguousarray(frame[:, :, :3]).copy()
+        # The frame is immutable after capture. Keep a reference to its
+        # contiguous pixels rather than making another full-frame copy.
+        snapshot = np.ascontiguousarray(frame[:, :, :3])
+        preview = self._biome_ocr_preview_dialog
+        include_preview = bool(preview is not None and preview.isVisible())
         generation = self._scan_generation
         worker = FunctionWorker(
-            lambda: detect_biome_from_frame(snapshot)
+            lambda: detect_biome_from_frame(
+                snapshot,
+                include_preview=include_preview,
+            )
         )
         self._biome_detection_workers.add(worker)
         worker.signals.finished.connect(
