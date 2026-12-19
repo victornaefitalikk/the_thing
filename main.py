@@ -3072,6 +3072,14 @@ class BiomeOCRPreviewDialog(QDialog):
         for label in self._image_labels:
             self._refresh_image(label)
 
+    def closeEvent(self, event):
+        # The preview is optional; discard its three source pixmaps as soon as
+        # it closes rather than holding another copy of recent game frames.
+        self._source_pixmaps.clear()
+        for label in self._image_labels:
+            label.clear()
+        super().closeEvent(event)
+
 
 class JaneWindow(QMainWindow):
     def __init__(self):
@@ -4541,12 +4549,24 @@ class JaneWindow(QMainWindow):
         """Open a live preview of exactly what Jane sends into biome OCR."""
         if self._biome_ocr_preview_dialog is None:
             self._biome_ocr_preview_dialog = BiomeOCRPreviewDialog(self)
+            self._biome_ocr_preview_dialog.finished.connect(
+                self._on_biome_ocr_preview_closed
+            )
         self._biome_ocr_preview_dialog.update_result(
             self._last_biome_ocr_result
         )
         self._biome_ocr_preview_dialog.show()
         self._biome_ocr_preview_dialog.raise_()
         self._biome_ocr_preview_dialog.activateWindow()
+
+    def _on_biome_ocr_preview_closed(self, _result):
+        """Drop diagnostic image arrays after the preview is closed."""
+        if isinstance(self._last_biome_ocr_result, dict):
+            self._last_biome_ocr_result = {
+                key: value
+                for key, value in self._last_biome_ocr_result.items()
+                if key not in ("frame_preview", "ocr_preview", "binary_preview")
+            }
 
     def queue_discord_biome_notification(self, biome_name):
         """Queue a webhook only when a confirmed biome transition occurs."""
