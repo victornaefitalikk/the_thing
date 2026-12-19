@@ -226,10 +226,46 @@ def _get_win32_apis():
     """Load Windows DLL wrappers once instead of rebuilding them per frame."""
     if sys.platform != "win32":
         return None, None
-    return (
-        ctypes.WinDLL("user32", use_last_error=True),
-        ctypes.WinDLL("gdi32", use_last_error=True),
-    )
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+
+    user32.GetWindowRect.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)
+    ]
+    user32.GetWindowRect.restype = ctypes.c_int
+    user32.GetDC.argtypes = [ctypes.c_void_p]
+    user32.GetDC.restype = ctypes.c_void_p
+    user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    user32.ReleaseDC.restype = ctypes.c_int
+    user32.PrintWindow.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT
+    ]
+    user32.PrintWindow.restype = ctypes.c_int
+
+    gdi32.CreateCompatibleDC.argtypes = [ctypes.c_void_p]
+    gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
+    gdi32.CreateCompatibleBitmap.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_int
+    ]
+    gdi32.CreateCompatibleBitmap.restype = ctypes.c_void_p
+    gdi32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    gdi32.SelectObject.restype = ctypes.c_void_p
+    gdi32.BitBlt.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+        ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
+        ctypes.c_int, ctypes.c_int, wintypes.DWORD,
+    ]
+    gdi32.BitBlt.restype = ctypes.c_int
+    gdi32.GetDIBits.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT, wintypes.UINT,
+        ctypes.c_void_p, ctypes.POINTER(_BitmapInfo), wintypes.UINT
+    ]
+    gdi32.GetDIBits.restype = ctypes.c_int
+    gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+    gdi32.DeleteObject.restype = ctypes.c_int
+    gdi32.DeleteDC.argtypes = [ctypes.c_void_p]
+    gdi32.DeleteDC.restype = ctypes.c_int
+    return user32, gdi32
 
 
 class _BitmapInfoHeader(ctypes.Structure):
@@ -256,6 +292,189 @@ class _BitmapInfo(ctypes.Structure):
 
 
 _CAPTURE_THREAD_STATE = threading.local()
+
+
+class _WindowsGdiCaptureSession:
+    """Reusable GDI resources owned by one capture thread."""
+
+    def __init__(self):
+        self.user32, self.gdi32 = _get_win32_apis()
+        self.screen_dc = self.user32.GetDC(None)
+        self.memory_dc = None
+        self.bitmap = None
+        self.default_object = None
+        self.width = 0
+        self.height = 0
+        self.pixel_buffer = None
+        self.pixel_buffer_size = 0
+
+        if self.screen_dc:
+            self.memory_dc = self.gdi32.CreateCompatibleDC(self.screen_dc)
+        if not self.screen_dc or not self.memory_dc:
+            self.close()
+            raise OSError("Could not create a reusable Windows capture context.")
+
+    def _ensure_surface(self, width, height):
+        if (
+            self.bitmap is not None
+            and self.width == width
+            and self.height == height
+            and self.pixel_buffer is not None
+        ):
+            return True
+
+        new_bitmap = self.gdi32.CreateCompatibleBitmap(
+            self.screen_dc, width, height
+        )
+        if not new_bitmap:
+            return False
+
+        previously_selected = self.gdi32.SelectObject(
+            self.memory_dc, new_bitmap
+        )
+        if not previously_selected:
+            self.gdi32.DeleteObject(new_bitmap)
+            return False
+
+        if self.bitmap is None:
+            self.default_object = previously_selected
+        else:
+            # The old bitmap has been deselected and can now be released.
+            self.gdi32.DeleteObject(self.bitmap)
+
+        self.bitmap = new_bitmap
+        self.width = width
+        self.height = height
+        self.pixel_buffer_size = width * height * 4
+        self.pixel_buffer = (
+            ctypes.c_ubyte * self.pixel_buffer_size
+        )()
+        return True
+
+    def capture(
+        self,
+        hwnd,
+        rect,
+        include_color=True,
+        include_gray=True,
+        max_dimension=None,
+        capture_desktop=False,
+    ):
+        width = rect.right - rect.left
+        height = rect.bottom - rect.top
+        if (
+            width < 2 or height < 2
+            or width > 6000 or height > 6000
+            or not self._ensure_surface(width, height)
+        ):
+            return None, None
+
+        if capture_desktop:
+            rendered = self.gdi32.BitBlt(
+                self.memory_dc,
+                0,
+                0,
+                width,
+                height,
+                self.screen_dc,
+                rect.left,
+                rect.top,
+                0x40CC0020,
+            )
+        else:
+            rendered = self.user32.PrintWindow(
+                hwnd, self.memory_dc, 0x00000002
+            )
+            if not rendered:
+                rendered = self.user32.PrintWindow(
+                    hwnd, self.memory_dc, 0
+                )
+
+        if not rendered:
+            return None, None
+
+        info = _BitmapInfo()
+        info.bmiHeader.biSize = ctypes.sizeof(_BitmapInfoHeader)
+        info.bmiHeader.biWidth = width
+        info.bmiHeader.biHeight = -height
+        info.bmiHeader.biPlanes = 1
+        info.bmiHeader.biBitCount = 32
+        info.bmiHeader.biCompression = 0
+        info.bmiHeader.biSizeImage = self.pixel_buffer_size
+
+        # GetDIBits requires the bitmap to be deselected. Restore it in a
+        # finally block so the next capture can reuse the same GDI objects.
+        selected_object = self.gdi32.SelectObject(
+            self.memory_dc, self.default_object
+        )
+        if not selected_object:
+            return None, None
+
+        try:
+            copied_lines = self.gdi32.GetDIBits(
+                self.memory_dc,
+                self.bitmap,
+                0,
+                height,
+                ctypes.cast(self.pixel_buffer, ctypes.c_void_p),
+                ctypes.byref(info),
+                0,
+            )
+        finally:
+            self.gdi32.SelectObject(self.memory_dc, self.bitmap)
+
+        if copied_lines <= 0:
+            return None, None
+
+        bgra = np.ctypeslib.as_array(self.pixel_buffer).reshape(
+            height, width, 4
+        )
+        if max_dimension is not None and max_dimension > 0:
+            scale = min(1.0, float(max_dimension) / max(width, height))
+            if scale < 1.0:
+                bgra = cv2.resize(
+                    bgra,
+                    (
+                        max(1, round(width * scale)),
+                        max(1, round(height * scale)),
+                    ),
+                    interpolation=cv2.INTER_AREA,
+                )
+
+        gray_check = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
+        if gray_check.size == 0 or float(np.std(gray_check)) < 1.2:
+            return None, None
+
+        gray = gray_check if include_gray else None
+        color = (
+            cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
+            if include_color
+            else None
+        )
+        return gray, color
+
+    def close(self):
+        try:
+            if self.memory_dc and self.bitmap and self.default_object:
+                self.gdi32.SelectObject(
+                    self.memory_dc, self.default_object
+                )
+            if self.bitmap and self.gdi32:
+                self.gdi32.DeleteObject(self.bitmap)
+            if self.memory_dc and self.gdi32:
+                self.gdi32.DeleteDC(self.memory_dc)
+            if self.screen_dc and self.user32:
+                self.user32.ReleaseDC(None, self.screen_dc)
+        except (AttributeError, OSError, TypeError, ValueError):
+            pass
+        finally:
+            self.bitmap = None
+            self.memory_dc = None
+            self.screen_dc = None
+            self.pixel_buffer = None
+
+    def __del__(self):
+        self.close()
 
 
 def icon(name: str) -> QIcon:
@@ -464,181 +683,32 @@ def _capture_with_printwindow(
     max_dimension=None,
     capture_desktop=False,
 ):
-    """Capture a Roblox window using worker-safe Windows GDI calls.
-
-    When capture_desktop is true, BitBlt copies the visible desktop rectangle.
-    Otherwise PrintWindow asks the target window to render its own contents,
-    which also supports a minimized or off-screen Roblox window.
-    """
+    """Capture with thread-local GDI resources reused from the prior frame."""
     if sys.platform != "win32" or not window_handle:
         return None, None
 
-    user32, gdi32 = _get_win32_apis()
-
-    user32.GetWindowRect.argtypes = [
-        ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)
-    ]
-    user32.GetWindowRect.restype = ctypes.c_int
-    user32.GetDC.argtypes = [ctypes.c_void_p]
-    user32.GetDC.restype = ctypes.c_void_p
-    user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    user32.ReleaseDC.restype = ctypes.c_int
-    user32.PrintWindow.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT
-    ]
-    user32.PrintWindow.restype = ctypes.c_int
-
-    gdi32.CreateCompatibleDC.argtypes = [ctypes.c_void_p]
-    gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
-    gdi32.CreateCompatibleBitmap.argtypes = [
-        ctypes.c_void_p, ctypes.c_int, ctypes.c_int
-    ]
-    gdi32.CreateCompatibleBitmap.restype = ctypes.c_void_p
-    gdi32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    gdi32.SelectObject.restype = ctypes.c_void_p
-    gdi32.BitBlt.argtypes = [
-        ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
-        ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
-        ctypes.c_int, ctypes.c_int, wintypes.DWORD,
-    ]
-    gdi32.BitBlt.restype = ctypes.c_int
-    gdi32.GetDIBits.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT, wintypes.UINT,
-        ctypes.c_void_p, ctypes.POINTER(_BitmapInfo), wintypes.UINT
-    ]
-    gdi32.GetDIBits.restype = ctypes.c_int
-    gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
-    gdi32.DeleteObject.restype = ctypes.c_int
-    gdi32.DeleteDC.argtypes = [ctypes.c_void_p]
-    gdi32.DeleteDC.restype = ctypes.c_int
-
+    user32, _gdi32 = _get_win32_apis()
     hwnd = ctypes.c_void_p(int(window_handle))
     rect = wintypes.RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
         return None, None
 
-    width = rect.right - rect.left
-    height = rect.bottom - rect.top
-    if width < 2 or height < 2 or width > 6000 or height > 6000:
-        return None, None
-
-    screen_dc = None
-    memory_dc = None
-    bitmap = None
-    previous_object = None
-
-    try:
-        screen_dc = user32.GetDC(None)
-        if not screen_dc:
+    session = getattr(_CAPTURE_THREAD_STATE, "gdi_session", None)
+    if session is None:
+        try:
+            session = _WindowsGdiCaptureSession()
+        except (OSError, AttributeError, TypeError):
             return None, None
+        _CAPTURE_THREAD_STATE.gdi_session = session
 
-        memory_dc = gdi32.CreateCompatibleDC(screen_dc)
-        bitmap = gdi32.CreateCompatibleBitmap(screen_dc, width, height)
-        if not memory_dc or not bitmap:
-            return None, None
-
-        previous_object = gdi32.SelectObject(memory_dc, bitmap)
-        if not previous_object:
-            return None, None
-
-        if capture_desktop:
-            # SRCCOPY | CAPTUREBLT: capture the composited window rectangle.
-            rendered = gdi32.BitBlt(
-                memory_dc,
-                0,
-                0,
-                width,
-                height,
-                screen_dc,
-                rect.left,
-                rect.top,
-                0x40CC0020,
-            )
-        else:
-            rendered = user32.PrintWindow(hwnd, memory_dc, 0x00000002)
-            if not rendered:
-                rendered = user32.PrintWindow(hwnd, memory_dc, 0)
-
-        if not rendered:
-            return None, None
-
-        info = _BitmapInfo()
-        info.bmiHeader.biSize = ctypes.sizeof(_BitmapInfoHeader)
-        info.bmiHeader.biWidth = width
-        info.bmiHeader.biHeight = -height
-        info.bmiHeader.biPlanes = 1
-        info.bmiHeader.biBitCount = 32
-        info.bmiHeader.biCompression = 0
-        info.bmiHeader.biSizeImage = width * height * 4
-
-        buffer_size = width * height * 4
-        pixel_buffer = getattr(_CAPTURE_THREAD_STATE, "pixel_buffer", None)
-        if (
-            pixel_buffer is None
-            or getattr(_CAPTURE_THREAD_STATE, "pixel_buffer_size", 0)
-            != buffer_size
-        ):
-            pixel_buffer = (ctypes.c_ubyte * buffer_size)()
-            _CAPTURE_THREAD_STATE.pixel_buffer = pixel_buffer
-            _CAPTURE_THREAD_STATE.pixel_buffer_size = buffer_size
-        gdi32.SelectObject(memory_dc, previous_object)
-        previous_object = None
-
-        copied_lines = gdi32.GetDIBits(
-            memory_dc,
-            bitmap,
-            0,
-            height,
-            ctypes.cast(pixel_buffer, ctypes.c_void_p),
-            ctypes.byref(info),
-            0,
-        )
-        if copied_lines <= 0:
-            return None, None
-
-        # This is a view over the reusable ctypes buffer. cv2.resize/cvtColor
-        # create owned output arrays before the next capture reuses the buffer.
-        bgra = np.ctypeslib.as_array(pixel_buffer).reshape(
-            height, width, 4
-        )
-
-        if max_dimension is not None and max_dimension > 0:
-            scale = min(1.0, float(max_dimension) / max(width, height))
-            if scale < 1.0:
-                bgra = cv2.resize(
-                    bgra,
-                    (
-                        max(1, round(width * scale)),
-                        max(1, round(height * scale)),
-                    ),
-                    interpolation=cv2.INTER_AREA,
-                )
-
-        # Validate the captured frame after downscaling, which keeps both the
-        # color conversion and allocations substantially smaller.
-        gray_check = cv2.cvtColor(bgra, cv2.COLOR_BGRA2GRAY)
-        if gray_check.size == 0 or float(np.std(gray_check)) < 1.2:
-            return None, None
-
-        gray = gray_check if include_gray else None
-        color = (
-            cv2.cvtColor(bgra, cv2.COLOR_BGRA2RGB)
-            if include_color
-            else None
-        )
-        return gray, color
-
-    except (AttributeError, OSError, TypeError, ValueError, cv2.error):
-        return None, None
-    finally:
-        if memory_dc and previous_object:
-            gdi32.SelectObject(memory_dc, previous_object)
-        if bitmap:
-            gdi32.DeleteObject(bitmap)
-        if memory_dc:
-            gdi32.DeleteDC(memory_dc)
-        if screen_dc:
-            user32.ReleaseDC(None, screen_dc)
+    return session.capture(
+        hwnd,
+        rect,
+        include_color=include_color,
+        include_gray=include_gray,
+        max_dimension=max_dimension,
+        capture_desktop=capture_desktop,
+    )
 
 
 def capture_window_frame_background(
