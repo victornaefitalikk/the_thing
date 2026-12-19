@@ -385,6 +385,43 @@ def _star_scan_record_rgb(record):
 
 _CAPTURE_THREAD_STATE = threading.local()
 
+# One live DXGI stream is shared by capture requests. Reading the newest
+# buffered frame avoids replaying an older one-shot acquisition.
+_DXCAM_STATE_LOCK = threading.RLock()
+_DXCAM_CAMERA = None
+_DXCAM_REGION = None
+_DXCAM_LAST_FRAME_TIMESTAMP = None
+
+
+def _stop_dxcam_stream(release=False):
+    """Stop the shared DXGI stream, optionally releasing its camera."""
+    global _DXCAM_CAMERA, _DXCAM_REGION, _DXCAM_LAST_FRAME_TIMESTAMP
+
+    with _DXCAM_STATE_LOCK:
+        camera = _DXCAM_CAMERA
+        if camera is None:
+            return
+
+        try:
+            if getattr(camera, "is_capturing", False):
+                camera.stop()
+        except Exception:
+            pass
+
+        if release:
+            try:
+                camera.release()
+            except Exception:
+                pass
+            _DXCAM_CAMERA = None
+            _DXCAM_REGION = None
+            _DXCAM_LAST_FRAME_TIMESTAMP = None
+
+
+def release_dxcam_camera_worker_task():
+    """Release DXcam from a background worker, never from the Qt UI thread."""
+    _stop_dxcam_stream(release=True)
+
 
 class _WindowsGdiCaptureSession:
     """Reusable GDI resources owned by one capture thread."""
@@ -839,43 +876,80 @@ def _capture_with_dxcam(
     if now < retry_after:
         return None, None
 
-    camera = getattr(_CAPTURE_THREAD_STATE, "dxcam_camera", None)
-    if camera is None:
-        try:
-            camera = dxcam.create(
-                output_idx=None,
-                output_color="BGRA",
-                max_buffer_len=4,
-                backend="dxgi",
-            )
-        except Exception:
-            _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
-            return None, None
-        if camera is None:
-            _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
-            return None, None
-        _CAPTURE_THREAD_STATE.dxcam_camera = camera
-
+    global _DXCAM_CAMERA, _DXCAM_REGION, _DXCAM_LAST_FRAME_TIMESTAMP
+    requested_region = (left, top, right, bottom)
     _CAPTURE_THREAD_STATE.dxcam_no_new_frame = False
-    try:
-        frame = camera.grab(
-            region=(left, top, right, bottom),
-            new_frame_only=True,
-            copy=False,
-        )
-    except Exception:
-        try:
-            camera.release()
-        except Exception:
-            pass
-        _CAPTURE_THREAD_STATE.dxcam_camera = None
-        _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
-        return None, None
+    _CAPTURE_THREAD_STATE.dxcam_frame_timestamp = None
 
-    if frame is None:
-        # No new desktop presentation: skip this sample instead of timestamping
-        # the previous image again as though it were a fresh capture.
-        _CAPTURE_THREAD_STATE.dxcam_no_new_frame = True
+    try:
+        with _DXCAM_STATE_LOCK:
+            camera = _DXCAM_CAMERA
+            if camera is None:
+                camera = dxcam.create(
+                    output_idx=None,
+                    output_color="BGRA",
+                    max_buffer_len=4,
+                    backend="dxgi",
+                )
+                if camera is None:
+                    raise RuntimeError("DXcam could not create a camera.")
+                _DXCAM_CAMERA = camera
+                _DXCAM_REGION = None
+                _DXCAM_LAST_FRAME_TIMESTAMP = None
+
+            # A window move/resize changes the Desktop Duplication region.
+            if (
+                getattr(camera, "is_capturing", False)
+                and _DXCAM_REGION != requested_region
+            ):
+                camera.stop()
+                _DXCAM_LAST_FRAME_TIMESTAMP = None
+
+            if not getattr(camera, "is_capturing", False):
+                camera.start(
+                    region=requested_region,
+                    target_fps=60,
+                    video_mode=False,
+                )
+                _DXCAM_REGION = requested_region
+                _DXCAM_LAST_FRAME_TIMESTAMP = None
+
+            # While streaming, grab(copy=True) peeks the newest ring-buffer
+            # frame (LIFO), never an older queued frame.
+            frame = camera.grab(copy=True)
+            frame_timestamp = camera.latest_frame_time
+
+            if frame is None or frame_timestamp is None:
+                _CAPTURE_THREAD_STATE.dxcam_no_new_frame = True
+                return None, None
+
+            frame_timestamp = float(frame_timestamp)
+            if (
+                _DXCAM_LAST_FRAME_TIMESTAMP is not None
+                and frame_timestamp <= _DXCAM_LAST_FRAME_TIMESTAMP
+            ):
+                # The desktop has not presented a newer frame.
+                _CAPTURE_THREAD_STATE.dxcam_no_new_frame = True
+                return None, None
+
+            received_at = time.monotonic()
+            # DXGI LastPresentTime is based on the Windows performance counter.
+            # Reject a delayed frame rather than mislabel it as current.
+            frame_age = received_at - frame_timestamp
+            if 0.0 <= frame_age <= 60.0 and frame_age > 0.35:
+                _CAPTURE_THREAD_STATE.dxcam_no_new_frame = True
+                _CAPTURE_THREAD_STATE.dxcam_stale_frame_ms = frame_age * 1000.0
+                return None, None
+
+            _DXCAM_LAST_FRAME_TIMESTAMP = frame_timestamp
+            _CAPTURE_THREAD_STATE.dxcam_frame_timestamp = (
+                frame_timestamp
+                if abs(received_at - frame_timestamp) <= 60.0
+                else received_at
+            )
+    except Exception:
+        _stop_dxcam_stream(release=True)
+        _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
         return None, None
     if (
         not isinstance(frame, np.ndarray)
@@ -957,10 +1031,18 @@ def capture_window_frame_background(
                 minimized, display_scale,
             )
         if getattr(_CAPTURE_THREAD_STATE, "dxcam_no_new_frame", False):
-            return (
-                None, None, "DXGI waiting for a new frame",
-                minimized, display_scale,
+            stale_ms = float(
+                getattr(_CAPTURE_THREAD_STATE, "dxcam_stale_frame_ms", 0.0)
             )
+            source = (
+                f"DXGI stale frame skipped · {stale_ms:.0f} ms"
+                if stale_ms > 0.0 else "DXGI waiting for a new frame"
+            )
+            return None, None, source, minimized, display_scale
+    else:
+        # Do not leave the 60 FPS stream running while Roblox is hidden,
+        # minimized, or parked off-screen.
+        _stop_dxcam_stream(release=False)
 
     if minimized or offscreen:
         capture_modes = (False,)
@@ -1020,6 +1102,8 @@ def capture_frame_worker_task(
         return_bgra = False
 
     started_at = time.monotonic()
+    _CAPTURE_THREAD_STATE.dxcam_frame_timestamp = None
+    _CAPTURE_THREAD_STATE.dxcam_stale_frame_ms = 0.0
     gray, color, source, minimized, display_scale = (
         capture_window_frame_background(
             window_handle,
@@ -1029,7 +1113,15 @@ def capture_frame_worker_task(
             return_bgra=return_bgra,
         )
     )
-    captured_at = time.monotonic()
+    capture_finished_at = time.monotonic()
+    dxcam_timestamp = getattr(
+        _CAPTURE_THREAD_STATE, "dxcam_frame_timestamp", None
+    )
+    captured_at = (
+        float(dxcam_timestamp)
+        if isinstance(dxcam_timestamp, (int, float))
+        else capture_finished_at
+    )
     return {
         "gray": gray,
         "color": color,
@@ -1038,7 +1130,7 @@ def capture_frame_worker_task(
         "minimized": minimized,
         "display_scale": display_scale,
         "captured_at": captured_at,
-        "capture_ms": (captured_at - started_at) * 1000.0,
+        "capture_ms": (capture_finished_at - started_at) * 1000.0,
     }
 
 
@@ -3522,6 +3614,11 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer.stop()
         self.star_scan_capture_timer.stop()
         self._star_scan_frame_buffer.clear()
+        # Release DXGI after any active capture task finishes, off the UI thread.
+        self._dxcam_release_worker = FunctionWorker(
+            release_dxcam_camera_worker_task
+        )
+        self.capture_thread_pool.start(self._dxcam_release_worker)
         self.aura_capture_timer.stop()
         self.aura_capture_timer.setInterval(
             self._aura_capture_default_interval_ms
