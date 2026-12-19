@@ -518,6 +518,9 @@ _DXCAM_MEMORY_DIAGNOSTIC_BYPASS = True
 # Temporary diagnostic: keep frame capture active but skip continuous star analysis.
 _STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS = True
 
+# Temporary diagnostic: disable every recurring screen capture request.
+_FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS = True
+
 
 def _stop_dxcam_stream(release=False):
     """Stop the shared DXGI stream, optionally releasing its camera."""
@@ -3997,8 +4000,16 @@ class JaneWindow(QMainWindow):
             "Memory isolation test: capturing Roblox frames; star analysis is temporarily paused."
         )
         self.set_monitor_status("Looking for the Roblox window…")
-        self.star_scan_capture_timer.start()
-        self.capture_star_scan_frame()
+        if _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS:
+            self.set_star_detection_status(
+                "MEMORY TEST ACTIVE · screen capture completely paused."
+            )
+            self.aura_result_label.setText(
+                "Memory isolation test: no Roblox screenshots are being captured or analysed."
+            )
+        else:
+            self.star_scan_capture_timer.start()
+            self.capture_star_scan_frame()
         self.roll_detection_timer.start()
         self.scan_for_roll_button()
 
@@ -4293,6 +4304,8 @@ class JaneWindow(QMainWindow):
 
     def capture_star_scan_frame(self):
         """Request one pre-roll frame without blocking the Qt UI thread."""
+        if _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS:
+            return
         if (
             not self.monitoring_active
             or self._aura_reveal_pending
