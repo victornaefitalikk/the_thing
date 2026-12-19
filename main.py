@@ -1092,8 +1092,8 @@ class AmbientBackground(QWidget):
         self._ambient_base_cache = QPixmap()
         self._abyssal_afterimage_spawn_elapsed = 0.0
 
-        # Only one fish swims through the scene at a time. A small minority
-        # are curious and react calmly when the user clicks or hovers over them.
+        # A small school of fish swims through the scene at night. A few
+        # individuals are curious and react to clicks or pointer movement.
         self._fish_source = QPixmap(str(BASE_DIR / "fish.png"))
         self._fish_particles = []
         self._fish_spawn_remaining = (
@@ -1401,6 +1401,7 @@ class AmbientBackground(QWidget):
             if self._fish_spawn_remaining <= 0.0:
                 self._spawn_fish()
                 if night_amount > 0.95:
+                    # Refill the nighttime school quickly, but cap it at seven.
                     self._fish_spawn_remaining = random.uniform(1.8, 3.0)
                 elif self._afternoon_level > 0.12:
                     self._fish_spawn_remaining = random.uniform(30.0, 45.0)
@@ -2235,6 +2236,8 @@ class JaneWindow(QMainWindow):
         self.capture_thread_pool.setExpiryTimeout(1000)
         self._frame_capture_in_flight = False
         self._frame_capture_worker = None
+        self._frame_capture_mode = None
+        self._frame_capture_generation = 0
         self._capture_dropped_ticks = 0
         self._capture_last_duration_ms = 0.0
         self.cutscene_import_process = None
@@ -2956,19 +2959,35 @@ class JaneWindow(QMainWindow):
             )
         )
         self._frame_capture_worker = worker
+        self._frame_capture_mode = mode
+        self._frame_capture_generation = generation
         worker.signals.finished.connect(
-            lambda result, capture_mode=mode, scan_generation=generation:
-                self._on_background_capture_finished(
-                    capture_mode, scan_generation, result
-                )
+            self._on_background_capture_worker_finished
         )
         worker.signals.failed.connect(
-            lambda message, capture_mode=mode, scan_generation=generation:
-                self._on_background_capture_failed(
-                    capture_mode, scan_generation, message
-                )
+            self._on_background_capture_worker_failed
         )
         self.capture_thread_pool.start(worker)
+
+    def _on_background_capture_worker_finished(self, result):
+        mode = self._frame_capture_mode
+        generation = self._frame_capture_generation
+        self._frame_capture_mode = None
+        if mode is None:
+            self._frame_capture_worker = None
+            self._frame_capture_in_flight = False
+            return
+        self._on_background_capture_finished(mode, generation, result)
+
+    def _on_background_capture_worker_failed(self, message):
+        mode = self._frame_capture_mode
+        generation = self._frame_capture_generation
+        self._frame_capture_mode = None
+        if mode is None:
+            self._frame_capture_worker = None
+            self._frame_capture_in_flight = False
+            return
+        self._on_background_capture_failed(mode, generation, message)
 
     def _on_background_capture_finished(self, mode, generation, result):
         self._frame_capture_worker = None
