@@ -6,6 +6,7 @@ import numpy as np
 
 from tools.discord_webhook import (
     build_aura_embed,
+    build_biome_embed,
     build_multipart_body,
     normalize_discord_webhook_url,
     parse_wiki_aura_page,
@@ -80,6 +81,30 @@ class DiscordWebhookTests(unittest.TestCase):
             embed["url"],
             "https://solsrngwiki.com/wiki/chromatic/",
         )
+
+    def test_biome_embed_uses_detector_icons_and_wiki_preview(self):
+        embed = build_biome_embed(
+            "STARFALL",
+            {
+                "url": "https://solsrngwiki.com/wiki/biomes/",
+                "image_url": "https://example.invalid/starfall.gif",
+                "description": "A dark blue, star-filled atmosphere.",
+            },
+            app_icon_attached=True,
+            biome_icon_attached=True,
+            timestamp="2026-12-19T18:00:00Z",
+        )
+
+        self.assertEqual(embed["title"], "STARFALL")
+        self.assertEqual(embed["description"], "A dark blue, star-filled atmosphere.")
+        self.assertEqual(embed["color"], 13311)
+        self.assertEqual(embed["author"]["name"], "New Biome Detected...")
+        self.assertEqual(embed["footer"]["text"], "Abyssal's Biome Detector")
+        self.assertEqual(embed["footer"]["icon_url"], "attachment://anchor_icon.png")
+        self.assertEqual(embed["timestamp"], "2026-12-19T18:00:00Z")
+        self.assertEqual(embed["image"]["url"], "https://example.invalid/starfall.gif")
+        self.assertEqual(embed["thumbnail"]["url"], "attachment://biome_icon.png")
+        self.assertEqual(embed["url"], "https://solsrngwiki.com/wiki/biomes/")
 
     def test_wiki_parser_extracts_preview_description_and_rarity(self):
         html = """
