@@ -1240,12 +1240,11 @@ def detect_virtual_fatal_error(
     white_reference=None,
     include_frame_images: bool = False,
 ) -> dict:
-    """Recognize VFE from a white opening or late red/blue star anchor.
+    """Recognize VFE only from a tracked, genuinely white opening star.
 
-    The star can be sampled after its white opening has passed. In that case,
-    the first #3D4BCC blue or #CC3D3D red sample anchors the same star; a later
-    #3DCC4B green or continued #3D4BCC blue phase must coincide with clear
-    screenward growth. The tracked star may be offset from screen center.
+    The star silhouette and white pixel dominance establish the opening
+    reference. A later blue/green phase must belong to that same tracked star;
+    red/blue-only late starts are intentionally rejected.
     """
     result = {
         "detected": False,
@@ -1308,7 +1307,6 @@ def detect_virtual_fatal_error(
     # already saved it. This is the per-roll reference image, not a global
     # generic star template.
     opening_white_reference = None
-    opening_color_reference = None
     if isinstance(white_reference, dict):
         reference_crop = white_reference.get("crop")
         reference_mask = white_reference.get("mask")
@@ -1538,11 +1536,10 @@ def detect_virtual_fatal_error(
             accepted_match is not None
             and tracked_box is None
             and opening_white_reference is None
-            and opening_color_reference is None
         ):
             score, box, name, mask, crop = accepted_match
             bx, by, bw, bh = (int(value) for value in box)
-            if frame_elapsed > 8.5:
+            if frame_elapsed > 1.8:
                 accepted_match = None
             else:
                 snapshot = frame[by:by + bh, bx:bx + bw, :3].copy()
@@ -2274,7 +2271,7 @@ def detect_virtual_fatal_error(
         "thresholds": {
             "minimum_template_score": 0.34,
             "minimum_stable_samples": 8,
-            "initial_anchor_max_seconds": 8.5,
+            "initial_white_star_max_seconds": 1.8,
             "late_target_start_after_anchor_seconds": 2.0,
             "late_target_start_not_before_seconds": 5.5,
             "target_window_end_seconds": 13.2,
