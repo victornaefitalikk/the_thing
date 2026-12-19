@@ -5755,6 +5755,19 @@ class JaneWindow(QMainWindow):
             return
 
         result = result if isinstance(result, dict) else {}
+        if kind == "biome":
+            parts = [
+                f"Biome notification sent · {result.get('biome', 'unknown')}"
+            ]
+            if result.get("wiki_preview_attached"):
+                parts.append("biome preview included")
+            if result.get("biome_icon_attached"):
+                parts.append("biome icon attached")
+            self.discord_webhook_status_label.setText(
+                " · ".join(parts) + "."
+            )
+            return
+
         parts = ["Discord notification sent"]
         if result.get("wiki_found"):
             parts.append("wiki details included")
@@ -5773,7 +5786,12 @@ class JaneWindow(QMainWindow):
         safe_message = str(message or "Unknown Discord error")
         # Webhook request errors are deliberately sanitized in the worker;
         # never place the secret URL/token in the UI or logs.
-        prefix = "Discord test failed" if kind == "test" else "Discord notification failed"
+        if kind == "biome":
+            prefix = "Biome notification failed"
+        elif kind == "aura":
+            prefix = "Aura notification failed"
+        else:
+            prefix = "Discord test failed"
         self.discord_webhook_status_label.setText(
             f"{prefix}: {safe_message}"
         )
