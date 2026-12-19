@@ -582,9 +582,9 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertEqual(result["blue_window_samples"], 0)
         self.assertEqual(result["white_start_seconds"], 0.5)
 
-    def test_center_vfe_rejects_one_white_flash_and_two_blue_samples(self):
+    def test_center_vfe_one_star_frame_plus_two_blue_samples_is_not_enough(self):
         colors = ["dark"] * 240
-        colors[12] = "white"  # One bright map pixel/frame is not a star anchor.
+        colors[12] = "white"  # One valid radial-star sample can arm the timer.
         colors[132] = "blue"
         colors[133] = "blue"
         frames, times = self._center_vfe_frames(colors)
@@ -593,7 +593,7 @@ class RevealTransitionTests(unittest.TestCase):
             frame_times=times,
             final_check=True,
         )
-        self.assertFalse(result["white_start"], result)
+        self.assertTrue(result["white_start"], result)
         self.assertFalse(result["detected"], result)
         self.assertEqual(result["opening_white_samples"], 1)
         self.assertEqual(result["blue_window_samples"], 2)
