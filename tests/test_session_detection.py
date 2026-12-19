@@ -6,6 +6,7 @@ import numpy as np
 from tools.session_detection import (
     analyze_star_color_gradient,
     detect_center_star_color,
+    detect_cutscene_obscuration,
     detect_matrix_overdrive,
     detect_reveal_transition,
     detect_star_cutscene,
@@ -13,6 +14,40 @@ from tools.session_detection import (
     detect_virtual_fatal_error,
     detect_virtual_fatal_error_center_color,
 )
+
+
+class CutsceneObscurationTests(unittest.TestCase):
+    def test_dark_cutscene_backdrop_hides_gameplay_and_hud(self):
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        # The star is centered and excluded from the backdrop assessment.
+        cv2.fillPoly(
+            frame,
+            [np.asarray([
+                [320, 145], [327, 172], [350, 180], [327, 188],
+                [320, 215], [313, 188], [290, 180], [313, 172],
+            ], dtype=np.int32)],
+            235,
+        )
+        result = detect_cutscene_obscuration(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertLessEqual(result["hud_edge_ratio"], 0.12)
+
+    def test_visible_gameplay_and_hud_reject_cutscene_gate(self):
+        frame = np.full((360, 640), 20, dtype=np.uint8)
+        # Simulate an exposed game world with visible structures and UI.
+        for y in (70, 110, 250, 290):
+            cv2.line(frame, (0, y), (639, y), 145, 2)
+        for x in (70, 180, 460, 570):
+            cv2.line(frame, (x, 45), (x, 315), 170, 2)
+        cv2.rectangle(frame, (15, 18), (165, 62), 210, 2)
+        cv2.putText(frame, "HUD", (28, 48), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.8, 240, 2, cv2.LINE_AA)
+        cv2.rectangle(frame, (450, 305), (625, 350), 190, 2)
+        cv2.putText(frame, "MENU", (470, 338), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.55, 240, 2, cv2.LINE_AA)
+        result = detect_cutscene_obscuration(frame)
+        self.assertFalse(result["detected"], result)
+        self.assertIn("HUD remains visible", result["reason"])
 
 
 class StarScanBaselineTests(unittest.TestCase):
