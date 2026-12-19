@@ -80,7 +80,7 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertIs(params["Det.ocr_version"], OCRVersion.PPOCRV6)
         self.assertIs(params["Rec.ocr_version"], OCRVersion.PPOCRV6)
         self.assertEqual(params["Rec.lang_type"], "en")
-        self.assertEqual(params["Det.lang_type"], "multi")
+        self.assertEqual(params["Det.lang_type"], "en")
         self.assertLessEqual(params["EngineConfig.onnxruntime.intra_op_num_threads"], 1)
 
     def test_crop_is_a_compact_bottom_left_label_region(self):
