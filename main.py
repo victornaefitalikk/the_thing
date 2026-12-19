@@ -4203,7 +4203,7 @@ class JaneWindow(QMainWindow):
             or should_refresh_star_scan_baseline(
                 transition_seen=transition_seen,
                 center_candidate_seen=center_candidate_seen,
-                transition_started_at=self._star_scan_baseline_frozen_at,
+                hold_started_at=self._star_scan_baseline_frozen_at,
                 now=time.monotonic(),
             )
         )
