@@ -1,0 +1,109 @@
+"""Tests for Sol's RNG biome label recognition and breakthrough metadata."""
+import unittest
+
+import numpy as np
+
+from tools.biome_detection import (
+    BIOME_NAMES,
+    BiomeStabilizer,
+    classify_breakthrough,
+    detect_biome_from_frame,
+    match_biome_text,
+)
+
+
+class FakeOCROutput:
+    def __init__(self, texts, scores=None):
+        self.txts = tuple(texts)
+        self.scores = tuple(scores or [0.95] * len(self.txts))
+
+
+class FakeOCREngine:
+    def __init__(self, texts):
+        self.texts = texts
+        self.last_image_shape = None
+        self.last_options = None
+
+    def __call__(self, image, **kwargs):
+        self.last_image_shape = image.shape
+        self.last_options = kwargs
+        return FakeOCROutput(self.texts)
+
+
+class BiomeDetectionTests(unittest.TestCase):
+    def test_matches_all_known_biome_names(self):
+        for biome in BIOME_NAMES:
+            with self.subTest(biome=biome):
+                self.assertEqual(match_biome_text(f"[{biome}]"), biome)
+
+    def test_accepts_ocr_spacing_and_known_label_aliases(self):
+        self.assertEqual(match_biome_text("[LOST FLOREST]"), "LOST FOREST")
+        self.assertEqual(match_biome_text("[RADIANT FOREST]"), "THE RADIANT FOREST")
+        self.assertEqual(match_biome_text("[CYBER SPACE]"), "CYBERSPACE")
+        self.assertEqual(match_biome_text("[PUMPKINMOON]"), "PUMPKIN MOON")
+
+    def test_server_info_alert_is_a_glitched_biome_signal(self):
+        self.assertEqual(
+            match_biome_text("<< SERVER INFO >> [CODE 404]"),
+            "GLITCHED",
+        )
+
+    def test_unrecognized_text_does_not_become_a_biome(self):
+        self.assertIsNone(match_biome_text("ROLL SPEED 1.2x"))
+        self.assertIsNone(match_biome_text(""))
+
+    def test_detect_biome_runs_ocr_on_a_small_lower_right_crop(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        engine = FakeOCREngine(["[SNOWY]"])
+        result = detect_biome_from_frame(frame, engine=engine)
+
+        self.assertEqual(result["biome"], "SNOWY")
+        self.assertEqual(result["raw_text"], "[SNOWY]")
+        self.assertTrue(result["confidence"] > 0.9)
+        self.assertLess(engine.last_image_shape[0] * engine.last_image_shape[1],
+                        frame.shape[0] * frame.shape[1] * 0.20)
+        self.assertFalse(engine.last_options["use_cls"])
+
+    def test_stabilizer_ignores_first_read_and_requires_repeat(self):
+        tracker = BiomeStabilizer(confirmations=2)
+        self.assertIsNone(tracker.observe("NORMAL"))
+        first = tracker.observe("NORMAL")
+        self.assertEqual(first["biome"], "NORMAL")
+        self.assertFalse(first["changed"])
+        self.assertTrue(first["first_observation"])
+
+        self.assertIsNone(tracker.observe("SNOWY"))
+        change = tracker.observe("SNOWY")
+        self.assertEqual(change["previous_biome"], "NORMAL")
+        self.assertEqual(change["biome"], "SNOWY")
+        self.assertTrue(change["changed"])
+        self.assertIsNone(tracker.observe("SNOWY"))
+
+    def test_stabilizer_drops_unrecognized_intermediate_observation(self):
+        tracker = BiomeStabilizer(confirmations=2)
+        tracker.observe("NORMAL")
+        tracker.observe("NORMAL")
+        self.assertIsNone(tracker.observe("SNOWY"))
+        self.assertIsNone(tracker.observe(None))
+        self.assertIsNone(tracker.observe("SNOWY"))
+
+    def test_breakthrough_requires_native_exclusive_aura_and_other_biome(self):
+        self.assertTrue(
+            classify_breakthrough("HELL", True, "RAINY")
+        )
+        self.assertFalse(
+            classify_breakthrough("HELL", True, "HELL")
+        )
+        self.assertIsNone(
+            classify_breakthrough("HELL", False, "RAINY")
+        )
+        self.assertIsNone(
+            classify_breakthrough(None, True, "RAINY")
+        )
+        self.assertIsNone(
+            classify_breakthrough("HELL", True, None)
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
