@@ -885,6 +885,216 @@ def _classify_vfe_star_color(rgb, tolerance=45.0):
     return name if distance <= tolerance else None
 
 
+
+
+def detect_virtual_fatal_error_center_color(
+    frames: list[np.ndarray],
+    frame_times=None,
+    sample_interval_seconds: float = 0.025,
+    final_check: bool = False,
+) -> dict:
+    """Confirm VFE from a white center star followed by blue/green near 8 seconds.
+
+    Only the fixed center patch is sampled. A white opening star arms a
+    provisional check; the result is confirmed only by #3D4BCC blue or
+    #3DCC4B green in the 7.0–9.75 second window. Red flickers are recorded
+    for diagnostics but never count as the confirming color.
+    """
+    result = {
+        "detected": False,
+        "candidate": False,
+        "reason": "not enough centered star-color samples",
+        "recognition_basis": "virtual_fatal_error_center_color_sequence",
+        "white_start": False,
+        "stable_frames": 0,
+        "samples": len(frames) if isinstance(frames, (list, tuple)) else 0,
+        "opening_white_samples": 0,
+        "opening_samples": 0,
+        "blue_window_samples": 0,
+        "green_window_samples": 0,
+        "red_window_samples": 0,
+        "target_window_samples": 0,
+        "target_color_samples": 0,
+        "target_color_ratio": 0.0,
+        "target_window_seconds": [7.0, 9.75],
+        "white_to_green_rgb_shift": 0.0,
+        "white_rgb": None,
+        "target_rgb": None,
+        "star_trace": [],
+        "match_position": [50, 50],
+        "thresholds": {
+            "center_patch": "fixed center · same patch as reveal trigger",
+            "minimum_opening_white_samples": 2,
+            "opening_white_window_seconds": [0.0, 1.75],
+            "target_window_seconds": [7.0, 9.75],
+            "minimum_blue_or_green_samples": 2,
+            "minimum_blue_or_green_ratio": 0.20,
+        },
+    }
+
+    if not isinstance(frames, (list, tuple)) or len(frames) < 2:
+        result["reason"] = "fewer than 2 reveal frames captured"
+        return result
+
+    observations = []
+    for frame_index, frame in enumerate(frames):
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            continue
+
+        elapsed = None
+        if isinstance(frame_times, (list, tuple)) and frame_index < len(frame_times):
+            try:
+                elapsed = float(frame_times[frame_index])
+            except (TypeError, ValueError, OverflowError):
+                elapsed = None
+        if elapsed is None or not np.isfinite(elapsed):
+            elapsed = frame_index * max(0.001, float(sample_interval_seconds))
+        if elapsed < 0.0:
+            continue
+
+        center_sample = detect_center_star_color(frame)
+        rgb = center_sample.get("rgb")
+        coverage = float(center_sample.get("coverage") or 0.0)
+        # Reject isolated center specks: the central patch must contain a
+        # meaningful portion of the visible reveal star.
+        if not isinstance(rgb, (list, tuple)) or len(rgb) < 3 or coverage < 0.22:
+            continue
+
+        color = np.asarray(rgb[:3], dtype=np.float32)
+        if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
+            label = "white"
+        else:
+            label = _classify_vfe_star_color(color, tolerance=45.0)
+        if label is None:
+            continue
+
+        observations.append({
+            "frame": int(frame_index),
+            "elapsed_seconds": float(elapsed),
+            "color": label,
+            "rgb": [int(round(float(value))) for value in color],
+            "coverage": coverage,
+        })
+
+    result["stable_frames"] = len(observations)
+    result["star_trace"] = [
+        {
+            "frame": item["frame"],
+            "time_seconds": round(item["elapsed_seconds"], 3),
+            "color": item["color"],
+            "rgb": item["rgb"],
+            "coverage": round(item["coverage"], 3),
+        }
+        for item in observations[::max(1, len(observations) // 64 or 1)][:64]
+    ]
+
+    opening = [
+        item for item in observations
+        if 0.0 <= item["elapsed_seconds"] <= 1.75
+    ]
+    opening_white = [
+        item for item in opening if item["color"] == "white"
+    ]
+    result["opening_samples"] = len(opening)
+    result["opening_white_samples"] = len(opening_white)
+
+    minimum_white_samples = 2
+    white_ratio = (
+        len(opening_white) / len(opening)
+        if opening else 0.0
+    )
+    white_start = (
+        len(opening_white) >= minimum_white_samples
+        and white_ratio >= 0.35
+    )
+    result["white_start"] = bool(white_start)
+
+    target = [
+        item for item in observations
+        if 7.0 <= item["elapsed_seconds"] <= 9.75
+    ]
+    blue = [item for item in target if item["color"] == "blue"]
+    green = [item for item in target if item["color"] == "green"]
+    red = [item for item in target if item["color"] == "red"]
+    target_colors = blue + green
+    target_ratio = (
+        len(target_colors) / len(target)
+        if target else 0.0
+    )
+    target_rgb = (
+        np.median(
+            np.asarray([item["rgb"] for item in target_colors], dtype=np.float32),
+            axis=0,
+        )
+        if target_colors else None
+    )
+    white_rgb = (
+        np.median(
+            np.asarray([item["rgb"] for item in opening_white], dtype=np.float32),
+            axis=0,
+        )
+        if opening_white else None
+    )
+    shift = (
+        float(np.linalg.norm(target_rgb - white_rgb))
+        if target_rgb is not None and white_rgb is not None
+        else 0.0
+    )
+
+    result.update({
+        "blue_window_samples": len(blue),
+        "green_window_samples": len(green),
+        "red_window_samples": len(red),
+        "target_window_samples": len(target),
+        "target_color_samples": len(target_colors),
+        "target_color_ratio": float(target_ratio),
+        "white_rgb": (
+            [int(round(float(value))) for value in white_rgb]
+            if white_rgb is not None else None
+        ),
+        "target_rgb": (
+            [int(round(float(value))) for value in target_rgb]
+            if target_rgb is not None else None
+        ),
+        "white_to_green_rgb_shift": float(shift),
+        "white_to_target_rgb_shift": float(shift),
+    })
+
+    confirmed = (
+        white_start
+        and len(target_colors) >= 2
+        and target_ratio >= 0.20
+    )
+    result["detected"] = bool(confirmed)
+    result["candidate"] = bool(white_start and not confirmed and not final_check)
+    if confirmed:
+        result.update({
+            "name": "Virtual: Fatal Error",
+            "confidence": 0.98,
+            "visual_score": 0.98,
+            "stability": target_ratio,
+            "votes": len(target_colors),
+            "reason": (
+                "white opening star followed by "
+                f"{len(blue)} blue and {len(green)} green center samples near 8 seconds"
+            ),
+        })
+    elif not white_start:
+        result["reason"] = (
+            "no white opening star at the center; VFE sequence not armed"
+        )
+    elif final_check:
+        result["reason"] = (
+            "white opening star confirmed, but no blue/green center color "
+            "was found in the 7.0–9.75 second window"
+        )
+    else:
+        result["reason"] = (
+            "white opening star confirmed; waiting for blue/green near 8 seconds"
+        )
+    return result
+
+
 def _sequence_switches(labels, allowed):
     """Count color changes after ignoring unclassified/other frames."""
     sequence = [label for label in labels if label in allowed]
