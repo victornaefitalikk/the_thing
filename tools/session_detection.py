@@ -131,7 +131,7 @@ def _load_cutscene_star_template_features():
 
 def detect_star_cutscene(
     frame_gray,
-    minimum_template_score: float = 0.20,
+    minimum_template_score: float = 0.36,
     search_phase: str = "normal",
     previous_box=None,
 ) -> dict:
@@ -203,8 +203,8 @@ def detect_star_cutscene(
             0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.64, 0.76, 0.86, 0.92, 0.96, 0.985, 0.92, 0.96, 0.985,
         ),
         "approach_wide": (
-            0.018, 0.027, 0.040, 0.060, 0.085, 0.12, 0.17, 0.24, 0.33, 0.45,
-            0.60, 0.76, 0.90, 0.96, 0.985,
+            0.012, 0.018, 0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
+            0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78, 0.88, 0.94, 0.96, 0.985, 0.985,
         ),
     }.get(search_phase, (
         0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.06,
@@ -1103,21 +1103,18 @@ def detect_virtual_fatal_error(
                 elapsed = frame_elapsed
                 if elapsed < 1.15:
                     phase_ratios = (
-                        0.008, 0.012, 0.018, 0.027, 0.040, 0.060,
-                        0.085, 0.12, 0.17, 0.24, 0.33, 0.45,
-                        0.60, 0.76, 0.90, 0.985,
+                        0.008, 0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.075,
+                        0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68, 0.82, 0.90, 0.96, 0.985,
                     )
                 elif elapsed < 2.65:
                     phase_ratios = (
-                        0.008, 0.012, 0.018, 0.027, 0.040, 0.060,
-                        0.085, 0.12, 0.17, 0.24, 0.33, 0.45,
-                        0.60, 0.76, 0.90, 0.985,
+                        0.008, 0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.06,
+                        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66, 0.82, 0.90, 0.96, 0.985,
                     )
                 else:
                     phase_ratios = (
-                        0.018, 0.027, 0.040, 0.060, 0.085, 0.12,
-                        0.17, 0.24, 0.33, 0.45, 0.60, 0.76,
-                        0.90, 0.96, 0.985,
+                        0.008, 0.012, 0.018, 0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
+                        0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78, 0.88, 0.94,
                     )
                 matches = _match_star(
                     frame,
@@ -1163,7 +1160,7 @@ def detect_virtual_fatal_error(
                     top_score = max(item[0] for item in compatible)
                     near_best = [
                         item for item in compatible
-                        if item[0] >= max(0.20, top_score - 0.16)
+                        if item[0] >= max(0.34, top_score - 0.16)
                     ]
                     candidate = max(
                         near_best,
@@ -1191,7 +1188,7 @@ def detect_virtual_fatal_error(
                     box[0] + box[2] / 2.0,
                     box[1] + box[3] / 2.0,
                 )
-            if score >= 0.20:
+            if score >= 0.34:
                 if tracked_center is None:
                     accepted_match = (score, box, name, mask, crop)
                 else:
@@ -1964,7 +1961,7 @@ def detect_virtual_fatal_error(
         "detected": bool(detected),
         "candidate": bool(candidate),
         "thresholds": {
-            "minimum_template_score": 0.20,
+            "minimum_template_score": 0.34,
             "minimum_stable_samples": 8,
             "initial_anchor_max_seconds": 8.5,
             "late_target_start_after_anchor_seconds": 2.0,
