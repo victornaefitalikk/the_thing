@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from aura_recognition import _detect_star_geometry, detect_rare_roll
+from tools.star_detection import StarCutsceneLatch
 
 
 def make_star(
@@ -30,6 +31,51 @@ def make_star(
 
 
 class StarDetectionTests(unittest.TestCase):
+    def test_same_cutscene_stays_latched_after_verdict(self):
+        latch = StarCutsceneLatch(clear_scans_required=4)
+        latch.arm()
+        for _ in range(10):
+            self.assertFalse(
+                latch.observe(star_detected=True, cutscene_obscured=True)
+            )
+        for _ in range(10):
+            self.assertFalse(
+                latch.observe(star_detected=False, cutscene_obscured=True)
+            )
+        self.assertTrue(latch.latched)
+
+    def test_latch_rearms_only_after_consecutive_clear_gameplay_scans(self):
+        latch = StarCutsceneLatch(clear_scans_required=4)
+        latch.arm()
+        for _ in range(2):
+            self.assertFalse(
+                latch.observe(star_detected=False, cutscene_obscured=False)
+            )
+        # An obscured frame is still part of the old reveal and resets the
+        # clear-gameplay streak.
+        self.assertFalse(
+            latch.observe(star_detected=False, cutscene_obscured=True)
+        )
+        for _ in range(3):
+            self.assertFalse(
+                latch.observe(star_detected=False, cutscene_obscured=False)
+            )
+        self.assertTrue(
+            latch.observe(star_detected=False, cutscene_obscured=False)
+        )
+        self.assertFalse(latch.latched)
+        self.assertEqual(latch.clear_scans, 0)
+
+    def test_center_star_resets_pending_rearm_count(self):
+        latch = StarCutsceneLatch(clear_scans_required=3)
+        latch.arm()
+        latch.observe(star_detected=False, cutscene_obscured=False)
+        latch.observe(star_detected=False, cutscene_obscured=False)
+        self.assertFalse(
+            latch.observe(star_detected=True, cutscene_obscured=True)
+        )
+        self.assertEqual(latch.clear_scans, 0)
+
     def test_five_point_bright_star_geometry(self):
         frame = make_star(5, (245, 245, 245), (22, 22, 22))
         points, _hue, _center = _detect_star_geometry(frame)
