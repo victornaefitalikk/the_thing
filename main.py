@@ -10,6 +10,9 @@ import time
 import zipfile
 from datetime import datetime
 from collections import deque
+from functools import lru_cache
+from ctypes import wintypes
+import threading
 
 import cv2
 cv2.setNumThreads(1)
@@ -218,6 +221,43 @@ def recognize_chromatic_or_library(
 
 
 
+@lru_cache(maxsize=1)
+def _get_win32_apis():
+    """Load Windows DLL wrappers once instead of rebuilding them per frame."""
+    if sys.platform != "win32":
+        return None, None
+    return (
+        ctypes.WinDLL("user32", use_last_error=True),
+        ctypes.WinDLL("gdi32", use_last_error=True),
+    )
+
+
+class _BitmapInfoHeader(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wintypes.DWORD),
+        ("biWidth", wintypes.LONG),
+        ("biHeight", wintypes.LONG),
+        ("biPlanes", wintypes.WORD),
+        ("biBitCount", wintypes.WORD),
+        ("biCompression", wintypes.DWORD),
+        ("biSizeImage", wintypes.DWORD),
+        ("biXPelsPerMeter", wintypes.LONG),
+        ("biYPelsPerMeter", wintypes.LONG),
+        ("biClrUsed", wintypes.DWORD),
+        ("biClrImportant", wintypes.DWORD),
+    ]
+
+
+class _BitmapInfo(ctypes.Structure):
+    _fields_ = [
+        ("bmiHeader", _BitmapInfoHeader),
+        ("bmiColors", wintypes.DWORD * 3),
+    ]
+
+
+_CAPTURE_THREAD_STATE = threading.local()
+
+
 def icon(name: str) -> QIcon:
     """Load an SVG icon from the app's assets folder."""
     path = ICON_DIR / name
@@ -232,7 +272,7 @@ def find_roblox_window():
     try:
         from ctypes import wintypes
 
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
         user32.IsWindowVisible.restype = wintypes.BOOL
         user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
@@ -279,7 +319,7 @@ def get_window_rect(window_handle):
     try:
         from ctypes import wintypes
 
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
         user32.GetWindowRect.argtypes = [
             wintypes.HWND, ctypes.POINTER(wintypes.RECT)
         ]
@@ -298,7 +338,7 @@ def window_is_valid(window_handle):
     if sys.platform != "win32" or not window_handle:
         return False
     try:
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
         user32.IsWindow.argtypes = [ctypes.c_void_p]
         user32.IsWindow.restype = ctypes.c_int
         return bool(user32.IsWindow(ctypes.c_void_p(int(window_handle))))
@@ -316,7 +356,7 @@ def window_is_offscreen(window_handle):
         return False
 
     try:
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
         user32.GetSystemMetrics.argtypes = [ctypes.c_int]
         user32.GetSystemMetrics.restype = ctypes.c_int
         virtual_left = user32.GetSystemMetrics(76)   # SM_XVIRTUALSCREEN
@@ -342,7 +382,7 @@ def move_window_no_activate(window_handle, x, y, width, height):
     try:
         from ctypes import wintypes
 
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
         user32.SetWindowPos.argtypes = [
             wintypes.HWND, wintypes.HWND,
             ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
@@ -368,7 +408,7 @@ def window_is_maximized(window_handle):
     if sys.platform != "win32" or not window_handle:
         return False
     try:
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
         user32.IsZoomed.argtypes = [ctypes.c_void_p]
         user32.IsZoomed.restype = ctypes.c_int
         return bool(user32.IsZoomed(ctypes.c_void_p(int(window_handle))))
@@ -380,7 +420,7 @@ def window_is_minimized(window_handle):
     if sys.platform != "win32" or not window_handle:
         return False
     try:
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
         user32.IsIconic.argtypes = [ctypes.c_void_p]
         user32.IsIconic.restype = ctypes.c_int
         return bool(user32.IsIconic(ctypes.c_void_p(int(window_handle))))
@@ -433,31 +473,7 @@ def _capture_with_printwindow(
     if sys.platform != "win32" or not window_handle:
         return None, None
 
-    from ctypes import wintypes
-
-    class BitmapInfoHeader(ctypes.Structure):
-        _fields_ = [
-            ("biSize", wintypes.DWORD),
-            ("biWidth", wintypes.LONG),
-            ("biHeight", wintypes.LONG),
-            ("biPlanes", wintypes.WORD),
-            ("biBitCount", wintypes.WORD),
-            ("biCompression", wintypes.DWORD),
-            ("biSizeImage", wintypes.DWORD),
-            ("biXPelsPerMeter", wintypes.LONG),
-            ("biYPelsPerMeter", wintypes.LONG),
-            ("biClrUsed", wintypes.DWORD),
-            ("biClrImportant", wintypes.DWORD),
-        ]
-
-    class BitmapInfo(ctypes.Structure):
-        _fields_ = [
-            ("bmiHeader", BitmapInfoHeader),
-            ("bmiColors", wintypes.DWORD * 3),
-        ]
-
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+    user32, gdi32 = _get_win32_apis()
 
     user32.GetWindowRect.argtypes = [
         ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)
@@ -546,8 +562,8 @@ def _capture_with_printwindow(
         if not rendered:
             return None, None
 
-        info = BitmapInfo()
-        info.bmiHeader.biSize = ctypes.sizeof(BitmapInfoHeader)
+        info = _BitmapInfo()
+        info.bmiHeader.biSize = ctypes.sizeof(_BitmapInfoHeader)
         info.bmiHeader.biWidth = width
         info.bmiHeader.biHeight = -height
         info.bmiHeader.biPlanes = 1
@@ -555,7 +571,16 @@ def _capture_with_printwindow(
         info.bmiHeader.biCompression = 0
         info.bmiHeader.biSizeImage = width * height * 4
 
-        pixel_buffer = (ctypes.c_ubyte * (width * height * 4))()
+        buffer_size = width * height * 4
+        pixel_buffer = getattr(_CAPTURE_THREAD_STATE, "pixel_buffer", None)
+        if (
+            pixel_buffer is None
+            or getattr(_CAPTURE_THREAD_STATE, "pixel_buffer_size", 0)
+            != buffer_size
+        ):
+            pixel_buffer = (ctypes.c_ubyte * buffer_size)()
+            _CAPTURE_THREAD_STATE.pixel_buffer = pixel_buffer
+            _CAPTURE_THREAD_STATE.pixel_buffer_size = buffer_size
         gdi32.SelectObject(memory_dc, previous_object)
         previous_object = None
 
@@ -571,9 +596,11 @@ def _capture_with_printwindow(
         if copied_lines <= 0:
             return None, None
 
+        # This is a view over the reusable ctypes buffer. cv2.resize/cvtColor
+        # create owned output arrays before the next capture reuses the buffer.
         bgra = np.ctypeslib.as_array(pixel_buffer).reshape(
             height, width, 4
-        ).copy()
+        )
 
         if max_dimension is not None and max_dimension > 0:
             scale = min(1.0, float(max_dimension) / max(width, height))
@@ -638,7 +665,7 @@ def capture_window_frame_background(
         else 1.0
     )
 
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32, _gdi32 = _get_win32_apis()
     user32.GetForegroundWindow.restype = ctypes.c_void_p
     foreground = user32.GetForegroundWindow()
     is_foreground = foreground == ctypes.c_void_p(int(window_handle)).value
@@ -835,6 +862,10 @@ def find_roll_button_match(screen_image, template, display_scale=1.0):
         )
         _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(result)
         best_score = max(best_score, float(maximum))
+        # Once a scale produces a near-perfect match, evaluating larger
+        # scales cannot materially improve the detection decision.
+        if best_score >= 0.985:
+            break
 
     return best_score >= 0.76, best_score
 
@@ -1123,7 +1154,9 @@ class AmbientBackground(QWidget):
         # Keep the ambience smooth without repainting continuously when Jane
         # is hidden. The bubble image is scaled only once, when each bubble spawns.
         self._animation_timer = QTimer(self)
-        self._animation_timer.setInterval(40)
+        # Slow underwater motion remains smooth at 15 FPS while reducing
+        # the cost of repainting the entire background when Jane is idle.
+        self._animation_timer.setInterval(66)
         self._animation_timer.timeout.connect(self._advance_ambience)
 
     @staticmethod
@@ -2250,6 +2283,10 @@ class JaneWindow(QMainWindow):
         self._frame_capture_generation = 0
         self._capture_dropped_ticks = 0
         self._capture_last_duration_ms = 0.0
+        self._capture_recent_durations_ms = deque(maxlen=30)
+        self._performance_cpu_percent = 0.0
+        self._performance_last_wall = time.monotonic()
+        self._performance_last_process = time.process_time()
         self.cutscene_import_process = None
         self._cutscene_import_summary = ""
         self._custom_aura_summary = ""
@@ -2432,12 +2469,51 @@ class JaneWindow(QMainWindow):
         self.register_global_hotkeys()
         self.refresh_roblox_status()
         self.load_aura_library_async()
+        self.performance_timer = QTimer(self)
+        self.performance_timer.setInterval(1000)
+        self.performance_timer.timeout.connect(
+            self.update_performance_metrics
+        )
+        self.performance_timer.start()
+
         self.update_check_timer = QTimer(self)
         self.update_check_timer.setInterval(30 * 60 * 1000)
         self.update_check_timer.timeout.connect(self.check_for_updates)
         if self._auto_updates_enabled:
             self.update_check_timer.start()
             QTimer.singleShot(6500, self.check_for_updates)
+
+    def update_performance_metrics(self):
+        """Sample process CPU once per second for the Diagnostics page."""
+        now_wall = time.monotonic()
+        now_process = time.process_time()
+        wall_delta = max(0.001, now_wall - self._performance_last_wall)
+        process_delta = max(0.0, now_process - self._performance_last_process)
+        self._performance_last_wall = now_wall
+        self._performance_last_process = now_process
+
+        logical_cpus = max(1, os.cpu_count() or 1)
+        self._performance_cpu_percent = (
+            process_delta / wall_delta * 100.0 / logical_cpus
+        )
+
+        label = getattr(self, "debugger_performance_label", None)
+        if label is None:
+            return
+
+        if self._capture_recent_durations_ms:
+            average_capture = sum(
+                self._capture_recent_durations_ms
+            ) / len(self._capture_recent_durations_ms)
+            capture_text = f"{average_capture:.1f} ms avg"
+        else:
+            capture_text = "no active captures"
+
+        label.setText(
+            f"Jane CPU: {self._performance_cpu_percent:.1f}%  ·  "
+            f"Capture: {capture_text}  ·  "
+            f"Skipped stale ticks: {self._capture_dropped_ticks}"
+        )
 
     def register_intro_button(self, button):
         """Hide a control initially so it can expand smoothly during startup."""
@@ -2562,7 +2638,7 @@ class JaneWindow(QMainWindow):
 
         # Use the virtual desktop origin so the window is fully beyond every
         # connected monitor, including monitors positioned left of primary.
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
         user32.GetSystemMetrics.argtypes = [ctypes.c_int]
         user32.GetSystemMetrics.restype = ctypes.c_int
         virtual_left = user32.GetSystemMetrics(76)
@@ -2641,7 +2717,7 @@ class JaneWindow(QMainWindow):
         # The dashboard button is a direct user action. Ask Windows to bring
         # the restored Roblox window to the foreground as well as on-screen.
         try:
-            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32, _gdi32 = _get_win32_apis()
             user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
             user32.SetForegroundWindow.restype = ctypes.c_int
             user32.SetForegroundWindow(ctypes.c_void_p(int(handle)))
@@ -3011,6 +3087,9 @@ class JaneWindow(QMainWindow):
         payload = result if isinstance(result, dict) else {}
         self._capture_last_duration_ms = float(
             payload.get("capture_ms") or 0.0
+        )
+        self._capture_recent_durations_ms.append(
+            self._capture_last_duration_ms
         )
         self._consume_background_capture(mode, payload)
 
@@ -4608,7 +4687,7 @@ class JaneWindow(QMainWindow):
                     ("pt", NativePoint),
                 ]
 
-            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32, _gdi32 = _get_win32_apis()
             user32.RegisterHotKey.argtypes = [
                 wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT
             ]
@@ -5280,6 +5359,11 @@ class JaneWindow(QMainWindow):
         self.debugger_star_status_label = QLabel(self._star_detection_status)
         self.debugger_star_status_label.setObjectName("EyebrowAccent")
         self.debugger_star_status_label.setWordWrap(True)
+        self.debugger_performance_label = QLabel(
+            "Jane CPU: measuring… · Capture: waiting"
+        )
+        self.debugger_performance_label.setObjectName("SmallMuted")
+        self.debugger_performance_label.setWordWrap(True)
 
         counts = QHBoxLayout()
         self.debugger_capture_count = QLabel("0 captured frames")
@@ -5297,6 +5381,7 @@ class JaneWindow(QMainWindow):
         controls_layout.addLayout(top)
         controls_layout.addWidget(self.debugger_status_label)
         controls_layout.addWidget(self.debugger_star_status_label)
+        controls_layout.addWidget(self.debugger_performance_label)
         controls_layout.addLayout(counts)
         layout.addWidget(controls)
 
