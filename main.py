@@ -4200,10 +4200,10 @@ class JaneWindow(QMainWindow):
         # Freeze the reference across a real scene transition. If no centered
         # star appears during the hold window, rebase on the new stable screen
         # so later unrelated scene changes cannot compare against stale frames.
-        transition_seen = bool(
-            result.get("baseline_transition_seen")
-            and result.get("cutscene_obscured_seen")
-        )
+        # A qualifying obscured reveal backdrop must also freeze the old
+        # gameplay reference while its first frame settles. The separate
+        # transition metric remains a stricter requirement for star hits.
+        transition_seen = bool(result.get("cutscene_obscured_seen"))
         center_candidate_seen = bool(
             result.get("center_candidate_seen")
             and result.get("cutscene_obscured_seen")
