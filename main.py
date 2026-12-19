@@ -86,6 +86,7 @@ from tools.session_detection import (
     should_refresh_star_scan_baseline,
     detect_virtual_fatal_error_center_color,
 )
+from tools.star_detection import StarCutsceneLatch
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
     detect_chromatic_center_color,
@@ -2906,8 +2907,7 @@ class JaneWindow(QMainWindow):
         self._roll_button_was_seen = False
         # Star-cutscene matching is the primary reveal trigger; Roll is optional.
         self._star_cutscene_streak = 0
-        self._star_cutscene_misses = 0
-        self._star_cutscene_latched = False
+        self._star_cutscene_latch = StarCutsceneLatch(clear_scans_required=8)
         self._star_detection_status = "Star scanner: not started."
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
@@ -3670,8 +3670,7 @@ class JaneWindow(QMainWindow):
         self._roll_match_hits = 0
         self._roll_match_misses = 0
         self._star_cutscene_streak = 0
-        self._star_cutscene_misses = 0
-        self._star_cutscene_latched = False
+        self._star_cutscene_latch.reset()
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
@@ -3743,8 +3742,7 @@ class JaneWindow(QMainWindow):
         self._roll_match_hits = 0
         self._roll_match_misses = 0
         self._star_cutscene_streak = 0
-        self._star_cutscene_misses = 0
-        self._star_cutscene_latched = False
+        self._star_cutscene_latch.reset()
         self._last_roll_ui_frame = None
         self._star_scan_baseline_frame = None
         self._star_scan_baseline_frozen_at = None
@@ -4374,6 +4372,19 @@ class JaneWindow(QMainWindow):
         window_title = result.get("window_title") or "Roblox"
         star = result.get("star_cutscene") or {}
 
+        # A recognition verdict does not mean the reveal has disappeared.
+        # Keep the detector locked while the same cutscene is still visible,
+        # and only rearm after eight consecutive unobscured gameplay scans.
+        if self._star_cutscene_latch.observe(
+            star_detected=bool(star.get("detected")),
+            cutscene_obscured=bool(result.get("cutscene_obscured_seen")),
+        ):
+            self._last_star_cutscene_box = None
+            self._star_search_phase_started_at = None
+            self.set_star_detection_status(
+                "GAMEPLAY RESTORED · ready for the next reveal"
+            )
+
         # Freeze the reference across a real scene transition. If no centered
         # star appears during the hold window, rebase on the new stable screen
         # so later unrelated scene changes cannot compare against stale frames.
@@ -4423,8 +4434,7 @@ class JaneWindow(QMainWindow):
         # for weaker (but still valid) matches.
         if star.get("detected"):
             self._star_cutscene_streak += 1
-            self._star_cutscene_misses = 0
-            score = float(star.get("template_score") or 0.0)
+                score = float(star.get("template_score") or 0.0)
             shape = float(star.get("shape_similarity") or 0.0)
             strong_single_frame = False
             buffered_confirmation = (
@@ -4433,10 +4443,10 @@ class JaneWindow(QMainWindow):
             )
             if (
                 (self._star_cutscene_streak >= 2 or strong_single_frame or buffered_confirmation)
-                and not self._star_cutscene_latched
+                and not self._star_cutscene_latch.latched
                 and not self._aura_reveal_pending
             ):
-                self._star_cutscene_latched = True
+                self._star_cutscene_latch.arm()
                 self._star_cutscene_streak = 0
                 self._roll_button_was_seen = False
                 self._last_roll_ui_frame = None
@@ -4498,12 +4508,6 @@ class JaneWindow(QMainWindow):
                 return
         else:
             self._star_cutscene_streak = 0
-            self._star_cutscene_misses += 1
-            # Rearm only after the star has been absent for several scans.
-            if self._star_cutscene_misses >= 5:
-                self._star_cutscene_latched = False
-                self._last_star_cutscene_box = None
-                self._star_search_phase_started_at = None
 
         # Roll-button detection remains useful as status/context only. It is
         # deliberately not a prerequisite and never starts reveal sampling.
