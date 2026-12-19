@@ -9,9 +9,50 @@ from tools.session_detection import (
     detect_matrix_overdrive,
     detect_reveal_transition,
     detect_star_cutscene,
+    should_refresh_star_scan_baseline,
     detect_virtual_fatal_error,
     detect_virtual_fatal_error_center_color,
 )
+
+
+class StarScanBaselineTests(unittest.TestCase):
+    def test_baseline_refreshes_while_screen_is_stable(self):
+        self.assertTrue(should_refresh_star_scan_baseline(
+            transition_seen=False,
+            center_candidate_seen=False,
+            transition_started_at=None,
+            now=100.0,
+        ))
+
+    def test_baseline_is_held_when_transition_starts(self):
+        self.assertFalse(should_refresh_star_scan_baseline(
+            transition_seen=True,
+            center_candidate_seen=False,
+            transition_started_at=100.0,
+            now=103.0,
+        ))
+
+    def test_baseline_is_held_when_center_star_is_present(self):
+        self.assertFalse(should_refresh_star_scan_baseline(
+            transition_seen=True,
+            center_candidate_seen=True,
+            transition_started_at=100.0,
+            now=110.0,
+        ))
+
+    def test_baseline_rebases_after_transition_hold_expires(self):
+        self.assertFalse(should_refresh_star_scan_baseline(
+            transition_seen=True,
+            center_candidate_seen=False,
+            transition_started_at=100.0,
+            now=107.9,
+        ))
+        self.assertTrue(should_refresh_star_scan_baseline(
+            transition_seen=True,
+            center_candidate_seen=False,
+            transition_started_at=100.0,
+            now=108.0,
+        ))
 
 
 class RevealTransitionTests(unittest.TestCase):
