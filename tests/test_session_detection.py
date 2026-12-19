@@ -643,6 +643,38 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(result["detected"], result)
         self.assertGreaterEqual(result["green_window_samples"], 2)
 
+    def test_center_vfe_keeps_tracking_through_a_delayed_green_return(self):
+        colors = []
+        for index in range(280):
+            elapsed = index * 0.05
+            if elapsed < 1.5:
+                colors.append("white")
+            elif 7.0 <= elapsed < 8.6:
+                colors.append("blue")
+            elif abs(elapsed - 8.6) < 0.001:
+                # A one-frame red flash must not disarm an otherwise valid run.
+                colors.append("red")
+            elif 8.6 < elapsed < 10.8:
+                colors.append("blue")
+            elif 10.8 <= elapsed <= 12.5:
+                colors.append("green")
+            else:
+                colors.append("dark")
+
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["blue_window_samples"], 2)
+        self.assertGreaterEqual(result["green_window_samples"], 2)
+        self.assertGreaterEqual(result["red_window_samples"], 1)
+        self.assertEqual(result["target_window_seconds"], [7.0, 13.2])
+
+
     def test_center_vfe_accepts_a_brief_initial_white_phase(self):
         colors = ["white", "white"]
         for index in range(2, 210):
