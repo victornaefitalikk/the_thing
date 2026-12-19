@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 from pathlib import Path
+from functools import lru_cache
 
 import cv2
 import numpy as np
@@ -25,6 +26,7 @@ CHROMATIC_BASE_HUE = 156.0
 CHROMATIC_BASE_HUE_TOLERANCE = 32.0
 
 
+@lru_cache(maxsize=1)
 def _default_template_path() -> Path | None:
     root = Path(__file__).resolve().parents[1]
     candidates = (
@@ -37,6 +39,7 @@ def _default_template_path() -> Path | None:
     return next((path for path in candidates if path.is_file()), None)
 
 
+@lru_cache(maxsize=1)
 def _load_sol_star_template() -> np.ndarray | None:
     """Load the supplied Sol reveal star as a clean, isolated silhouette."""
     path = Path(__file__).resolve().parents[1] / "the_sol_star.png"
@@ -85,6 +88,7 @@ def _load_sol_star_template() -> np.ndarray | None:
     return template
 
 
+@lru_cache(maxsize=1)
 def _load_chromatic_star_template() -> np.ndarray | None:
     """Load the user-provided Chromatic star crop stored as a text asset."""
     path = Path(__file__).resolve().parents[1] / "assets" / "chromatic_star_template.png.b64"
@@ -208,6 +212,32 @@ def _extract_star_crop(template: np.ndarray) -> np.ndarray | None:
     if crop.size == 0 or min(crop.shape[:2]) < 24:
         return None
     return crop.copy()
+
+@lru_cache(maxsize=8)
+def _load_general_star_template(
+    path_string: str,
+    modified_ns: int,
+    file_size: int,
+) -> np.ndarray | None:
+    """Load and crop a static star asset once per file version."""
+    image = cv2.imread(path_string, cv2.IMREAD_COLOR)
+    if image is None or image.size == 0:
+        return None
+    return _extract_star_crop(image)
+
+
+def _general_star_template_for_path(path: str | Path | None):
+    if path is None:
+        return None
+    try:
+        resolved = Path(path).resolve()
+        stat = resolved.stat()
+    except OSError:
+        return None
+    return _load_general_star_template(
+        str(resolved), int(stat.st_mtime_ns), int(stat.st_size)
+    )
+
 
 def _make_star_mask(template_crop: np.ndarray) -> np.ndarray:
     """Create a binary mask for the bright central star, excluding the backdrop."""
@@ -617,13 +647,9 @@ def inspect_star_frame(
         if path is None or not path.is_file():
             result["reason"] = "Star template file not found"
             return result
-        template_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-        if template_image is None:
-            result["reason"] = "Star template could not be loaded"
-            return result
-        template_crop = _extract_star_crop(template_image)
+        template_crop = _general_star_template_for_path(path)
         if template_crop is None:
-            result["reason"] = "Could not crop the star from the template"
+            result["reason"] = "Star template could not be loaded or cropped"
             return result
         variants = [("general", template_crop)]
         chromatic_crop = _load_chromatic_star_template()
@@ -794,11 +820,9 @@ def detect_chromatic_star(
         # and diagnostic callers; do not silently mix in the Chromatic asset.
         path = Path(template_path)
         if path.is_file():
-            primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-            if primary_image is not None:
-                primary_crop = _extract_star_crop(primary_image)
-                if primary_crop is not None:
-                    template_images.append(("general", primary_crop))
+            primary_crop = _general_star_template_for_path(path)
+            if primary_crop is not None:
+                template_images.append(("general", primary_crop))
     else:
         # The supplied Sol silhouette is the single source of truth for
         # automatic reveal matching. Do not let unrelated generic templates
@@ -815,11 +839,9 @@ def detect_chromatic_star(
                 has_chromatic_reference = True
             path = _default_template_path()
             if path is not None and path.is_file():
-                primary_image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-                if primary_image is not None:
-                    primary_crop = _extract_star_crop(primary_image)
-                    if primary_crop is not None:
-                        template_images.append(("general", primary_crop))
+                primary_crop = _general_star_template_for_path(path)
+                if primary_crop is not None:
+                    template_images.append(("general", primary_crop))
 
     if not template_images:
         return failed("star template file not found or could not be loaded")
