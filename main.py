@@ -107,6 +107,7 @@ from tools.biome_detection import (
     BiomeStabilizer,
     classify_breakthrough,
     detect_biome_from_frame,
+    is_biome_ocr_engine_error,
 )
 
 
@@ -3836,6 +3837,8 @@ class JaneWindow(QMainWindow):
         # Starting a monitoring session establishes a fresh biome baseline;
         # changes while monitoring was stopped should not fire old alerts.
         self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._biome_ocr_error_shown = False
+        self._biome_detection_in_flight = False
         self._last_biome_detection_submitted = 0.0
         self._last_biome_read_at = None
         if hasattr(self, "current_biome_label"):
@@ -4250,6 +4253,11 @@ class JaneWindow(QMainWindow):
         if biome not in BIOME_NAMES:
             self._biome_tracker.reset_pending()
             reason = str(result.get("reason") or "Unknown OCR result")
+            if is_biome_ocr_engine_error(reason):
+                # A broken native/model inference path must not be invoked
+                # every two seconds; retries can repeatedly allocate native
+                # resources. Retry only after the user restarts monitoring.
+                self._biome_ocr_error_shown = True
             raw_text = " ".join(str(result.get("raw_text") or "").split())
             confidence = float(result.get("confidence") or 0.0)
             frame_size = result.get("frame_size") or []
@@ -4287,7 +4295,12 @@ class JaneWindow(QMainWindow):
                     f"Raw OCR: {raw_text or 'no text'}\n"
                     f"Confidence: {confidence:.3f}\n"
                     f"Frame: {frame_text}\n"
-                    f"OCR crop: {roi_text}"
+                    f"OCR crop: {roi_text}\n"
+                    + (
+                        "Automatic OCR retries paused after this engine error. "
+                        "Stop and restart monitoring after fixing dependencies."
+                        if self._biome_ocr_error_shown else ""
+                    )
                 )
             return
 
@@ -4320,6 +4333,9 @@ class JaneWindow(QMainWindow):
             or self._app_minimized
         ):
             return
+        # Worker-level exceptions are also terminal for this monitoring
+        # session; don't keep respawning a failing OCR worker on the timer.
+        self._biome_ocr_error_shown = True
         if hasattr(self, "current_biome_label"):
             current = self._biome_tracker.current_biome
             prefix = f"BIOME · {current} · " if current else "BIOME · "
