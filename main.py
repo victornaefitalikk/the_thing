@@ -81,7 +81,6 @@ from tools.add_custom_aura_reference import (
 from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
-    detect_virtual_fatal_error,
     detect_virtual_fatal_error_center_color,
 )
 from tools.chromatic_detection import (
@@ -153,68 +152,61 @@ def recognize_chromatic_or_library(
             "_virtual_fatal_error_reference": None,
         }
 
-    if final_check and virtual_fatal.get("white_start"):
-        # Only run the expensive full-frame shape tracker when the cheap
-        # center sampler found a white opening sample. This also prevents a
-        # Chromatic-only reveal from paying the VFE template-matching cost.
-        star_virtual = detect_virtual_fatal_error(
-            frames,
-            frame_timestamps_seconds=frame_times,
-            white_reference=white_reference,
-            include_diagnostics=True,
-        )
-        star_debug = {
-            key: value for key, value in star_virtual.items()
-            if not key.startswith("_")
+    if (
+        final_check
+        and virtual_fatal.get("white_start")
+        and virtual_fatal.get("detected")
+    ):
+        # This capture session only starts after the reveal cutscene gate has
+        # already verified a star silhouette and its backdrop. For VFE, keep
+        # the final rule simple: that verified white opening star followed by
+        # at least two blue/green center samples is enough. Do not run a second,
+        # expensive full-frame template-matching pass here.
+        result = {
+            "name": "Virtual: Fatal Error",
+            "tier": None,
+            "rarity": None,
+            "recognition_basis": "verified_cutscene_white_to_blue_green",
+            "confidence": virtual_fatal.get("confidence", 0.98),
+            "visual_score": virtual_fatal.get("visual_score", 0.98),
+            "stability": virtual_fatal.get("stability", 1.0),
+            "votes": virtual_fatal.get("votes", 0),
+            "samples": virtual_fatal.get("samples", len(frames)),
+            "virtual_sequence": virtual_debug,
+            "_virtual_fatal_error_diagnostics": virtual_debug,
+            "_virtual_fatal_error_star_diagnostics": {
+                "detected": True,
+                "white_start": True,
+                "reason": (
+                    "Star silhouette and backdrop were verified by the "
+                    "reveal cutscene trigger; center sequence confirmed white-to-blue/green."
+                ),
+            },
         }
-        if star_virtual.get("detected") and star_virtual.get("white_start"):
-            result = {
-                "name": "Virtual: Fatal Error",
-                "tier": None,
-                "rarity": None,
-                "recognition_basis": "tracked_white_star_vfe_sequence",
-                "confidence": star_virtual.get("confidence", 0.98),
-                "visual_score": star_virtual.get("confidence", 0.98),
-                "stability": star_virtual.get("green_window_ratio", 1.0),
-                "votes": star_virtual.get("votes", 0),
-                "samples": star_virtual.get("samples", len(frames)),
-                "virtual_sequence": star_debug,
-                "_virtual_fatal_error_diagnostics": virtual_debug,
-                "_virtual_fatal_error_star_diagnostics": star_debug,
-            }
-            if library is not None and library.ready:
-                metadata = next(
-                    (
-                        aura for aura in library.auras
-                        if str(aura.get("name", "")).casefold()
-                        in ("virtual: fatal error", "virtual fatal error")
-                    ),
-                    None,
-                )
-                if metadata is not None:
-                    result["tier"] = metadata.get("tier")
-                    result["rarity"] = metadata.get("rarity")
-            return result
+        if library is not None and library.ready:
+            metadata = next(
+                (
+                    aura for aura in library.auras
+                    if str(aura.get("name", "")).casefold()
+                    in ("virtual: fatal error", "virtual fatal error")
+                ),
+                None,
+            )
+            if metadata is not None:
+                result["tier"] = metadata.get("tier")
+                result["rarity"] = metadata.get("rarity")
+        return result
+    elif final_check and virtual_fatal.get("white_start"):
         virtual_debug = {
             **virtual_debug,
-            "star_shape_check": star_debug,
             "reason": (
-                "center color sequence matched, but no white star silhouette "
-                "was confirmed; VFE rejected"
+                "white opening center star found, but no blue/green samples "
+                "were confirmed in the 7.0–13.2 second window"
             ),
         }
     elif final_check:
-        # A color-only center sweep must not launch full-frame star matching.
         virtual_debug = {
             **virtual_debug,
-            "star_shape_check": {
-                "detected": False,
-                "white_start": False,
-                "reason": (
-                    "skipped because no white center sample was observed "
-                    "during the opening window"
-                ),
-            },
             "reason": (
                 "no white opening sample at the center; VFE sequence not armed"
             ),
@@ -4694,9 +4686,10 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
-        # Keep sampling beyond the initial blue phase so a later green return
-        # is not lost. The verifier's target window ends at 13.2 seconds.
-        target_deadline = self._aura_reveal_started_at + 13.5
+        # Two blue/green samples after the white opening star are enough;
+        # the center phase appears around 8 seconds, so do not keep capturing
+        # until the later optional green return at 11–12 seconds.
+        target_deadline = self._aura_reveal_started_at + 9.5
         self._virtual_fatal_error_deadline = max(
             time.monotonic() + 0.25,
             target_deadline,
