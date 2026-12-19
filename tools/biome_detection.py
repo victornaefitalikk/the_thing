@@ -369,6 +369,7 @@ def detect_biome_from_frame(
     frame_rgb: np.ndarray,
     *,
     engine=None,
+    include_preview: bool = False,
 ) -> dict:
     """Read the bracketed biome label from an enlarged lower-left RGB crop."""
     result = {
@@ -391,9 +392,12 @@ def detect_biome_from_frame(
         result["reason"] = "No usable Roblox frame or crop for biome detection."
         return result
     result["roi_size"] = [int(roi.shape[1]), int(roi.shape[0])]
-    result["ocr_preview"] = roi.copy()
+    if include_preview:
+        # The OCR input itself can also be used for the preview; avoid a
+        # second full crop copy when the live preview is closed.
+        result["ocr_preview"] = roi
 
-    if isinstance(frame_rgb, np.ndarray) and frame_rgb.ndim == 3:
+    if include_preview and isinstance(frame_rgb, np.ndarray) and frame_rgb.ndim == 3:
         height, width = frame_rgb.shape[:2]
         left = int(round(width * _BIOME_ROI_LEFT))
         right = int(round(width * _BIOME_ROI_RIGHT))
@@ -423,9 +427,10 @@ def detect_biome_from_frame(
             255,
             cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
         )
-        binary_preview = cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR)
-        result["binary_preview"] = binary_preview.copy()
-        ocr_inputs.append(binary_preview)
+        binary_ocr_image = cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR)
+        if include_preview:
+            result["binary_preview"] = binary_ocr_image.copy()
+        ocr_inputs.append(binary_ocr_image)
     except Exception as exc:
         result["reason"] = f"OCR initialization failed: {exc}"[:220]
         return result
@@ -441,8 +446,11 @@ def detect_biome_from_frame(
                 use_rec=True,
             )
         except Exception as exc:
+            # A model/runtime exception is not an alternate-image miss.
+            # Retrying the same broken engine on a second image can repeatedly
+            # allocate native inference state without producing new evidence.
             result["reason"] = f"OCR inference failed: {exc}"[:220]
-            continue
+            break
 
         texts = getattr(output, "txts", None)
         scores = getattr(output, "scores", None)
