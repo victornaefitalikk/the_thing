@@ -94,8 +94,11 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertFalse(
             classify_breakthrough("HELL", True, "HELL")
         )
-        self.assertIsNone(
+        self.assertFalse(
             classify_breakthrough("HELL", False, "RAINY")
+        )
+        self.assertIsNone(
+            classify_breakthrough("HELL", None, "RAINY")
         )
         self.assertIsNone(
             classify_breakthrough(None, True, "RAINY")
