@@ -575,6 +575,46 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(final["detected"], final)
         self.assertGreaterEqual(final["blue_window_samples"], 2)
 
+    def test_center_color_cycle_without_star_silhouette_is_not_vfe(self):
+        colors = []
+        for index in range(210):
+            elapsed = index * 0.05
+            if elapsed < 1.5:
+                colors.append("white")
+            elif elapsed < 7.5:
+                colors.append("red" if int(elapsed / 0.25) % 2 else "blue")
+            elif elapsed <= 9.0:
+                colors.append("blue")
+            else:
+                colors.append("red")
+        frames, times = self._center_vfe_frames(colors)
+
+        # Use a real star template against a circular bright object. Center
+        # color alone must not satisfy the tracked-white-star VFE detector.
+        size = 160
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 67 if index % 2 == 0 else 22
+            points.append([
+                round(size / 2 + radius * np.cos(angle)),
+                round(size / 2 + radius * np.sin(angle)),
+            ])
+        star_template = np.zeros((size, size), dtype=np.uint8)
+        cv2.fillPoly(
+            star_template,
+            [np.asarray(points, dtype=np.int32)],
+            255,
+        )
+        result = detect_virtual_fatal_error(
+            frames,
+            template_images=[("star-shape", star_template)],
+            sample_interval_seconds=0.05,
+        )
+        self.assertFalse(result["white_start"], result)
+        self.assertFalse(result["candidate"], result)
+        self.assertFalse(result["detected"], result)
+
     def test_center_vfe_white_then_green_near_eight_seconds(self):
         colors = []
         for index in range(210):
