@@ -5366,10 +5366,9 @@ class JaneWindow(QMainWindow):
             )
             return
 
-        result["biome_at_roll"] = (
-            self._aura_reveal_biome
-            or self._biome_tracker.current_biome
-        )
+        # If the biome was not yet established when the reveal began,
+        # leave it unknown instead of borrowing a later biome reading.
+        result["biome_at_roll"] = self._aura_reveal_biome
         first_capture = self._first_aura_capture_bytes()
         count = self.record_aura_found(
             result,
@@ -6376,10 +6375,7 @@ class JaneWindow(QMainWindow):
             if "biome_exclusive" in result
             else reference.get("biome_exclusive")
         )
-        biome_at_roll = (
-            result.get("biome_at_roll")
-            or self._biome_tracker.current_biome
-        )
+        biome_at_roll = result.get("biome_at_roll")
         result["native_biome"] = native_biome
         result["biome_exclusive"] = biome_exclusive
         result["biome_at_roll"] = biome_at_roll
