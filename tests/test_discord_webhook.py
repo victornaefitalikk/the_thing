@@ -63,6 +63,24 @@ class DiscordWebhookTests(unittest.TestCase):
         self.assertIn("star-themed", embed["description"])
 
 
+    def test_chromatic_uses_original_paraphrase_for_game_flavor_text(self):
+        embed = build_aura_embed(
+            {"name": "CHROMATIC", "tier": "EXALTED"},
+            {
+                "url": "https://solsrngwiki.com/wiki/chromatic/",
+                "description": "Wiki source text should not override the tailored summary.",
+            },
+        )
+
+        self.assertEqual(
+            embed["description"],
+            "A lively declaration of color and rhythm that refuses to slow down.",
+        )
+        self.assertEqual(
+            embed["url"],
+            "https://solsrngwiki.com/wiki/chromatic/",
+        )
+
     def test_wiki_parser_extracts_preview_description_and_rarity(self):
         html = """
         <html><head>
