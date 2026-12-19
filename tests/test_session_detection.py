@@ -542,6 +542,39 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["blue_window_samples"], 2)
         self.assertGreaterEqual(result["red_window_samples"], 1)
 
+    def test_center_vfe_single_opening_white_sample_defers_chromatic(self):
+        colors = ["white"]
+        for index in range(1, 210):
+            elapsed = index * 0.05
+            if 7.5 <= elapsed <= 9.0:
+                colors.append("blue")
+            else:
+                colors.append(
+                    "red" if int(elapsed / 0.25) % 2 else "blue"
+                )
+        frames, times = self._center_vfe_frames(colors)
+
+        # The opening star may be captured for only one frame. That single
+        # strong center-white sample must still defer an early Chromatic claim.
+        early = detect_virtual_fatal_error_center_color(
+            frames[:90],
+            frame_times=times[:90],
+            final_check=False,
+        )
+        self.assertTrue(early["white_start"], early)
+        self.assertTrue(early["candidate"], early)
+        self.assertFalse(early["detected"], early)
+
+        # VFE is not confirmed by the white frame alone: it still needs the
+        # later blue/green samples in the designated target window.
+        final = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(final["detected"], final)
+        self.assertGreaterEqual(final["blue_window_samples"], 2)
+
     def test_center_vfe_white_then_green_near_eight_seconds(self):
         colors = []
         for index in range(210):
