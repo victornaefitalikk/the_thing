@@ -125,6 +125,17 @@ def recognize_chromatic_or_library(
         include_diagnostics=True,
     )
     if chromatic.get("detected"):
+        if library is not None and library.ready:
+            metadata = next(
+                (
+                    aura for aura in library.auras
+                    if str(aura.get("name", "")).casefold() == "chromatic"
+                ),
+                None,
+            )
+            if metadata is not None:
+                chromatic["tier"] = metadata.get("tier")
+                chromatic["rarity"] = metadata.get("rarity")
         return chromatic
 
     # A partial multi-color sweep must not be mislabeled as a static local aura.
@@ -5279,7 +5290,10 @@ class JaneWindow(QMainWindow):
         chromatic = result.get("_chromatic_diagnostics") or {}
         if (
             not chromatic
-            and result.get("recognition_basis") == "chromatic_star_rgb"
+            and result.get("recognition_basis") in (
+                "chromatic_center_color_sequence",
+                "chromatic_star_rgb",
+            )
         ):
             chromatic = {
                 key: value for key, value in result.items()
