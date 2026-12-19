@@ -85,7 +85,7 @@ Open **Settings → Discord aura notifications**, paste a Discord webhook URL, c
 
 When Jane confirms an aura, the webhook embed includes its name, tier and rarity when available, the best centered star frame selected from the captured reveal, and optional article imagery/description from the [Sol's RNG Wiki](https://solsrngwiki.com/wiki/auras/). Wiki access is optional: if the site is unavailable or an aura page is missing, Jane still sends the recognition and any captured star image. Wiki metadata is retrieved only for a confirmed aura; reference images used by Jane's local recognition library remain local.
 
-Enable **Send a Discord message whenever a new biome appears** in the same Settings section to receive biome-change embeds through the same webhook. Biome alerts use the biome's Wiki preview as the large image, the bundled `biome_icon.png` as the thumbnail, and `anchor_icon.png` in the **Abyssal's Biome Detector** footer. The first biome recognised after monitoring starts is only a baseline and is not sent as a new-biome alert.
+Enable **Send a Discord message whenever a new biome appears** in the same Settings section to receive biome-change embeds through the same webhook. Biome alerts use the biome's Wiki preview as the large image, the bundled `biome_icon.png` as the thumbnail, and `anchor_icon.png` in the **Abyssal's Biome Detector** footer. Known spawn chances, durations and Breakthrough multipliers are included when available; Jane leaves unspecified event/rare-biome values out rather than guessing. The first biome recognised after monitoring starts is only a baseline and is not sent as a new-biome alert.
 
 ## Local-only library
 
