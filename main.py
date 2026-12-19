@@ -3639,6 +3639,9 @@ class JaneWindow(QMainWindow):
         self._detection_debug_frames.clear()
         self._detection_debug_analysis_frames.clear()
         self._detection_debug_analysis_by_frame.clear()
+        self._detection_debug_result = {}
+        self._detection_debug_vfe = {}
+        self._detection_debug_chromatic = {}
         self._last_biome_ocr_result = None
         self._star_scan_baseline_frame = None
         self._last_roll_ui_frame = None
@@ -3651,12 +3654,15 @@ class JaneWindow(QMainWindow):
                 label.clear()
 
         self.biome_thread_pool.clear()
-        self.capture_thread_pool.clear()
         self.thread_pool.clear()
+        # Keep capture_thread_pool intact: stop_monitoring queued the DXcam
+        # release worker there, and clearing the pool could discard that cleanup.
         if self.ambient_background is not None:
             self.ambient_background._ambient_base_cache.clear()
             self.ambient_background._sunlight_layer_cache.clear()
             self.ambient_background._bubble_scaled_cache.clear()
+            self.ambient_background._bubble_particles.clear()
+            self.ambient_background._fish_particles.clear()
             self.ambient_background._abyssal_afterimages.clear()
         gc.collect()
 
