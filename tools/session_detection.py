@@ -916,7 +916,8 @@ def detect_virtual_fatal_error_center_color(
         "target_window_samples": 0,
         "target_color_samples": 0,
         "target_color_ratio": 0.0,
-        "target_window_seconds": [7.0, 13.2],
+        "target_window_seconds": None,
+        "white_start_seconds": None,
         "white_to_green_rgb_shift": 0.0,
         "white_rgb": None,
         "target_rgb": None,
@@ -926,7 +927,7 @@ def detect_virtual_fatal_error_center_color(
             "center_patch": "fixed center · same patch as reveal trigger",
             "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.75],
-            "target_window_seconds": [7.0, 13.2],
+            "blue_change_delay_seconds": [5.5, 8.5],
             "minimum_blue_or_green_samples": 2,
             "minimum_center_coverage": 0.06,
         },
@@ -1031,16 +1032,33 @@ def detect_virtual_fatal_error_center_color(
     white_start = len(opening_white) >= minimum_white_samples
     result["white_start"] = bool(white_start)
 
+    # Anchor the delay to the actual first white-star sample, not to the
+    # beginning of capture. A white star only arms VFE; it must never confirm
+    # the aura. Look for the later blue/green change roughly six seconds after
+    # that white frame, allowing for slow screenshot delivery.
+    white_start_seconds = (
+        float(opening_white[0]["elapsed_seconds"])
+        if opening_white else None
+    )
+    target_start = (
+        white_start_seconds + 5.5
+        if white_start_seconds is not None else float("inf")
+    )
+    target_end = (
+        white_start_seconds + 8.5
+        if white_start_seconds is not None else float("-inf")
+    )
     target = [
         item for item in observations
-        if 7.0 <= item["elapsed_seconds"] <= 13.2
+        if target_start <= item["elapsed_seconds"] <= target_end
     ]
-    # Once a genuine white opening star has been seen, two blue/green samples
-    # from the same centered star in the later phase are enough. Green is not
-    # mandatory: the real sequence can still be blue when capture is slow.
     blue = [item for item in target if item["color"] == "blue"]
     green = [item for item in target if item["color"] == "green"]
-    red = [item for item in target if item["color"] == "red"]
+    red = [item for item in observations if (
+        white_start_seconds is not None
+        and white_start_seconds <= item["elapsed_seconds"] <= target_end
+        and item["color"] == "red"
+    )]
     target_colors = blue + green
     target_ratio = (
         len(target_colors) / len(target)
@@ -1067,6 +1085,11 @@ def detect_virtual_fatal_error_center_color(
     )
 
     result.update({
+        "white_start_seconds": white_start_seconds,
+        "target_window_seconds": (
+            [round(target_start, 3), round(target_end, 3)]
+            if white_start_seconds is not None else None
+        ),
         "blue_window_samples": len(blue),
         "green_window_samples": len(green),
         "red_window_samples": len(red),
@@ -1100,7 +1123,8 @@ def detect_virtual_fatal_error_center_color(
             "votes": len(target_colors),
             "reason": (
                 "white opening star followed by "
-                f"{len(blue)} blue and {len(green)} green samples in the 7.0–13.2 second window"
+                f"{len(blue)} blue and {len(green)} green samples "
+                f"{5.5:.1f}–{8.5:.1f} seconds after the white star"
             ),
         })
     elif not white_start:
@@ -1109,12 +1133,12 @@ def detect_virtual_fatal_error_center_color(
         )
     elif final_check:
         result["reason"] = (
-            "white opening star confirmed, but fewer than two blue/green "
-            "samples were captured in the 7.0–13.2 second window"
+            "white star found; waiting for the blue/green change 5.5–8.5 "
+            "seconds after that exact white frame"
         )
     else:
         result["reason"] = (
-            "white opening star confirmed; waiting for blue/green near 8 seconds"
+            "white star found; waiting about 6 seconds for blue/green"
         )
     return result
 
