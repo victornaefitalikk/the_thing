@@ -7,15 +7,20 @@ recognized star, this tool stores:
 - a padded crop centered on the detected star.
 
 Only the extracted reference images and their local provenance metadata remain.
+
+ZIP archives are accepted; nested folder names are used to label generic animation.mp4 files.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import shutil
 import sys
+import tempfile
+import zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import cv2
 import numpy as np
@@ -29,6 +34,8 @@ except ImportError:  # Running as a standalone script from the tools directory.
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LIBRARY = ROOT / "assets" / "aura_library"
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mkv", ".avi", ".mov"}
+GENERIC_VIDEO_STEMS = {"animation", "video", "clip", "recording"}
+MAX_ARCHIVE_VIDEO_BYTES = 256 * 1024 * 1024
 SCAN_START_SECONDS = 1.5
 SCAN_END_SECONDS = 14.0
 SAMPLE_INTERVAL_SECONDS = 0.20
@@ -50,9 +57,28 @@ def clean_aura_name(file_stem: str) -> str:
     return value or "Unknown Aura"
 
 
+def source_video_name(video_path: Path) -> str:
+    """Return a stable source label, including its folder for generic filenames."""
+    if (
+        video_path.stem.casefold() in GENERIC_VIDEO_STEMS
+        and video_path.parent.name
+    ):
+        return f"{video_path.parent.name}/{video_path.name}"
+    return video_path.name
+
+
 def resolve_aura(video_path: Path) -> dict:
-    """Use only the selected local filename as the aura label."""
-    name = clean_aura_name(video_path.stem)
+    """Use the filename, or its parent folder for generic animation names."""
+    label = video_path.stem
+    use_parent = (
+        label.casefold() in GENERIC_VIDEO_STEMS
+        and video_path.parent.name
+    )
+    if use_parent:
+        label = video_path.parent.name
+    name = clean_aura_name(label)
+    if use_parent:
+        name = name.title()
     return {"name": name, "slug": safe_slug(name), "tier": None, "rarity": None}
 
 
@@ -239,8 +265,8 @@ def save_reference_images(
 
     # A stable prefix makes repeat imports replace the old records rather than
     # creating a new set of duplicate references every time.
-    source_slug = safe_slug(video_path.stem)
-    source_name = video_path.name
+    source_name = source_video_name(video_path)
+    source_slug = safe_slug(source_name.replace("/", "-"))
 
     # Remove prior catalog references produced from this same source file.
     aura["images"] = [
@@ -431,6 +457,83 @@ def import_videos(video_paths: list[Path], library_dir: Path) -> dict:
     }
 
 
+def expand_video_sources(
+    source_paths: list[Path],
+    extraction_root: Path,
+) -> list[Path]:
+    """Expand ZIP inputs into a temporary folder while preserving aura folders."""
+    extraction_root.mkdir(parents=True, exist_ok=True)
+    video_paths: list[Path] = []
+
+    for source_index, source_path in enumerate(source_paths):
+        if source_path.suffix.casefold() != ".zip":
+            video_paths.append(source_path)
+            continue
+
+        archive_root = extraction_root / f"archive_{source_index:02d}"
+        archive_root.mkdir(parents=True, exist_ok=True)
+        found = 0
+        with zipfile.ZipFile(source_path, "r") as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+
+                raw_name = info.filename
+                member = PurePosixPath(raw_name)
+                # Do not let ZIP paths escape the temporary extraction folder.
+                if (
+                    not raw_name
+                    or "\\" in raw_name
+                    or "\x00" in raw_name
+                    or member.is_absolute()
+                    or not member.parts
+                    or ".." in member.parts
+                    or member.parts[0].endswith(":")
+                ):
+                    continue
+                if Path(member.name).suffix.casefold() not in VIDEO_EXTENSIONS:
+                    continue
+                if info.file_size > MAX_ARCHIVE_VIDEO_BYTES:
+                    print(
+                        f"Skipped oversized video in {source_path.name}: {member.name}",
+                        flush=True,
+                    )
+                    continue
+
+                destination = archive_root.joinpath(*member.parts)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(info, "r") as archive_file:
+                    with destination.open("wb") as output_file:
+                        shutil.copyfileobj(archive_file, output_file)
+                video_paths.append(destination)
+                found += 1
+
+        print(
+            f"{source_path.name}: found {found} supported video(s).",
+            flush=True,
+        )
+
+    return video_paths
+
+
+def import_sources(source_paths: list[Path], library_dir: Path) -> dict:
+    """Import individual videos and/or videos found inside ZIP archives."""
+    with tempfile.TemporaryDirectory(prefix="jane-aura-import-") as temporary:
+        video_paths = expand_video_sources(
+            source_paths,
+            Path(temporary),
+        )
+        if not video_paths:
+            print("No supported cutscene videos were found.", flush=True)
+            return {
+                "videos": 0,
+                "star_frames": 0,
+                "images_saved": 0,
+                "errors": 0,
+            }
+        return import_videos(video_paths, library_dir)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("videos", nargs="+", type=Path)
@@ -442,7 +545,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        result = import_videos(args.videos, args.library_dir)
+        result = import_sources(args.videos, args.library_dir)
     except Exception as exc:
         print(f"Cutscene import failed: {exc}", file=sys.stderr, flush=True)
         return 1

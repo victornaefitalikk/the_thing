@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,7 +11,9 @@ from tools.import_cutscene_videos import (
     save_reference_images,
     choose_spaced_hits,
     clean_aura_name,
+    expand_video_sources,
     resolve_aura,
+    source_video_name,
 )
 
 
@@ -26,6 +29,42 @@ class CutsceneImportTests(unittest.TestCase):
         self.assertEqual(metadata["name"], "Overseer")
         self.assertEqual(metadata["tier"], None)
         self.assertEqual(metadata["rarity"], None)
+
+    def test_generic_animation_uses_parent_folder_for_aura_and_source_name(self):
+        video = Path("Auras/Arcane_Dark/animation.mp4")
+        metadata = resolve_aura(video)
+        self.assertEqual(metadata["name"], "Arcane Dark")
+        self.assertEqual(source_video_name(video), "Arcane_Dark/animation.mp4")
+
+    def test_zip_archive_extracts_nested_videos_and_ignores_other_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive_path = root / "Auras.zip"
+            extraction_root = root / "extracted"
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr(
+                    "Auras/Arcane_Dark/animation.mp4",
+                    b"dark video bytes",
+                )
+                archive.writestr(
+                    "Auras/Plasma/animation.mp4",
+                    b"plasma video bytes",
+                )
+                archive.writestr("Auras/Plasma/context.png", b"not a video")
+                archive.writestr("../escaped.mp4", b"unsafe path")
+
+            videos = expand_video_sources([archive_path], extraction_root)
+
+            self.assertEqual(len(videos), 2)
+            self.assertEqual(
+                {video.parent.name for video in videos},
+                {"Arcane_Dark", "Plasma"},
+            )
+            self.assertFalse((root / "escaped.mp4").exists())
+            self.assertEqual(
+                {video.read_bytes() for video in videos},
+                {b"dark video bytes", b"plasma video bytes"},
+            )
 
     def test_video_without_star_contour_still_yields_context_frames(self):
         class FakeCapture:

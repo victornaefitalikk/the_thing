@@ -3289,7 +3289,7 @@ class JaneWindow(QMainWindow):
 
         video_paths, _selected_filter = QFileDialog.getOpenFileNames(
             self,
-            "Select local cutscene videos",
+            "Select local cutscene videos or a ZIP archive",
             str(
                 Path.home() / "Downloads"
                 if (Path.home() / "Downloads").is_dir()
@@ -3297,6 +3297,7 @@ class JaneWindow(QMainWindow):
             ),
             (
                 "Video files (*.mp4 *.webm *.mkv *.avi *.mov);;"
+                "ZIP archives (*.zip);;"
                 "All files (*)"
             ),
         )
