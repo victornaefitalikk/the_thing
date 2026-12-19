@@ -54,6 +54,45 @@ def make_frames(colors):
     return frames
 
 
+def make_collection_menu_frames(colors):
+    """Model the dark Sol's RNG Aura Collections page and its animated preview."""
+    frames = []
+    for color in colors:
+        frame = np.full((360, 640, 3), 12, dtype=np.uint8)
+        cv2.circle(frame, (320, 178), 22, color, -1, cv2.LINE_AA)
+        cv2.ellipse(frame, (320, 217), (82, 10), 0, 0, 360, (135, 135, 135), -1)
+        cv2.fillPoly(
+            frame,
+            [np.asarray([[245, 218], [395, 218], [360, 236], [280, 236]], dtype=np.int32)],
+            (80, 80, 80),
+        )
+        cv2.rectangle(frame, (0, 0), (120, 359), (8, 8, 8), -1)
+        cv2.rectangle(frame, (0, 0), (120, 359), (160, 160, 160), 1)
+        cv2.putText(
+            frame, "Collections", (4, 22), cv2.FONT_HERSHEY_SIMPLEX,
+            0.36, (230, 230, 230), 1, cv2.LINE_AA,
+        )
+        for y, label in zip(
+            range(45, 350, 25),
+            ["Locked", "Sirius", "Terrors", "Chromatic", "Plasma",
+             "Aviator", "Blizzard", "Entropy", "Ethereal", "Locked"],
+        ):
+            cv2.putText(
+                frame, label, (5, y), cv2.FONT_HERSHEY_SIMPLEX,
+                0.30, (205, 205, 205), 1, cv2.LINE_AA,
+            )
+            cv2.line(frame, (0, y + 7), (120, y + 7), (75, 75, 75), 1)
+        cv2.rectangle(frame, (520, 65), (639, 295), (8, 8, 8), -1)
+        cv2.rectangle(frame, (520, 65), (639, 295), (140, 140, 140), 1)
+        for y in range(90, 280, 24):
+            cv2.putText(
+                frame, "Details", (527, y), cv2.FONT_HERSHEY_SIMPLEX,
+                0.28, (210, 210, 210), 1, cv2.LINE_AA,
+            )
+        frames.append(frame)
+    return frames
+
+
 class StarInspectorOverlayTests(unittest.TestCase):
     @patch("tools.chromatic_detection._sample_star_rgb")
     @patch("tools.chromatic_detection._make_star_mask")
@@ -527,6 +566,26 @@ class ChromaticDetectionTests(unittest.TestCase):
             minimum_template_score=0.20,
         )
         self.assertIsNone(result)
+
+    def test_center_color_sequence_rejects_collection_menu_preview(self):
+        hues = range(0, 72, 4)
+        colors = [
+            tuple(int(value) for value in cv2.cvtColor(
+                np.uint8([[[hue, 255, 255]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0])
+            for hue in hues
+        ]
+        frames = make_collection_menu_frames(colors)
+        result = detect_chromatic_center_color(
+            frames,
+            include_diagnostics=True,
+        )
+
+        self.assertFalse(result["detected"], result)
+        self.assertFalse(result["chromatic_candidate"], result)
+        self.assertEqual(result["center_color_samples"], 0)
+        self.assertFalse(result["cutscene_obscuration"]["detected"])
 
     def test_center_color_sequence_detects_chromatic_without_template(self):
         hues = range(0, 72, 4)
