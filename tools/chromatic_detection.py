@@ -1376,12 +1376,10 @@ def detect_chromatic_center_color(
         _hue_distance(first, second)
         for first, second in zip(hues, hues[1:])
     ]
-    hue_change = max(
-        (_hue_distance(first, second)
-         for index, first in enumerate(hues)
-         for second in hues[index + 1:]),
-        default=0.0,
-    )
+    hue_array = np.asarray(hues, dtype=np.float32)
+    hue_differences = np.abs(hue_array[:, None] - hue_array[None, :])
+    hue_differences = np.minimum(hue_differences, 180.0 - hue_differences)
+    hue_change = float(np.max(hue_differences)) if hue_differences.size else 0.0
     hue_span = _circular_hue_span(hues)
     hue_motion = float(sum(hue_steps))
     sequential_hue_steps = sum(1 for step in hue_steps if step >= 2.0)
@@ -1399,19 +1397,19 @@ def detect_chromatic_center_color(
         np.diff(chromaticity, axis=0),
         axis=1,
     )
-    rgb_color_shift = max(
-        (float(np.linalg.norm(first - second))
-         for index, first in enumerate(chromaticity)
-         for second in chromaticity[index + 1:]),
-        default=0.0,
+    chroma_differences = (
+        chromaticity[:, None, :] - chromaticity[None, :, :]
+    )
+    rgb_color_shift = (
+        float(np.max(np.linalg.norm(chroma_differences, axis=2)))
+        if chroma_differences.size else 0.0
     )
     rgb_color_path = float(np.sum(rgb_chroma_steps))
     rgb_color_steps = int(np.count_nonzero(rgb_chroma_steps >= 8.0))
-    rgb_change = max(
-        (float(np.linalg.norm(first - second))
-         for index, first in enumerate(rgb_values)
-         for second in rgb_values[index + 1:]),
-        default=0.0,
+    rgb_differences = rgb_values[:, None, :] - rgb_values[None, :, :]
+    rgb_change = (
+        float(np.max(np.linalg.norm(rgb_differences, axis=2)))
+        if rgb_differences.size else 0.0
     )
     median_saturation = float(np.median([
         item["saturation"] for item in observations
