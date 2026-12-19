@@ -4070,16 +4070,46 @@ class JaneWindow(QMainWindow):
         biome = result.get("biome")
         if biome not in BIOME_NAMES:
             self._biome_tracker.reset_pending()
-            reason = str(result.get("reason") or "")
-            if (
-                "OCR is not installed" in reason
-                and not self._biome_ocr_error_shown
-            ):
-                self._biome_ocr_error_shown = True
-                if hasattr(self, "current_biome_label"):
-                    self.current_biome_label.setText(
-                        "Biome: OCR missing · install requirements.txt"
+            reason = str(result.get("reason") or "Unknown OCR result")
+            raw_text = " ".join(str(result.get("raw_text") or "").split())
+            confidence = float(result.get("confidence") or 0.0)
+            frame_size = result.get("frame_size") or []
+            roi_size = result.get("roi_size") or []
+            frame_text = (
+                f"{frame_size[0]}×{frame_size[1]}"
+                if len(frame_size) >= 2 else "unknown"
+            )
+            roi_text = (
+                f"{roi_size[0]}×{roi_size[1]}"
+                if len(roi_size) >= 2 else "unknown"
+            )
+
+            if "OCR is not installed" in reason:
+                display_text = "BIOME · OCR missing · install requirements"
+            elif "initialization failed" in reason.casefold():
+                display_text = "BIOME · OCR initialization error"
+            elif "inference failed" in reason.casefold():
+                display_text = "BIOME · OCR inference error"
+            elif raw_text:
+                display_text = f"BIOME · unread label: {raw_text[:32]}"
+            else:
+                display_text = "BIOME · no label text detected"
+
+            if hasattr(self, "current_biome_label"):
+                if self._biome_tracker.current_biome:
+                    display_text = (
+                        f"BIOME · {self._biome_tracker.current_biome} "
+                        f"· latest read failed"
                     )
+                self.current_biome_label.setText(display_text)
+                self.current_biome_label.setToolTip(
+                    f"Biome OCR diagnostics\n"
+                    f"Reason: {reason}\n"
+                    f"Raw OCR: {raw_text or 'no text'}\n"
+                    f"Confidence: {confidence:.3f}\n"
+                    f"Frame: {frame_text}\n"
+                    f"OCR crop: {roi_text}"
+                )
             return
 
         self._last_biome_read_at = time.monotonic()
@@ -4111,9 +4141,14 @@ class JaneWindow(QMainWindow):
             or self._app_minimized
         ):
             return
-        if hasattr(self, "current_biome_label") and not self._biome_tracker.current_biome:
+        if hasattr(self, "current_biome_label"):
+            current = self._biome_tracker.current_biome
+            prefix = f"BIOME · {current} · " if current else "BIOME · "
             self.current_biome_label.setText(
-                "Biome: detector error · " + str(message or "unknown error")[:90]
+                prefix + "detector worker error"
+            )
+            self.current_biome_label.setToolTip(
+                "Biome detector worker failed: " + str(message or "unknown error")
             )
 
     def queue_discord_biome_notification(self, biome_name):
