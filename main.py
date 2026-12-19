@@ -2031,6 +2031,7 @@ class JaneWindow(QMainWindow):
         self._star_cutscene_streak = 0
         self._star_cutscene_misses = 0
         self._star_cutscene_latched = False
+        self._star_detection_status = "Star scanner: not started."
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
@@ -2502,6 +2503,17 @@ class JaneWindow(QMainWindow):
     def set_monitor_status(self, message):
         self.monitor_status_label.setText(message)
 
+    def set_star_detection_status(self, message):
+        """Keep the latest star-cutscene event visible independently of aura results."""
+        self._star_detection_status = str(message)
+        for label_name in (
+            "star_detection_status_label",
+            "debugger_star_status_label",
+        ):
+            label = getattr(self, label_name, None)
+            if label is not None:
+                label.setText(self._star_detection_status)
+
     def inspect_star_now(self):
         """Capture one Roblox frame and show what the star matcher sees."""
         window_handle, _title = find_roblox_window()
@@ -2688,6 +2700,9 @@ class JaneWindow(QMainWindow):
         self._last_star_scan_processed_sequence = 0
         self.aura_capture_timer.stop()
         self.update_start_button()
+        self.set_star_detection_status(
+            "STAR SCAN ACTIVE · waiting for the reveal star."
+        )
         self.set_monitor_status("Looking for the Roblox window…")
         self.star_scan_capture_timer.start()
         self.capture_star_scan_frame()
@@ -3011,6 +3026,15 @@ class JaneWindow(QMainWindow):
                 self._last_roll_ui_frame = None
                 score = round(float(star.get("template_score") or 0.0) * 100)
                 dark = round(float(star.get("dark_ratio") or 0.0) * 100)
+                box = star.get("box")
+                box_text = (
+                    " · box " + ", ".join(str(int(value)) for value in box)
+                    if box is not None else ""
+                )
+                self.set_star_detection_status(
+                    f"STAR DETECTED · {star.get('template', 'Sol')} template "
+                    f"{score}% · dark backdrop {dark}%{box_text}"
+                )
 
                 # Color is captured only after the cheap grayscale star +
                 # backdrop test passes twice. This keeps routine monitoring
@@ -4652,6 +4676,9 @@ class JaneWindow(QMainWindow):
         activity_title.setObjectName("CardTitle")
         activity_hint = QLabel("Aura reveals confirmed by repeated visual checks.")
         activity_hint.setObjectName("Muted")
+        self.star_detection_status_label = QLabel(self._star_detection_status)
+        self.star_detection_status_label.setObjectName("EyebrowAccent")
+        self.star_detection_status_label.setWordWrap(True)
         self.aura_result_label = QLabel("No aura reveals analyzed yet")
         self.aura_result_label.setObjectName("EmptyState")
         self.aura_result_label.setWordWrap(True)
@@ -4661,6 +4688,7 @@ class JaneWindow(QMainWindow):
 
         activity_layout.addWidget(activity_title)
         activity_layout.addWidget(activity_hint)
+        activity_layout.addWidget(self.star_detection_status_label)
         activity_layout.addWidget(self.aura_result_label, 1)
         activity_layout.addWidget(self.overview_aura_library_status_label)
 
@@ -5069,6 +5097,9 @@ class JaneWindow(QMainWindow):
         self.debugger_status_label = QLabel(self._detection_debug_status)
         self.debugger_status_label.setObjectName("SmallMuted")
         self.debugger_status_label.setWordWrap(True)
+        self.debugger_star_status_label = QLabel(self._star_detection_status)
+        self.debugger_star_status_label.setObjectName("EyebrowAccent")
+        self.debugger_star_status_label.setWordWrap(True)
 
         counts = QHBoxLayout()
         self.debugger_capture_count = QLabel("0 captured frames")
@@ -5085,6 +5116,7 @@ class JaneWindow(QMainWindow):
 
         controls_layout.addLayout(top)
         controls_layout.addWidget(self.debugger_status_label)
+        controls_layout.addWidget(self.debugger_star_status_label)
         controls_layout.addLayout(counts)
         layout.addWidget(controls)
 
