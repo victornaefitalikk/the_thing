@@ -251,7 +251,7 @@ def match_biome_text(text: str) -> str | None:
 
 
 def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
-    """Crop the lower-right status region; avoid processing the entire game frame."""
+    """Crop and enlarge the lower-right biome label for reliable small-text OCR."""
     if (
         not isinstance(frame_rgb, np.ndarray)
         or frame_rgb.size == 0
@@ -264,33 +264,60 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     if width < 64 or height < 64:
         return None
 
-    # Keep the crop tight to the persistent lower-right label and the
-    # GLITCHED server-info notice; ignore the rest of the Roblox HUD.
-    left = int(round(width * 0.56))
-    top = int(round(height * 0.66))
+    # The biome label is a single bracketed line in the bottom-right HUD.
+    # Keep a generous horizontal margin for long labels such as
+    # [THE RADIANT FOREST], but discard most of the unrelated game screen.
+    left = int(round(width * 0.50))
+    top = int(round(height * 0.72))
     crop = np.ascontiguousarray(frame_rgb[top:height, left:width, :3])
     if crop.size == 0:
         return None
 
-    # The game's label uses small stylized text on a dark background. CLAHE
-    # improves local contrast while the small crop keeps OCR inexpensive.
     gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
     gray = cv2.createCLAHE(
-        clipLimit=2.0,
-        tileGridSize=(4, 4),
+        clipLimit=2.5,
+        tileGridSize=(6, 6),
     ).apply(gray)
 
-    # Normalize text height across 720p, 1080p and larger captures.
-    # The ROI is small and this runs only once every couple of seconds.
-    scale = min(1.12, max(1.0, 420.0 / max(1, gray.shape[0])))
+    # Enlarge the label area before RapidOCR's detector sees it. The OCR
+    # detector itself normalizes the short side to its configured minimum,
+    # so targeting 560 px here gives small 720p/1080p HUD text useful scale
+    # without creating a needlessly huge image.
+    target_short_side = 560.0
+    scale = min(3.0, max(1.0, target_short_side / max(1, min(gray.shape[:2]))))
     if scale > 1.01:
         gray = cv2.resize(
             gray,
-            (max(1, int(round(gray.shape[1] * scale))),
-             max(1, int(round(gray.shape[0] * scale)))),
+            (
+                max(1, int(round(gray.shape[1] * scale))),
+                max(1, int(round(gray.shape[0] * scale))),
+            ),
             interpolation=cv2.INTER_CUBIC,
         )
+
     return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+
+
+def _ocr_engine_params() -> dict:
+    """Return a lightweight English OCR configuration for biome labels."""
+    return {
+        "Det.engine_type": "onnxruntime",
+        "Det.lang_type": "en",
+        "Det.model_type": "small",
+        "Det.ocr_version": "PP-OCRv6",
+        "Det.thresh": 0.25,
+        "Det.box_thresh": 0.35,
+        "Det.unclip_ratio": 1.8,
+        "Det.use_dilation": True,
+        "Rec.engine_type": "onnxruntime",
+        "Rec.lang_type": "en",
+        "Rec.model_type": "small",
+        "Rec.ocr_version": "PP-OCRv6",
+        "Global.max_side_len": 2000,
+        "Global.log_level": "error",
+        "EngineConfig.onnxruntime.intra_op_num_threads": 1,
+        "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+    }
 
 
 def _get_ocr_engine():
@@ -306,13 +333,7 @@ def _get_ocr_engine():
                     "Biome OCR is not installed. Run: "
                     "python -m pip install -r requirements.txt"
                 ) from exc
-            _OCR_ENGINE = RapidOCR(
-                params={
-                    "EngineConfig.onnxruntime.intra_op_num_threads": 1,
-                    "EngineConfig.onnxruntime.inter_op_num_threads": 1,
-                    "Global.log_level": "error",
-                }
-            )
+            _OCR_ENGINE = RapidOCR(params=_ocr_engine_params())
     return _OCR_ENGINE
 
 
@@ -321,7 +342,7 @@ def detect_biome_from_frame(
     *,
     engine=None,
 ) -> dict:
-    """Read and resolve the biome label from a captured RGB Roblox frame."""
+    """Read the bracketed biome label from an enlarged lower-right RGB crop."""
     result = {
         "biome": None,
         "raw_text": "",
@@ -335,41 +356,80 @@ def detect_biome_from_frame(
 
     try:
         ocr_engine = engine if engine is not None else _get_ocr_engine()
-        output = ocr_engine(roi, use_det=True, use_cls=False, use_rec=True)
+
+        # First try the contrast-enhanced grayscale crop. If that does not
+        # identify a known label, retry a polarity-normalized binary image.
+        # This helps when the HUD text is thin/bright on a dark background.
+        ocr_inputs = [roi]
+        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+        _threshold, binary = cv2.threshold(
+            gray,
+            0,
+            255,
+            cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
+        )
+        ocr_inputs.append(cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR))
     except Exception as exc:
         result["reason"] = str(exc)[:220]
         return result
 
-    texts = getattr(output, "txts", None)
-    scores = getattr(output, "scores", None)
-    if texts is None and isinstance(output, dict):
-        texts = output.get("txts") or output.get("texts")
-        scores = output.get("scores")
-    if not texts:
-        return result
+    best_raw_text = ""
+    best_confidence = 0.0
+    for ocr_image in ocr_inputs:
+        try:
+            output = ocr_engine(
+                ocr_image,
+                use_det=True,
+                use_cls=False,
+                use_rec=True,
+            )
+        except Exception as exc:
+            result["reason"] = str(exc)[:220]
+            continue
 
-    raw_text = " ".join(str(item) for item in texts if item)
-    confidence_values = []
-    if scores:
-        for value in scores:
-            try:
-                confidence_values.append(float(value))
-            except (TypeError, ValueError):
-                continue
-    confidence = (
-        float(sum(confidence_values) / len(confidence_values))
-        if confidence_values else 0.0
-    )
-    biome = match_biome_text(raw_text)
-    result.update({
-        "biome": biome,
-        "raw_text": raw_text[:240],
-        "confidence": confidence,
-        "reason": (
-            f"Detected {biome} from the lower-right biome label."
-            if biome else "OCR ran, but no known biome label was recognized."
-        ),
-    })
+        texts = getattr(output, "txts", None)
+        scores = getattr(output, "scores", None)
+        if texts is None and isinstance(output, dict):
+            texts = output.get("txts") or output.get("texts")
+            scores = output.get("scores")
+        if not texts:
+            continue
+
+        raw_text = " ".join(str(item) for item in texts if item)
+        confidence_values = []
+        if scores:
+            for value in scores:
+                try:
+                    confidence_values.append(float(value))
+                except (TypeError, ValueError):
+                    continue
+        confidence = (
+            float(sum(confidence_values) / len(confidence_values))
+            if confidence_values else 0.0
+        )
+
+        biome = match_biome_text(raw_text)
+        if biome:
+            result.update({
+                "biome": biome,
+                "raw_text": raw_text[:240],
+                "confidence": confidence,
+                "reason": (
+                    f"Detected [{biome}] from the enlarged lower-right biome label."
+                ),
+            })
+            return result
+
+        if raw_text and (not best_raw_text or confidence > best_confidence):
+            best_raw_text = raw_text
+            best_confidence = confidence
+
+    if best_raw_text:
+        result["raw_text"] = best_raw_text[:240]
+        result["confidence"] = best_confidence
+        result["reason"] = (
+            "OCR read the lower-right area but did not match a bracketed known biome."
+        )
     return result
 
 
