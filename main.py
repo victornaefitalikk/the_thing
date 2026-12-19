@@ -780,7 +780,7 @@ class StatusPulseIndicator(QWidget):
 
 
 class MotionButton(QPushButton):
-    """Button with animated icon scaling and a soft purple hover/press glow."""
+    """Lightweight button with animated icon scaling on hover and press."""
 
     def __init__(self, label="", parent=None):
         super().__init__(label, parent)
@@ -954,6 +954,8 @@ class AmbientBackground(QWidget):
         self._abyssal_shard_center_offset = 0.0
         self._abyssal_scaled_size = (0, 0)
         self._abyssal_afterimages = []
+        self._ambient_base_cache_key = None
+        self._ambient_base_cache = QPixmap()
         self._abyssal_afterimage_spawn_elapsed = 0.0
 
         # Only one fish swims through the scene at a time. A small minority
@@ -1338,6 +1340,126 @@ class AmbientBackground(QWidget):
             return
         super().mousePressEvent(event)
 
+    def _draw_cached_ambient_base(
+        self,
+        painter,
+        width,
+        height,
+        daylight,
+        warmth,
+    ):
+        """Draw a cached static water-gradient layer; rebuild only on changes."""
+        device_ratio = max(0.5, float(self.devicePixelRatioF()))
+        cache_key = (
+            width,
+            height,
+            round(device_ratio, 3),
+            round(daylight, 4),
+            round(warmth, 4),
+        )
+        if cache_key != self._ambient_base_cache_key:
+            cache = QPixmap(
+                max(1, round(width * device_ratio)),
+                max(1, round(height * device_ratio)),
+            )
+            cache.setDevicePixelRatio(device_ratio)
+            cache.fill(Qt.transparent)
+            base_painter = QPainter(cache)
+            bounds = QRectF(0.0, 0.0, float(width), float(height))
+
+            if daylight > 0.02:
+                base_color = _mix_color(
+                    QColor("#020d18"),
+                    QColor("#082536"),
+                    daylight,
+                )
+                base_color = _mix_color(
+                    base_color,
+                    QColor("#183b45"),
+                    warmth * 0.48,
+                )
+                base_painter.fillRect(bounds, base_color)
+
+                glow = QRadialGradient(
+                    QPointF(width * 0.76, height * 0.13),
+                    max(width, height) * 0.88,
+                )
+                glow.setColorAt(
+                    0.0,
+                    QColor(62, 177, 205, round(35 + 23 * daylight)),
+                )
+                glow.setColorAt(
+                    0.46,
+                    QColor(29, 125, 162, round(18 + 16 * daylight)),
+                )
+                glow.setColorAt(1.0, QColor(29, 145, 190, 0))
+                base_painter.fillRect(bounds, glow)
+
+                lower = QRadialGradient(
+                    QPointF(width * 0.22, height * 0.91),
+                    max(width, height) * 0.76,
+                )
+                lower.setColorAt(
+                    0.0,
+                    QColor(22, 120, 151, round(25 + 14 * daylight)),
+                )
+                lower.setColorAt(1.0, QColor(19, 137, 174, 0))
+                base_painter.fillRect(bounds, lower)
+
+                if warmth > 0.01:
+                    sunset_glow = QRadialGradient(
+                        QPointF(width * 0.78, height * 0.12),
+                        max(width, height) * 1.02,
+                    )
+                    sunset_glow.setColorAt(
+                        0.0, QColor(244, 151, 91, round(82 * warmth))
+                    )
+                    sunset_glow.setColorAt(
+                        0.65, QColor(201, 112, 67, round(42 * warmth))
+                    )
+                    sunset_glow.setColorAt(1.0, QColor(150, 82, 54, 0))
+                    base_painter.fillRect(bounds, sunset_glow)
+
+                    warm_water_bounce = QRadialGradient(
+                        QPointF(width * 0.48, height * 0.63),
+                        max(width, height) * 0.82,
+                    )
+                    warm_water_bounce.setColorAt(
+                        0.0, QColor(226, 139, 86, round(34 * warmth))
+                    )
+                    warm_water_bounce.setColorAt(
+                        0.58, QColor(180, 99, 62, round(15 * warmth))
+                    )
+                    warm_water_bounce.setColorAt(
+                        1.0, QColor(150, 82, 54, 0)
+                    )
+                    base_painter.fillRect(bounds, warm_water_bounce)
+            else:
+                base_painter.fillRect(bounds, QColor("#020d18"))
+                glow = QRadialGradient(
+                    QPointF(width * 0.82, height * 0.12),
+                    max(width, height) * 0.78,
+                )
+                glow.setColorAt(0.0, QColor(13, 104, 157, 35))
+                glow.setColorAt(0.52, QColor(5, 56, 96, 18))
+                glow.setColorAt(1.0, QColor(5, 56, 96, 0))
+                base_painter.fillRect(bounds, glow)
+
+                lower = QRadialGradient(
+                    QPointF(width * 0.18, height * 0.90),
+                    max(width, height) * 0.68,
+                )
+                lower.setColorAt(0.0, QColor(0, 55, 102, 25))
+                lower.setColorAt(1.0, QColor(0, 55, 102, 0))
+                base_painter.fillRect(bounds, lower)
+
+            base_painter.end()
+            self._ambient_base_cache = cache
+            self._ambient_base_cache_key = cache_key
+
+        if not self._ambient_base_cache.isNull():
+            painter.drawPixmap(QPointF(0.0, 0.0), self._ambient_base_cache)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -1347,74 +1469,14 @@ class AmbientBackground(QWidget):
         daylight = self._daylight_level
         warmth = self._afternoon_level
         night_amount = 1.0 - daylight
+        self._draw_cached_ambient_base(
+            painter,
+            width,
+            height,
+            daylight,
+            warmth,
+        )
         if daylight > 0.02:
-            # Daylight lifts the water; afternoon adds a brighter warm-teal base.
-            base_color = _mix_color(
-                QColor("#020d18"),
-                QColor("#082536"),
-                daylight,
-            )
-            base_color = _mix_color(
-                base_color,
-                QColor("#183b45"),
-                warmth * 0.48,
-            )
-            painter.fillRect(bounds, base_color)
-            glow = QRadialGradient(
-                QPointF(width * 0.76, height * 0.13),
-                max(width, height) * 0.88,
-            )
-            glow.setColorAt(
-                0.0,
-                QColor(62, 177, 205, round(35 + 23 * daylight)),
-            )
-            glow.setColorAt(
-                0.46,
-                QColor(29, 125, 162, round(18 + 16 * daylight)),
-            )
-            glow.setColorAt(1.0, QColor(29, 145, 190, 0))
-            painter.fillRect(bounds, glow)
-            lower = QRadialGradient(
-                QPointF(width * 0.22, height * 0.91),
-                max(width, height) * 0.76,
-            )
-            lower.setColorAt(
-                0.0,
-                QColor(22, 120, 151, round(25 + 14 * daylight)),
-            )
-            lower.setColorAt(1.0, QColor(19, 137, 174, 0))
-            painter.fillRect(bounds, lower)
-
-            if warmth > 0.01:
-                sunset_glow = QRadialGradient(
-                    QPointF(width * 0.78, height * 0.12),
-                    max(width, height) * 1.02,
-                )
-                sunset_glow.setColorAt(
-                    0.0, QColor(244, 151, 91, round(82 * warmth))
-                )
-                sunset_glow.setColorAt(
-                    0.65, QColor(201, 112, 67, round(42 * warmth))
-                )
-                sunset_glow.setColorAt(1.0, QColor(150, 82, 54, 0))
-                painter.fillRect(bounds, sunset_glow)
-
-                # A wide, soft amber bounce warms more of the afternoon water.
-                warm_water_bounce = QRadialGradient(
-                    QPointF(width * 0.48, height * 0.63),
-                    max(width, height) * 0.82,
-                )
-                warm_water_bounce.setColorAt(
-                    0.0, QColor(226, 139, 86, round(34 * warmth))
-                )
-                warm_water_bounce.setColorAt(
-                    0.58, QColor(180, 99, 62, round(15 * warmth))
-                )
-                warm_water_bounce.setColorAt(
-                    1.0, QColor(150, 82, 54, 0)
-                )
-                painter.fillRect(bounds, warm_water_bounce)
-
             # Small, low-profile surface glints stay close to the top edge.
             surface_depth = max(25.0, height * 0.038)
 
@@ -1578,24 +1640,6 @@ class AmbientBackground(QWidget):
                     ),
                     pool,
                 )
-        else:
-            painter.fillRect(bounds, QColor("#020d18"))
-            glow = QRadialGradient(
-                QPointF(width * 0.82, height * 0.12),
-                max(width, height) * 0.78,
-            )
-            glow.setColorAt(0.0, QColor(13, 104, 157, 35))
-            glow.setColorAt(0.52, QColor(5, 56, 96, 18))
-            glow.setColorAt(1.0, QColor(5, 56, 96, 0))
-            painter.fillRect(bounds, glow)
-            lower = QRadialGradient(
-                QPointF(width * 0.18, height * 0.90),
-                max(width, height) * 0.68,
-            )
-            lower.setColorAt(0.0, QColor(0, 55, 102, 25))
-            lower.setColorAt(1.0, QColor(0, 55, 102, 0))
-            painter.fillRect(bounds, lower)
-
         if night_amount > 0.02:
             # The Abyssal is a three-shard assembly with one shared,
             # invisible center block. The block defines the pivot; all three
