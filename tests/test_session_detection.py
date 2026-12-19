@@ -563,6 +563,26 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(result["detected"], result)
         self.assertGreaterEqual(result["green_window_samples"], 2)
 
+    def test_center_vfe_accepts_a_brief_initial_white_phase(self):
+        colors = ["white", "white"]
+        for index in range(2, 210):
+            elapsed = index * 0.05
+            if 7.5 <= elapsed <= 7.6:
+                colors.append("blue")
+            elif 7.0 <= elapsed <= 9.75:
+                colors.append("red")
+            else:
+                colors.append("dark")
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(result["white_start"], result)
+        self.assertGreaterEqual(result["blue_window_samples"], 2)
+        self.assertTrue(result["detected"], result)
+
     def test_center_vfe_requires_the_first_observed_star_colors_to_be_white(self):
         colors = []
         for index in range(210):
