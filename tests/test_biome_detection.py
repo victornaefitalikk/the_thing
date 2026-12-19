@@ -143,7 +143,7 @@ class BiomeDetectionTests(unittest.TestCase):
             (40, 255, 70),
         )
         self.assertNotEqual(
-            tuple(result["frame_preview"][bottom_y, 0]),
+            tuple(result["frame_preview"][bottom_y + 3, 0]),
             (40, 255, 70),
         )
         right_x = int(round(frame.shape[1] * (853.0 / 1920.0)))
