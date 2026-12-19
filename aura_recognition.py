@@ -304,7 +304,7 @@ def _center_color_samples(
     fractions: tuple[float, ...] = (0.03, 0.05, 0.08, 0.12),
     center: tuple[float, float] = (0.5, 0.5),
 ) -> list[list[int]]:
-    """Convert an RGB image once and sample its center color patches."""
+    """Convert only the small center patches to HSV, not the complete frame."""
     if (
         not isinstance(image, np.ndarray)
         or image.size == 0
@@ -312,8 +312,45 @@ def _center_color_samples(
         or image.shape[2] < 3
     ):
         return []
-    hsv = cv2.cvtColor(image[:, :, :3], cv2.COLOR_RGB2HSV)
-    return _center_color_samples_from_hsv(hsv, fractions=fractions, center=center)
+
+    height, width = image.shape[:2]
+    minimum_side = min(height, width)
+    center_x = min(width - 1, max(0, int(round(width * center[0]))))
+    center_y = min(height - 1, max(0, int(round(height * center[1]))))
+    samples: list[list[int]] = []
+
+    for fraction in fractions:
+        side = max(3, int(round(minimum_side * fraction)))
+        half = side // 2
+        patch = image[
+            max(0, center_y - half):min(height, center_y + half + 1),
+            max(0, center_x - half):min(width, center_x + half + 1),
+            :3,
+        ]
+        if patch.size == 0:
+            continue
+
+        # HSV conversion is confined to at most a few dozen pixels per side.
+        hsv_patch = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+        pixels = hsv_patch.reshape(-1, 3)
+        chromatic = pixels[(pixels[:, 1] >= 28) & (pixels[:, 2] >= 28)]
+        if len(chromatic) >= max(4, len(pixels) // 12):
+            hue_counts = np.bincount(chromatic[:, 0], minlength=180)
+            peak_hue = int(np.argmax(hue_counts))
+            hue_delta = np.abs(chromatic[:, 0].astype(np.int16) - peak_hue)
+            hue_delta = np.minimum(hue_delta, 180 - hue_delta)
+            same_color = chromatic[hue_delta <= 9]
+            if len(same_color) == 0:
+                same_color = chromatic
+            samples.append([
+                peak_hue,
+                int(round(float(np.median(same_color[:, 1])))),
+                int(round(float(np.median(same_color[:, 2])))),
+            ])
+        else:
+            median = np.median(pixels, axis=0)
+            samples.append([int(round(float(value))) for value in median])
+    return samples
 
 def detect_rare_roll(frames: list[np.ndarray]) -> dict | None:
     """Detect a repeated 8-point star or a stable star-center color.
@@ -1033,9 +1070,8 @@ class AuraReferenceLibrary:
                 or frame.ndim != 3 or frame.shape[2] < 3
             ):
                 continue
-            hsv_frame = cv2.cvtColor(frame[:, :, :3], cv2.COLOR_RGB2HSV)
-            observed_samples = _center_color_samples_from_hsv(
-                hsv_frame, fractions=(0.025, 0.04, 0.06), center=(0.5, 0.5)
+            observed_samples = _center_color_samples(
+                frame, fractions=(0.025, 0.04, 0.06), center=(0.5, 0.5)
             )
             visible_samples = [
                 sample for sample in observed_samples
