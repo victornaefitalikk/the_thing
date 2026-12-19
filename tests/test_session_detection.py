@@ -542,6 +542,41 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["blue_window_samples"], 2)
         self.assertGreaterEqual(result["red_window_samples"], 1)
 
+    def test_center_vfe_white_sample_after_initial_color_still_arms_provisional_check(self):
+        colors = []
+        for index in range(210):
+            elapsed = index * 0.05
+            if index == 0:
+                # A center-color sample can precede the short white star.
+                colors.append("blue")
+            elif index == 8:
+                colors.append("white")
+            elif elapsed < 7.5:
+                colors.append("red" if int(elapsed / 0.25) % 2 else "blue")
+            elif elapsed <= 9.0:
+                colors.append("blue")
+            else:
+                colors.append("red")
+        frames, times = self._center_vfe_frames(colors)
+
+        early = detect_virtual_fatal_error_center_color(
+            frames[:90],
+            frame_times=times[:90],
+            final_check=False,
+        )
+        self.assertEqual(early["opening_white_samples"], 1, early)
+        self.assertTrue(early["white_start"], early)
+        self.assertTrue(early["candidate"], early)
+
+        final = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(final["detected"], final)
+        self.assertGreaterEqual(final["blue_window_samples"], 2)
+        self.assertGreaterEqual(final["red_window_samples"], 1)
+
     def test_center_vfe_single_opening_white_sample_defers_chromatic(self):
         colors = ["white"]
         for index in range(1, 210):
