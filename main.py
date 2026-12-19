@@ -81,6 +81,7 @@ from tools.add_custom_aura_reference import (
 from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
+    detect_virtual_fatal_error,
     detect_virtual_fatal_error_center_color,
 )
 from tools.chromatic_detection import (
@@ -140,35 +141,66 @@ def recognize_chromatic_or_library(
         if key not in ("name",)
     }
 
-    if virtual_fatal.get("detected"):
-        result = {
-            "name": "Virtual: Fatal Error",
-            "tier": None,
-            "rarity": None,
-            "recognition_basis": "virtual_fatal_error_center_color_sequence",
-            "confidence": virtual_fatal.get("confidence", 0.98),
-            "visual_score": virtual_fatal.get("visual_score", 0.98),
-            "stability": virtual_fatal.get("stability", 1.0),
-            "votes": virtual_fatal.get("votes", 0),
-            "samples": virtual_fatal.get("samples", len(frames)),
-            "virtual_sequence": virtual_debug,
+    # Center color can only raise a provisional VFE check. It cannot confirm
+    # VFE by itself: the final pass must also match an actual white star shape.
+    if not final_check and (
+        virtual_fatal.get("candidate") or virtual_fatal.get("detected")
+    ):
+        return {
+            "name": None,
+            "_virtual_fatal_error_candidate": True,
             "_virtual_fatal_error_diagnostics": virtual_debug,
+            "_virtual_fatal_error_reference": None,
         }
-        if library is not None and library.ready:
-            metadata = next(
-                (
-                    aura for aura in library.auras
-                    if str(aura.get("name", "")).casefold()
-                    in ("virtual: fatal error", "virtual fatal error")
-                ),
-                None,
-            )
-            if metadata is not None:
-                result["tier"] = metadata.get("tier")
-                result["rarity"] = metadata.get("rarity")
-        return result
 
-    if virtual_fatal.get("candidate"):
+    if final_check and virtual_fatal.get("white_start"):
+        star_virtual = detect_virtual_fatal_error(
+            frames,
+            frame_timestamps_seconds=frame_times,
+            white_reference=white_reference,
+            include_diagnostics=True,
+        )
+        star_debug = {
+            key: value for key, value in star_virtual.items()
+            if not key.startswith("_")
+        }
+        if star_virtual.get("detected") and star_virtual.get("white_start"):
+            result = {
+                "name": "Virtual: Fatal Error",
+                "tier": None,
+                "rarity": None,
+                "recognition_basis": "tracked_white_star_vfe_sequence",
+                "confidence": star_virtual.get("confidence", 0.98),
+                "visual_score": star_virtual.get("confidence", 0.98),
+                "stability": star_virtual.get("green_window_ratio", 1.0),
+                "votes": star_virtual.get("votes", 0),
+                "samples": star_virtual.get("samples", len(frames)),
+                "virtual_sequence": star_debug,
+                "_virtual_fatal_error_diagnostics": virtual_debug,
+                "_virtual_fatal_error_star_diagnostics": star_debug,
+            }
+            if library is not None and library.ready:
+                metadata = next(
+                    (
+                        aura for aura in library.auras
+                        if str(aura.get("name", "")).casefold()
+                        in ("virtual: fatal error", "virtual fatal error")
+                    ),
+                    None,
+                )
+                if metadata is not None:
+                    result["tier"] = metadata.get("tier")
+                    result["rarity"] = metadata.get("rarity")
+            return result
+        virtual_debug = {
+            **virtual_debug,
+            "star_shape_check": star_debug,
+            "reason": (
+                "center color sequence matched, but no white star silhouette "
+                "was confirmed; VFE rejected"
+            ),
+        }
+
         return {
             "name": None,
             "_virtual_fatal_error_candidate": True,
