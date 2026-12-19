@@ -1147,6 +1147,8 @@ def _mix_color(first, second, amount):
 class AmbientBackground(QWidget):
     """Animated underwater ambience with local day/night lighting and bubbles."""
 
+    ambienceTargetChanged = Signal()
+
     def __init__(self, parent=None, time_mode="real_time"):
         super().__init__(parent)
         # paintEvent fills the complete widget with an opaque base color.
@@ -1405,6 +1407,7 @@ class AmbientBackground(QWidget):
         self._target_daylight_level = daylight
         self._target_afternoon_level = warmth
         self._transition_started_at = time.monotonic()
+        self.ambienceTargetChanged.emit()
         self.update()
 
     def _spawn_bubble(self):
@@ -2377,6 +2380,7 @@ class JaneWindow(QMainWindow):
 
         root = AmbientBackground(time_mode=self._appearance_mode)
         self.ambient_background = root
+        root.ambienceTargetChanged.connect(self._refresh_ambience_styles)
         root_layout = QHBoxLayout(root)
         root_layout.setContentsMargins(14, 14, 14, 14)
         root_layout.setSpacing(14)
@@ -2505,14 +2509,9 @@ class JaneWindow(QMainWindow):
         self._applied_ambience_stylesheet = None
         self._last_ambience_style_levels = None
         self._refresh_ambience_styles()
-        self.ambience_style_timer = QTimer(self)
-        # Stylesheet changes repolish the widget tree; 10 Hz is enough for
-        # the one-second day/night palette transition.
-        self.ambience_style_timer.setInterval(100)
-        self.ambience_style_timer.timeout.connect(
-            self._refresh_ambience_styles
-        )
-        self.ambience_style_timer.start()
+        # Theme styles are applied only when the target palette changes.
+        # Reapplying the full stylesheet during every animation frame forces
+        # Qt to repolish the entire widget tree and causes avoidable CPU spikes.
 
         # Keep the text fully visible; only the controls expand into place.
         self._prepare_intro_animation()
@@ -4483,8 +4482,11 @@ class JaneWindow(QMainWindow):
         ):
             return
 
-        daylight = self.ambient_background._daylight_level
-        warmth = self.ambient_background._afternoon_level
+        # Use final target levels rather than interpolated animation values.
+        # This makes the palette a single update; the ocean background still
+        # performs its independent smooth visual transition.
+        daylight = self.ambient_background._target_daylight_level
+        warmth = self.ambient_background._target_afternoon_level
         previous_levels = self._last_ambience_style_levels
         if (
             previous_levels is not None
