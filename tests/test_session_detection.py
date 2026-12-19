@@ -10,6 +10,7 @@ from tools.session_detection import (
     detect_reveal_transition,
     detect_star_cutscene,
     detect_virtual_fatal_error,
+    detect_virtual_fatal_error_center_color,
 )
 
 
@@ -489,6 +490,133 @@ class RevealTransitionTests(unittest.TestCase):
             cv2.fillPoly(frame, [polygon], palette[color_name])
             frames.append(frame)
         return frames, template
+
+    @staticmethod
+    def _center_vfe_frames(colors, interval=0.05):
+        palette = {
+            "white": (245, 245, 245),
+            "blue": (0x3D, 0x4B, 0xCC),
+            "green": (0x3D, 0xCC, 0x4B),
+            "red": (0xCC, 0x3D, 0x3D),
+            "dark": (8, 8, 16),
+        }
+        frames = []
+        times = []
+        for index, color_name in enumerate(colors):
+            frame = np.full((360, 640, 3), (8, 8, 16), dtype=np.uint8)
+            color = palette[color_name]
+            cv2.circle(frame, (320, 180), 28, color, -1)
+            frames.append(frame)
+            times.append(index * interval)
+        return frames, times
+
+    def test_center_vfe_white_then_blue_near_eight_seconds(self):
+        colors = []
+        for index in range(210):
+            elapsed = index * 0.05
+            if elapsed < 1.5:
+                colors.append("white")
+            elif elapsed < 7.5:
+                colors.append("red" if int(elapsed / 0.25) % 2 else "blue")
+            elif elapsed <= 9.0:
+                colors.append("blue")
+            else:
+                colors.append("red")
+        frames, times = self._center_vfe_frames(colors)
+
+        early = detect_virtual_fatal_error_center_color(
+            frames[:90],
+            frame_times=times[:90],
+            final_check=False,
+        )
+        self.assertTrue(early["white_start"], early)
+        self.assertTrue(early["candidate"], early)
+        self.assertFalse(early["detected"], early)
+
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["blue_window_samples"], 2)
+        self.assertGreaterEqual(result["red_window_samples"], 1)
+
+    def test_center_vfe_white_then_green_near_eight_seconds(self):
+        colors = []
+        for index in range(210):
+            elapsed = index * 0.05
+            if elapsed < 1.5:
+                colors.append("white")
+            elif elapsed < 7.5:
+                colors.append("red")
+            elif elapsed <= 9.0:
+                colors.append("green")
+            else:
+                colors.append("red")
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["green_window_samples"], 2)
+
+    def test_center_vfe_does_not_arm_without_initial_white(self):
+        colors = [
+            "blue" if 7.5 <= index * 0.05 <= 9.0 else "red"
+            for index in range(210)
+        ]
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertFalse(result["white_start"], result)
+        self.assertFalse(result["detected"], result)
+
+    def test_center_vfe_red_alone_does_not_confirm(self):
+        colors = []
+        for index in range(210):
+            elapsed = index * 0.05
+            if elapsed < 1.5:
+                colors.append("white")
+            elif 7.0 <= elapsed <= 9.75:
+                colors.append("red")
+            else:
+                colors.append("dark")
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(result["white_start"], result)
+        self.assertEqual(result["red_window_samples"], len([
+            item for item in times if 7.0 <= item <= 9.75
+        ]))
+        self.assertFalse(result["detected"], result)
+
+    def test_center_vfe_blue_before_target_window_does_not_confirm(self):
+        colors = []
+        for index in range(210):
+            elapsed = index * 0.05
+            if elapsed < 1.5:
+                colors.append("white")
+            elif 4.0 <= elapsed <= 5.0:
+                colors.append("blue")
+            else:
+                colors.append("dark")
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(result["white_start"], result)
+        self.assertFalse(result["detected"], result)
 
     def test_vfe_star_palette_matches_dimmed_hex_colors(self):
         from tools.session_detection import _classify_vfe_star_color
