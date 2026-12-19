@@ -4669,7 +4669,11 @@ class JaneWindow(QMainWindow):
         )
         self.thread_pool.start(worker)
 
-    def begin_virtual_fatal_error_verification(self, white_reference=None):
+    def begin_virtual_fatal_error_verification(
+        self,
+        white_reference=None,
+        white_start_seconds=None,
+    ):
         """Keep sampling the center until the expected VFE color phase."""
         if self._virtual_fatal_error_pending:
             return
@@ -4686,10 +4690,16 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
         self._virtual_fatal_error_attempts = 0
-        # Two blue/green samples after the white opening star are enough;
-        # the center phase appears around 8 seconds, so do not keep capturing
-        # until the later optional green return at 11–12 seconds.
-        target_deadline = self._aura_reveal_started_at + 9.5
+        # Stop only after the delayed color-check window has elapsed from
+        # the first white-star frame itself. This prevents an early white
+        # opening frame from being mistaken for a completed VFE sequence.
+        try:
+            white_elapsed = max(0.0, float(white_start_seconds or 0.0))
+        except (TypeError, ValueError):
+            white_elapsed = 0.0
+        target_deadline = (
+            self._aura_reveal_started_at + white_elapsed + 8.5
+        )
         self._virtual_fatal_error_deadline = max(
             time.monotonic() + 0.25,
             target_deadline,
@@ -4698,13 +4708,13 @@ class JaneWindow(QMainWindow):
             self._virtual_fatal_error_capture_interval_ms
         )
         self.aura_result_label.setText(
-            "White opening star confirmed · tracking blue/green through 13 seconds…"
+            "White opening star found · waiting about 6 seconds for blue/green…"
         )
         self.set_monitor_status(
-            "VFE check · waiting for the center star to turn blue or green"
+            "VFE provisional · waiting 5.5–8.5 seconds after the white star"
         )
         self.set_detection_debug_status(
-            "VFE provisional · white opening color saved; tracking the 7.0–13.2 second window."
+            "VFE armed by white center sample · no result until a later blue/green change."
         )
         self.aura_capture_timer.start()
 
@@ -4894,8 +4904,14 @@ class JaneWindow(QMainWindow):
             self.set_detection_debug_status(
                 "VFE candidate found · continuing to capture the same reveal for final verification."
             )
+            virtual_diagnostics = (
+                result.get("_virtual_fatal_error_diagnostics") or {}
+            )
             self.begin_virtual_fatal_error_verification(
-                result.get("_virtual_fatal_error_reference")
+                result.get("_virtual_fatal_error_reference"),
+                white_start_seconds=virtual_diagnostics.get(
+                    "white_start_seconds"
+                ),
             )
             return
 
