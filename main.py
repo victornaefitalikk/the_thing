@@ -38,8 +38,10 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QFont, QGuiApplication, QIcon, QImage, QPixmap, QLinearGradient,
-    QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient,
+    QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient, QRegion,
+    QSurfaceFormat,
 )
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -1144,14 +1146,26 @@ def _mix_color(first, second, amount):
     )
 
 
-class AmbientBackground(QWidget):
+class AmbientBackground(QOpenGLWidget):
     """Animated underwater ambience with local day/night lighting and bubbles."""
 
     ambienceTargetChanged = Signal()
 
     def __init__(self, parent=None, time_mode="real_time"):
         super().__init__(parent)
-        # paintEvent fills the complete widget with an opaque base color.
+        # Keep the animated ocean on an OpenGL framebuffer. Preserved frames
+        # let moving sprites invalidate only their previous and next bounds.
+        surface_format = QSurfaceFormat()
+        surface_format.setRenderableType(QSurfaceFormat.OpenGL)
+        surface_format.setVersion(2, 0)
+        surface_format.setProfile(QSurfaceFormat.NoProfile)
+        surface_format.setSamples(0)
+        surface_format.setDepthBufferSize(0)
+        surface_format.setStencilBufferSize(0)
+        self.setFormat(surface_format)
+        self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
+        self._gpu_context_ready = False
+        self._gpu_context_version = "initializing"
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self._time_mode = (
             time_mode if time_mode in ("real_time", "day", "afternoon", "night")
@@ -1232,6 +1246,18 @@ class AmbientBackground(QWidget):
         self._animation_timer = QTimer(self)
         self._animation_timer.setInterval(33)
         self._animation_timer.timeout.connect(self._advance_ambience)
+
+    def initializeGL(self):
+        """Record whether Qt successfully created the OpenGL context."""
+        context = self.context()
+        self._gpu_context_ready = bool(context and context.isValid())
+        if self._gpu_context_ready:
+            fmt = context.format()
+            self._gpu_context_version = (
+                f"{fmt.majorVersion()}.{fmt.minorVersion()}"
+            )
+        else:
+            self._gpu_context_version = "unavailable"
 
     @staticmethod
     def _load_blurred_pixmap(path, sigma=10.0):
@@ -1361,13 +1387,49 @@ class AmbientBackground(QWidget):
         self._fish_particles.append(fish)
 
     def _fish_bounds(self, fish):
-        padding = 10.0
+        padding = 46.0 if fish["ripple_age"] >= 0.0 else 12.0
         return QRectF(
             fish["x"] - fish["width"] / 2.0 - padding,
             fish["y"] - fish["height"] / 2.0 - padding,
             fish["width"] + padding * 2.0,
             fish["height"] + padding * 2.0,
         )
+
+    def _bubble_bounds(self, bubble):
+        size = float(bubble["size"])
+        x = bubble["base_x"] + math.sin(
+            bubble["age"] * bubble["wobble"] + bubble["phase"]
+        ) * bubble["drift"]
+        return QRectF(
+            x - size / 2.0 - 4.0,
+            bubble["y"] - size / 2.0 - 4.0,
+            size + 8.0,
+            size + 8.0,
+        )
+
+    def _include_dirty_rect(self, region, rect, padding=8):
+        if rect is None:
+            return region
+        dirty = rect.toAlignedRect().adjusted(
+            -padding, -padding, padding, padding
+        ).intersected(self.rect())
+        if dirty.isEmpty():
+            return region
+        return region.united(QRegion(dirty))
+
+    def _update_animation_schedule(self):
+        """Increase the frame rate only while the scene needs it."""
+        if (
+            self._transition_started_at is not None
+            or self._daylight_level <= 0.05
+        ):
+            interval = 33
+        elif self._fish_particles:
+            interval = 40
+        else:
+            interval = 50
+        if self._animation_timer.interval() != interval:
+            self._animation_timer.setInterval(interval)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1378,6 +1440,7 @@ class AmbientBackground(QWidget):
             self._spawn_fish()
             self._spawn_fish()
             self._spawn_fish()
+        self._update_animation_schedule()
         if not self._animation_timer.isActive():
             self._animation_timer.start()
 
@@ -1410,6 +1473,7 @@ class AmbientBackground(QWidget):
         self._target_afternoon_level = warmth
         self._transition_started_at = time.monotonic()
         self.ambienceTargetChanged.emit()
+        self._update_animation_schedule()
         self.update()
 
     def _spawn_bubble(self):
@@ -1449,6 +1513,9 @@ class AmbientBackground(QWidget):
         self._last_animation_tick = now
         self._animation_elapsed += delta
 
+        dirty_region = QRegion()
+        full_repaint = self._transition_started_at is not None
+
         if self._transition_started_at is not None:
             progress = min(
                 1.0,
@@ -1483,6 +1550,9 @@ class AmbientBackground(QWidget):
 
         night_amount = 1.0 - self._daylight_level
         if self._daylight_level <= 0.05 and not self._abyssal_source.isNull():
+            # Rotating Abyssal artwork covers most of the screen, so true night
+            # is the one ambience mode that still needs full-frame updates.
+            full_repaint = True
             self._abyssal_afterimage_spawn_elapsed += delta
             if self._abyssal_afterimage_spawn_elapsed >= 0.20:
                 self._abyssal_afterimage_spawn_elapsed %= 0.20
@@ -1496,7 +1566,6 @@ class AmbientBackground(QWidget):
                     "rotation": self._animation_elapsed * 5.0,
                     "scale": breathing,
                     "age": 0.0,
-                    # Let each trail linger and fade away gradually.
                     "duration": 1.50,
                     "opacity": 0.048 * night_amount,
                 })
@@ -1510,6 +1579,16 @@ class AmbientBackground(QWidget):
         else:
             self._abyssal_afterimages.clear()
             self._abyssal_afterimage_spawn_elapsed = 0.0
+
+        # The background and sunlight are static cached layers. Daytime only
+        # invalidates the slim strip containing the animated surface glints.
+        if self._daylight_level > 0.02:
+            glint_height = max(24, round(self.height() * 0.055))
+            dirty_region = self._include_dirty_rect(
+                dirty_region,
+                QRectF(0.0, 0.0, float(self.width()), float(glint_height)),
+                padding=2,
+            )
 
         self._bubble_spawn_remaining -= delta
         if self._bubble_spawn_remaining <= 0.0:
@@ -1525,7 +1604,6 @@ class AmbientBackground(QWidget):
             if self._fish_spawn_remaining <= 0.0:
                 self._spawn_fish()
                 if night_amount > 0.95:
-                    # Refill the nighttime school quickly, but cap it at seven.
                     self._fish_spawn_remaining = random.uniform(1.8, 3.0)
                 elif self._afternoon_level > 0.12:
                     self._fish_spawn_remaining = random.uniform(30.0, 45.0)
@@ -1538,12 +1616,12 @@ class AmbientBackground(QWidget):
 
         pointer = self._pointer_position
         for fish in list(self._fish_particles):
+            old_bounds = self._fish_bounds(fish)
             fish["age"] += delta
             hovered = (
                 fish["interactive"]
                 and self._fish_bounds(fish).contains(pointer)
             )
-
             if hovered:
                 fish["pause_remaining"] = max(
                     fish["pause_remaining"], 0.14
@@ -1558,7 +1636,6 @@ class AmbientBackground(QWidget):
             fish["draw_angle"] += (
                 target_angle - fish["draw_angle"]
             ) * min(1.0, delta * 2.4)
-
             if fish["pause_remaining"] > 0.0:
                 fish["pause_remaining"] = max(
                     0.0, fish["pause_remaining"] - delta
@@ -1577,21 +1654,45 @@ class AmbientBackground(QWidget):
                     fish["ripple_age"] = -1.0
 
             margin = fish["width"] + 12
-            if (
-                fish["direction"] > 0 and fish["x"] > self.width() + margin
+            removed = (
+                fish["direction"] > 0
+                and fish["x"] > self.width() + margin
             ) or (
-                fish["direction"] < 0 and fish["x"] < -margin
-            ):
+                fish["direction"] < 0
+                and fish["x"] < -margin
+            )
+            dirty_region = self._include_dirty_rect(
+                dirty_region, old_bounds, padding=4
+            )
+            if removed:
                 self._fish_particles.remove(fish)
+            else:
+                dirty_region = self._include_dirty_rect(
+                    dirty_region, self._fish_bounds(fish), padding=4
+                )
 
         alive = []
         for bubble in self._bubble_particles:
+            old_bounds = self._bubble_bounds(bubble)
             bubble["age"] += delta
             bubble["y"] -= bubble["speed"] * delta
+            new_bounds = self._bubble_bounds(bubble)
+            dirty_region = self._include_dirty_rect(
+                dirty_region, old_bounds, padding=3
+            )
             if bubble["y"] + bubble["size"] >= -4:
                 alive.append(bubble)
+                dirty_region = self._include_dirty_rect(
+                    dirty_region, new_bounds, padding=3
+                )
         self._bubble_particles = alive
-        self.update()
+
+        self._update_animation_schedule()
+        if full_repaint:
+            self.update()
+        elif not dirty_region.isEmpty():
+            self.update(dirty_region)
+
         self._recent_update_ms.append(
             (time.perf_counter() - update_started) * 1000.0
         )
@@ -1614,7 +1715,11 @@ class AmbientBackground(QWidget):
                     min(8.0, (position.y() - fish["y"]) * 0.03),
                 )
                 fish["ripple_age"] = 0.0
-                self.update()
+                dirty = self._fish_bounds(fish).toAlignedRect().intersected(
+                    self.rect()
+                )
+                if not dirty.isEmpty():
+                    self.update(dirty)
                 event.accept()
                 return
         super().mousePressEvent(event)
@@ -1879,19 +1984,16 @@ class AmbientBackground(QWidget):
                     next(iter(self._sunlight_layer_cache))
                 )
 
-        pulse = 0.94 + 0.06 * math.sin(
-            self._animation_elapsed * (math.tau / 6.5)
-        )
-        sway = math.sin(self._animation_elapsed * 0.18) * 1.5
-        painter.save()
-        painter.setOpacity(pulse)
-        painter.drawPixmap(QPointF(sway, 0.0), layer)
-        painter.restore()
+        # No per-frame pulse/sway: this expensive layer stays static until
+        # the palette or viewport size changes.
+        painter.drawPixmap(QPointF(0.0, 0.0), layer)
 
     def paintEvent(self, event):
         paint_started = time.perf_counter()
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        paint_region = event.region()
+        painter.setClipRegion(paint_region)
+        painter.setRenderHint(QPainter.Antialiasing, False)
         bounds = self.rect()
         width, height = bounds.width(), bounds.height()
 
@@ -1906,6 +2008,7 @@ class AmbientBackground(QWidget):
             warmth,
         )
         if daylight > 0.02:
+            painter.setRenderHint(QPainter.Antialiasing, True)
             # Small, low-profile surface glints stay close to the top edge.
             surface_depth = max(25.0, height * 0.038)
 
@@ -1992,6 +2095,7 @@ class AmbientBackground(QWidget):
                 daylight,
                 warmth,
             )
+            painter.setRenderHint(QPainter.Antialiasing, False)
         # The Abyssal is a true night effect. Afternoon has a 94% daylight
         # level, so a simple threshold avoids drawing almost-invisible shards
         # and maintaining their afterimage trail during the warm theme.
@@ -2154,6 +2258,10 @@ class AmbientBackground(QWidget):
             daylight_mix = max(0.0, min(1.0, self._daylight_level))
             painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
             for fish in self._fish_particles:
+                if not paint_region.intersects(
+                    self._fish_bounds(fish).toAlignedRect()
+                ):
+                    continue
                 fish_opacity = (
                     fish["night_opacity"] * (1.0 - daylight_mix)
                     + fish["day_opacity"] * daylight_mix
@@ -2175,6 +2283,7 @@ class AmbientBackground(QWidget):
                 )
 
                 if fish["ripple_age"] >= 0.0:
+                    painter.setRenderHint(QPainter.Antialiasing, True)
                     progress = min(1.0, fish["ripple_age"] / 1.25)
                     ripple_color = QColor(119, 218, 237)
                     ripple_color.setAlpha(round(100 * (1.0 - progress)))
@@ -2184,6 +2293,7 @@ class AmbientBackground(QWidget):
                     painter.drawEllipse(
                         QPointF(0.0, 0.0), radius, radius * 0.42
                     )
+                    painter.setRenderHint(QPainter.Antialiasing, False)
                 painter.restore()
 
         # Bubble pixmaps are pre-scaled to their exact draw size; filtering
@@ -2191,6 +2301,10 @@ class AmbientBackground(QWidget):
         painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
         # The repository's glossy bubble texture rises slowly through the water.
         for bubble in self._bubble_particles:
+            if not paint_region.intersects(
+                self._bubble_bounds(bubble).toAlignedRect()
+            ):
+                continue
             size = bubble["size"]
             x = bubble["base_x"] + math.sin(
                 bubble["age"] * bubble["wobble"] + bubble["phase"]
@@ -2695,8 +2809,14 @@ class JaneWindow(QMainWindow):
             if paint_values else 0.0
         )
 
+        renderer = (
+            f"OpenGL {self.ambient_background._gpu_context_version}"
+            if self.ambient_background._gpu_context_ready
+            else "OpenGL starting"
+        )
         label.setText(
             f"Jane CPU: {self._performance_cpu_percent:.1f}%  ·  "
+            f"Renderer: {renderer}  ·  "
             f"Ocean update: {update_ms:.2f} ms  ·  "
             f"Paint: {paint_avg:.2f} ms avg / {paint_p95:.2f} ms p95  ·  "
             f"Capture: {capture_text}  ·  "
@@ -5575,7 +5695,7 @@ class JaneWindow(QMainWindow):
         self.debugger_star_status_label.setObjectName("EyebrowAccent")
         self.debugger_star_status_label.setWordWrap(True)
         self.debugger_performance_label = QLabel(
-            "Jane CPU: measuring… · Ocean update / Paint: waiting"
+            "Jane CPU: measuring… · OpenGL renderer starting · Ocean update / Paint: waiting"
         )
         self.debugger_performance_label.setObjectName("SmallMuted")
         self.debugger_performance_label.setWordWrap(True)
