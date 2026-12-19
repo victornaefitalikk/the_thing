@@ -639,7 +639,7 @@ def _get_roll_template_variants(template, display_scale=1.0):
         return ()
 
     scale = max(0.01, min(1.0, float(display_scale)))
-    cache_key = (id(template), round(scale, 6))
+    cache_key = (id(template), scale)
     cached = _ROLL_TEMPLATE_VARIANT_CACHE.get(cache_key)
     if cached is not None and cached[0] is template:
         return cached[1]
@@ -2840,8 +2840,10 @@ class JaneWindow(QMainWindow):
         template = self.roll_template
         generation = self._scan_generation
         roll_was_seen = bool(self._roll_button_was_seen)
+        # Captured frames are immutable after insertion into the buffer.
+        # Keep a reference instead of copying the entire screenshot each scan.
         roll_reference = (
-            self._last_roll_ui_frame.copy()
+            self._last_roll_ui_frame
             if isinstance(self._last_roll_ui_frame, np.ndarray) else None
         )
         self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
