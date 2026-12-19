@@ -13,6 +13,7 @@ from tools.biome_detection import (
     match_biome_text,
     extract_biome_roi,
     _ocr_engine_params,
+    is_biome_ocr_engine_error,
 )
 
 
@@ -61,6 +62,17 @@ class BiomeDetectionTests(unittest.TestCase):
     def test_unrecognized_text_does_not_become_a_biome(self):
         self.assertIsNone(match_biome_text("ROLL SPEED 1.2x"))
         self.assertIsNone(match_biome_text(""))
+
+    def test_ocr_engine_failures_are_latched_but_empty_reads_are_not(self):
+        self.assertTrue(is_biome_ocr_engine_error(
+            "OCR initialization failed: Biome OCR is not installed"
+        ))
+        self.assertTrue(is_biome_ocr_engine_error(
+            "OCR inference failed: Unsupported det.lang_type='multi'"
+        ))
+        self.assertFalse(is_biome_ocr_engine_error(
+            "OCR ran successfully but found no text in the biome area."
+        ))
 
     def test_ocr_is_configured_with_rapidocr_enum_values(self):
         class EngineType(Enum):
