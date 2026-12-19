@@ -195,11 +195,12 @@ _OCR_ENGINE = None
 _OCR_ENGINE_LOCK = threading.Lock()
 
 # Sol's RNG displays the persistent biome label in the lower-left HUD.
-# Keep a compact box around the lower-left HUD label (36% wide, 16% tall).
-# The preview outline is generated from these same bounds.
+# At 1920x1080 this is approximately 853x117 px, shifted upward.
+# The preview outline is generated from these exact same bounds.
 _BIOME_ROI_LEFT = 0.0
-_BIOME_ROI_RIGHT = 0.36
-_BIOME_ROI_TOP = 0.84
+_BIOME_ROI_RIGHT = 853.0 / 1920.0
+_BIOME_ROI_TOP = 0.78
+_BIOME_ROI_BOTTOM = 0.8883333333
 
 
 def _compact(value: str) -> str:
@@ -277,7 +278,8 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     left = int(round(width * _BIOME_ROI_LEFT))
     right = int(round(width * _BIOME_ROI_RIGHT))
     top = int(round(height * _BIOME_ROI_TOP))
-    crop = np.ascontiguousarray(frame_rgb[top:height, left:right, :3])
+    bottom = int(round(height * _BIOME_ROI_BOTTOM))
+    crop = np.ascontiguousarray(frame_rgb[top:bottom, left:right, :3])
     if crop.size == 0:
         return None
 
@@ -291,7 +293,7 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     # detector itself normalizes the short side to its configured minimum,
     # so targeting 560 px here gives small 720p/1080p HUD text useful scale
     # without creating a needlessly huge image.
-    target_short_side = 480.0
+    target_short_side = 360.0
     scale = min(3.0, max(1.0, target_short_side / max(1, min(gray.shape[:2]))))
     if scale > 1.01:
         gray = cv2.resize(
@@ -379,11 +381,12 @@ def detect_biome_from_frame(
         left = int(round(width * _BIOME_ROI_LEFT))
         right = int(round(width * _BIOME_ROI_RIGHT))
         top = int(round(height * _BIOME_ROI_TOP))
+        bottom = int(round(height * _BIOME_ROI_BOTTOM))
         frame_preview = np.ascontiguousarray(frame_rgb[:, :, :3]).copy()
         cv2.rectangle(
             frame_preview,
             (left, top),
-            (max(left, right - 1), max(top, height - 1)),
+            (max(left, right - 1), max(top, bottom - 1)),
             (40, 255, 70),
             max(2, int(round(width / 700))),
         )
