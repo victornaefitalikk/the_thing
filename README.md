@@ -67,14 +67,14 @@ The **Auras** page is a session log. Each recognized aura appears once, and subs
 
 ## Biome detection and Breakthrough status
 
-Biome detection reads the bracketed status label in the lower-right of the Roblox game window. It recognises Normal, the standard biomes, rare biomes and event biomes; time-of-day is intentionally excluded. Jane establishes the current biome as a baseline when monitoring starts, so the biome already active when you begin monitoring does not trigger a new-biome alert. A later change must be read twice before it is accepted.
+Biome detection reads the bracketed status label in the lower-left of the Roblox game window. It recognises Normal, the standard biomes, rare biomes and event biomes; time-of-day is intentionally excluded. Jane establishes the current biome as a baseline when monitoring starts, so the biome already active when you begin monitoring does not trigger a new-biome alert. A later change must be read twice before it is accepted.
 
 The GLITCHED biome can replace its usual label with a corrupted display. Jane also checks the lower-right alert area for the distinctive **SERVER INFO** notice as a fallback signal.
 
 Biome OCR runs every two seconds on a separate background worker. The OCR packages and ONNX Runtime are included in `requirements.txt`; after updating Jane, install any new dependencies with:
 
 ```powershell
-py -m pip install -r requirements.txt
+py -3.14 -m pip install -r requirements.txt
 ```
 
 For local aura references, set the native biome and choose whether the aura is biome-exclusive. Jane only marks a roll as **Breakthrough** when the aura is confirmed exclusive to a known native biome and the biome at the start of that reveal is different. A confirmed non-exclusive aura is never a Breakthrough. Missing reference data or an unavailable roll-time biome remains unclassified.
