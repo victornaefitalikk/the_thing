@@ -805,11 +805,12 @@ class RevealTransitionTests(unittest.TestCase):
             elapsed = index * 0.05
             if elapsed < 1.5:
                 colors.append("white")
+            elif abs(elapsed - 8.4) < 0.001:
+                # A one-frame red flash inside the target window must not
+                # disarm an otherwise valid blue run.
+                colors.append("red")
             elif 7.0 <= elapsed < 8.6:
                 colors.append("blue")
-            elif abs(elapsed - 8.6) < 0.001:
-                # A one-frame red flash must not disarm an otherwise valid run.
-                colors.append("red")
             elif 8.6 < elapsed < 10.8:
                 colors.append("blue")
             elif 10.8 <= elapsed <= 12.5:
