@@ -1223,10 +1223,10 @@ class AmbientBackground(QWidget):
             tint_painter.end()
             self._bubble_source = tinted_bubbles
 
-        # Render the ambient scene at a deliberate 10 FPS. Particle motion
-        # uses elapsed time and sub-pixel positions so it remains fluid.
+        # Keep underwater movement smooth at 30 FPS. The rest of the Qt
+        # interface keeps its independent native animation timing.
         self._animation_timer = QTimer(self)
-        self._animation_timer.setInterval(100)
+        self._animation_timer.setInterval(33)
         self._animation_timer.timeout.connect(self._advance_ambience)
 
     @staticmethod
@@ -1439,7 +1439,7 @@ class AmbientBackground(QWidget):
 
     def _advance_ambience(self):
         now = time.monotonic()
-        delta = max(0.0, min(0.12, now - self._last_animation_tick))
+        delta = max(0.0, min(0.08, now - self._last_animation_tick))
         self._last_animation_tick = now
         self._animation_elapsed += delta
 
@@ -1474,7 +1474,6 @@ class AmbientBackground(QWidget):
                 self._daylight_level = self._target_daylight_level
                 self._afternoon_level = self._target_afternoon_level
                 self._transition_started_at = None
-            self.update()
 
         night_amount = 1.0 - self._daylight_level
         if night_amount > 0.05 and not self._abyssal_source.isNull():
