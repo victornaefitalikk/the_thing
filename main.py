@@ -4680,12 +4680,17 @@ class JaneWindow(QMainWindow):
                     "Is this aura biome-exclusive?\n\n"
                     "Yes: it is native to this biome and can only be rolled "
                     "outside it through Breakthrough.\n"
-                    "No: it can also be obtained normally outside this biome."
+                    "No: it can also be obtained normally outside this biome.\n"
+                    "Cancel: you are not sure yet; leave Breakthrough unknown."
                 ),
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
+                QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
+                QMessageBox.Cancel,
             )
-            biome_exclusive = answer == QMessageBox.Yes
+            biome_exclusive = (
+                True if answer == QMessageBox.Yes
+                else False if answer == QMessageBox.No
+                else None
+            )
 
         try:
             rarity = parse_rarity_denominator(rarity_text)
@@ -4709,8 +4714,12 @@ class JaneWindow(QMainWindow):
             f" · native biome: {result['native_biome']}"
             if result.get("native_biome") else " · not biome-specific"
         )
-        if result.get("biome_exclusive"):
+        if result.get("biome_exclusive") is True:
             biome_summary += " · Breakthrough eligible outside native biome"
+        elif result.get("biome_exclusive") is False and result.get("native_biome"):
+            biome_summary += " · obtainable outside native biome (not exclusive)"
+        elif result.get("native_biome"):
+            biome_summary += " · exclusivity not configured"
         self._custom_aura_summary = (
             f"Saved {result['name']} · 1 in {result['rarity']:,}"
             + biome_summary
