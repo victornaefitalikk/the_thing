@@ -129,7 +129,7 @@ def recognize_chromatic_or_library(
     white_reference=None,
     final_check=False,
 ):
-    """Check the white-to-blue/green VFE sequence before Chromatic or local references."""
+    """Check for a white opening sample followed by a delayed blue/green change."""
     virtual_fatal = detect_virtual_fatal_error_center_color(
         frames,
         frame_times=frame_times,
@@ -4902,7 +4902,7 @@ class JaneWindow(QMainWindow):
         chromatic_debug = result.get("_chromatic_diagnostics")
         if result.get("_virtual_fatal_error_candidate"):
             self.set_detection_debug_status(
-                "VFE candidate found · continuing to capture the same reveal for final verification."
+                "White opening star found · still provisional; waiting about 6 seconds for blue/green."
             )
             virtual_diagnostics = (
                 result.get("_virtual_fatal_error_diagnostics") or {}
