@@ -195,11 +195,11 @@ _OCR_ENGINE = None
 _OCR_ENGINE_LOCK = threading.Lock()
 
 # Sol's RNG displays the persistent biome label in the lower-left HUD.
-# Use the left 62% of the frame and the bottom 42%; the preview outline
-# is generated from these same bounds so it always matches the OCR crop.
+# Keep a compact box around the lower-left HUD label (36% wide, 16% tall).
+# The preview outline is generated from these same bounds.
 _BIOME_ROI_LEFT = 0.0
-_BIOME_ROI_RIGHT = 0.62
-_BIOME_ROI_TOP = 0.58
+_BIOME_ROI_RIGHT = 0.36
+_BIOME_ROI_TOP = 0.84
 
 
 def _compact(value: str) -> str:
@@ -291,7 +291,7 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     # detector itself normalizes the short side to its configured minimum,
     # so targeting 560 px here gives small 720p/1080p HUD text useful scale
     # without creating a needlessly huge image.
-    target_short_side = 640.0
+    target_short_side = 480.0
     scale = min(3.0, max(1.0, target_short_side / max(1, min(gray.shape[:2]))))
     if scale > 1.01:
         gray = cv2.resize(
