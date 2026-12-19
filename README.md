@@ -4,18 +4,18 @@ Jane is a Windows desktop companion built with Python, PySide6, NumPy, OpenCV an
 
 ## Run on Windows 11
 
-1. Install Python 3.11 or newer.
+1. Install 64-bit Python 3.11, 3.12, 3.13 or 3.14. Python 3.15 is not supported yet because ONNX Runtime does not publish compatible wheels for it. Python 3.14 is recommended.
 2. Open a terminal in this folder.
 3. Install dependencies:
 
 ```powershell
-py -m pip install -r requirements.txt
+py -3.14 -m pip install -r requirements.txt
 ```
 
 4. Launch Jane:
 
 ```powershell
-py main.py
+py -3.14 main.py
 ```
 
 ## Current features
