@@ -3908,6 +3908,9 @@ class JaneWindow(QMainWindow):
                     payload.get("display_scale") or 1.0
                 ),
             })
+            self._maybe_queue_biome_detection(
+                self._star_scan_frame_buffer[-1]
+            )
             return
 
         if mode == "aura_reveal":
@@ -4009,6 +4012,102 @@ class JaneWindow(QMainWindow):
             return
 
         self._request_background_capture("star_scan", window_handle)
+
+    def _maybe_queue_biome_detection(self, record):
+        """Sample the fixed biome label at low frequency on an isolated worker."""
+        if (
+            not self.monitoring_active
+            or self._app_minimized
+            or self._biome_detection_in_flight
+        ):
+            return
+        now = time.monotonic()
+        if now - self._last_biome_detection_submitted < 2.0:
+            return
+        frame = _star_scan_record_rgb(record)
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            return
+
+        self._last_biome_detection_submitted = now
+        self._biome_detection_in_flight = True
+        snapshot = np.ascontiguousarray(frame[:, :, :3]).copy()
+        worker = FunctionWorker(
+            lambda: detect_biome_from_frame(snapshot)
+        )
+        self._biome_detection_workers.add(worker)
+        worker.signals.finished.connect(
+            lambda result, current=worker:
+                self._on_biome_detection_finished(current, result)
+        )
+        worker.signals.failed.connect(
+            lambda message, current=worker:
+                self._on_biome_detection_failed(current, message)
+        )
+        self.biome_thread_pool.start(worker)
+
+    def _on_biome_detection_finished(self, worker, result):
+        self._biome_detection_workers.discard(worker)
+        self._biome_detection_in_flight = False
+        result = result if isinstance(result, dict) else {}
+        biome = result.get("biome")
+        if biome not in BIOME_NAMES:
+            reason = str(result.get("reason") or "")
+            if (
+                "OCR is not installed" in reason
+                and not self._biome_ocr_error_shown
+            ):
+                self._biome_ocr_error_shown = True
+                if hasattr(self, "current_biome_label"):
+                    self.current_biome_label.setText(
+                        "Biome: OCR missing · install requirements.txt"
+                    )
+            return
+
+        transition = self._biome_tracker.observe(biome)
+        current = self._biome_tracker.current_biome
+        if current and hasattr(self, "current_biome_label"):
+            self.current_biome_label.setText(f"BIOME · {current}")
+            self.current_biome_label.setToolTip(
+                f"Recognized from the persistent Roblox biome label. "
+                f"OCR text: {result.get('raw_text') or 'unavailable'}"
+            )
+
+        if transition and transition.get("changed"):
+            self.queue_discord_biome_notification(transition["biome"])
+            if self.tray_icon is not None:
+                self.tray_icon.showMessage(
+                    "New biome detected",
+                    str(transition["biome"]),
+                    QSystemTrayIcon.MessageIcon.Information,
+                    5500,
+                )
+
+    def _on_biome_detection_failed(self, worker, message):
+        self._biome_detection_workers.discard(worker)
+        self._biome_detection_in_flight = False
+        if hasattr(self, "current_biome_label") and not self._biome_tracker.current_biome:
+            self.current_biome_label.setText(
+                "Biome: detector error · " + str(message or "unknown error")[:90]
+            )
+
+    def queue_discord_biome_notification(self, biome_name):
+        """Queue a webhook only when a confirmed biome transition occurs."""
+        if (
+            not hasattr(self, "biome_notifications_checkbox")
+            or not self.biome_notifications_checkbox.isChecked()
+        ):
+            return
+        webhook_url = self._discord_webhook_url
+        if not webhook_url:
+            if hasattr(self, "discord_webhook_status_label"):
+                self.discord_webhook_status_label.setText(
+                    "Biome notifications are enabled, but no webhook URL is saved."
+                )
+            return
+        self._start_discord_background_task(
+            "biome",
+            lambda: send_biome_notification(webhook_url, biome_name),
+        )
 
     def scan_for_roll_button(self):
         """Compare the fixed center against a rolling pre-star gameplay baseline."""
