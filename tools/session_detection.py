@@ -1011,12 +1011,12 @@ def detect_virtual_fatal_error_center_color(
         "match_position": [50, 50],
         "thresholds": {
             "center_patch": "fixed center · same patch as reveal trigger",
-            "minimum_opening_white_samples": 2,
+            "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.0],
-            "minimum_opening_white_ratio": 0.35,
+            "opening_white_shape": "4–12 radial tips in a fixed center ROI",
             "blue_change_delay_seconds": [5.5, 8.5],
             "minimum_blue_or_green_samples": 3,
-            "minimum_target_color_ratio": 0.45,
+            "minimum_target_color_ratio": 0.25,
             "minimum_target_color_span_seconds": 0.06,
             "minimum_center_coverage": 0.002,
             "white_anchor_shape": "4–12 radial tips in a fixed center ROI",
@@ -1089,7 +1089,7 @@ def detect_virtual_fatal_error_center_color(
             )
             label = "white"
         else:
-            label = _classify_vfe_star_color(color, tolerance=34.0)
+            label = _classify_vfe_star_color(color, tolerance=45.0)
         if label is None:
             continue
 
@@ -1128,18 +1128,15 @@ def detect_virtual_fatal_error_center_color(
         if item.get("white_star_points") is not None
     )
 
-    # A single white pixel flash is not an opening star. Require a repeated
-    # near-neutral center sample in the first second, with white representing
-    # a meaningful share of the observed opening colors.
-    minimum_white_samples = 2
+    # One sample is enough only because every white anchor above has already
+    # passed the local radial-tip check. This preserves short opening stars
+    # without allowing a round white map glow to arm VFE.
+    minimum_white_samples = 1
     white_ratio = (
         len(opening_white) / len(opening)
         if opening else 0.0
     )
-    white_start = (
-        len(opening_white) >= minimum_white_samples
-        and white_ratio >= 0.35
-    )
+    white_start = len(opening_white) >= minimum_white_samples
     result["white_start"] = bool(white_start)
 
     # Anchor the delay to the actual first white-star sample, not to the
@@ -1230,7 +1227,7 @@ def detect_virtual_fatal_error_center_color(
     confirmed = (
         white_start
         and len(target_colors) >= 3
-        and target_ratio >= 0.45
+        and target_ratio >= 0.25
         and target_span >= 0.06
         and shift >= 90.0
     )
