@@ -166,8 +166,10 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     if width < 64 or height < 64:
         return None
 
-    left = int(round(width * 0.50))
-    top = int(round(height * 0.58))
+    # Keep the crop tight to the persistent lower-right label and the
+    # GLITCHED server-info notice; ignore the rest of the Roblox HUD.
+    left = int(round(width * 0.56))
+    top = int(round(height * 0.66))
     crop = np.ascontiguousarray(frame_rgb[top:height, left:width, :3])
     if crop.size == 0:
         return None
@@ -180,9 +182,10 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
         tileGridSize=(4, 4),
     ).apply(gray)
 
-    # Upscale only when the captured Roblox window is small.
-    if min(gray.shape[:2]) < 240:
-        scale = min(2.5, 240.0 / max(1, min(gray.shape[:2])))
+    # Normalize text height across 720p, 1080p and larger captures.
+    # The ROI is small and this runs only once every couple of seconds.
+    scale = min(1.8, max(1.0, 420.0 / max(1, gray.shape[0])))
+    if scale > 1.01:
         gray = cv2.resize(
             gray,
             (max(1, int(round(gray.shape[1] * scale))),
