@@ -3240,6 +3240,7 @@ class JaneWindow(QMainWindow):
         self._capture_last_source = "not started"
         self._capture_recent_durations_ms = deque(maxlen=30)
         self._performance_cpu_percent = 0.0
+        self._memory_recent_samples = deque(maxlen=12)
         self._performance_last_wall = time.monotonic()
         self._performance_last_process = time.process_time()
         self._memory_safety_shutdown = False
@@ -3520,6 +3521,17 @@ class JaneWindow(QMainWindow):
             float(memory.get("private_mb") or 0.0)
             if isinstance(memory, dict) else 0.0
         )
+        memory_now = time.monotonic()
+        if memory is not None:
+            self._memory_recent_samples.append((memory_now, private_mb))
+        memory_growth_mb_min = 0.0
+        if len(self._memory_recent_samples) >= 2:
+            first_time, first_mb = self._memory_recent_samples[0]
+            elapsed_memory = max(0.001, memory_now - first_time)
+            memory_growth_mb_min = (
+                (private_mb - first_mb) / elapsed_memory * 60.0
+            )
+
         if private_mb >= 1024.0 and not self._memory_safety_shutdown:
             self._emergency_memory_recovery(private_mb)
         elif (
@@ -3591,6 +3603,7 @@ class JaneWindow(QMainWindow):
                 f"RAM: {private_mb:.0f} MiB private / "
                 f"{working_mb:.0f} MiB working · "
                 f"tracked images {retained_mb:.0f} MiB · "
+                f"growth {memory_growth_mb_min:+.0f} MiB/min · "
                 f"workers {background_threads[0]}/2 "
                 f"{background_threads[1]}/1 "
                 f"OCR {background_threads[2]}/1"
