@@ -1,5 +1,6 @@
 """Tests for Sol's RNG biome label recognition and breakthrough metadata."""
 import unittest
+from enum import Enum
 
 import numpy as np
 
@@ -61,11 +62,25 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertIsNone(match_biome_text("ROLL SPEED 1.2x"))
         self.assertIsNone(match_biome_text(""))
 
-    def test_ocr_is_configured_for_english_biome_labels(self):
-        params = _ocr_engine_params()
+    def test_ocr_is_configured_with_rapidocr_enum_values(self):
+        class EngineType(Enum):
+            ONNXRUNTIME = "onnxruntime"
+
+        class ModelType(Enum):
+            SMALL = "small"
+
+        class OCRVersion(Enum):
+            PPOCRV6 = "PP-OCRv6"
+
+        params = _ocr_engine_params(EngineType, ModelType, OCRVersion)
+        self.assertIs(params["Det.engine_type"], EngineType.ONNXRUNTIME)
+        self.assertIs(params["Rec.engine_type"], EngineType.ONNXRUNTIME)
+        self.assertIs(params["Det.model_type"], ModelType.SMALL)
+        self.assertIs(params["Rec.model_type"], ModelType.SMALL)
+        self.assertIs(params["Det.ocr_version"], OCRVersion.PPOCRV6)
+        self.assertIs(params["Rec.ocr_version"], OCRVersion.PPOCRV6)
         self.assertEqual(params["Rec.lang_type"], "en")
         self.assertEqual(params["Det.lang_type"], "multi")
-        self.assertEqual(params["Rec.ocr_version"], "PP-OCRv6")
         self.assertLessEqual(params["EngineConfig.onnxruntime.intra_op_num_threads"], 1)
 
     def test_crop_is_a_compact_bottom_left_label_region(self):
