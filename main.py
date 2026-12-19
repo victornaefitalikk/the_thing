@@ -843,10 +843,11 @@ def _capture_with_dxcam(
             return None, None
         _CAPTURE_THREAD_STATE.dxcam_camera = camera
 
+    _CAPTURE_THREAD_STATE.dxcam_no_new_frame = False
     try:
         frame = camera.grab(
             region=(left, top, right, bottom),
-            new_frame_only=False,
+            new_frame_only=True,
             copy=False,
         )
     except Exception:
@@ -858,9 +859,13 @@ def _capture_with_dxcam(
         _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
         return None, None
 
+    if frame is None:
+        # No new desktop presentation: skip this sample instead of timestamping
+        # the previous image again as though it were a fresh capture.
+        _CAPTURE_THREAD_STATE.dxcam_no_new_frame = True
+        return None, None
     if (
-        frame is None
-        or not isinstance(frame, np.ndarray)
+        not isinstance(frame, np.ndarray)
         or frame.size == 0
         or frame.ndim != 3
         or frame.shape[2] < 4
@@ -937,6 +942,11 @@ def capture_window_frame_background(
         if color is not None:
             return (
                 gray, color, "DXGI Desktop Duplication",
+                minimized, display_scale,
+            )
+        if getattr(_CAPTURE_THREAD_STATE, "dxcam_no_new_frame", False):
+            return (
+                None, None, "DXGI waiting for a new frame",
                 minimized, display_scale,
             )
 
