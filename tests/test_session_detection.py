@@ -492,7 +492,7 @@ class RevealTransitionTests(unittest.TestCase):
         return frames, template
 
     @staticmethod
-    def _center_vfe_frames(colors, interval=0.05):
+    def _center_vfe_frames(colors, interval=0.05, radius=28):
         palette = {
             "white": (245, 245, 245),
             "blue": (0x3D, 0x4B, 0xCC),
@@ -505,7 +505,7 @@ class RevealTransitionTests(unittest.TestCase):
         for index, color_name in enumerate(colors):
             frame = np.full((360, 640, 3), (8, 8, 16), dtype=np.uint8)
             color = palette[color_name]
-            cv2.circle(frame, (320, 180), 28, color, -1)
+            cv2.circle(frame, (320, 180), radius, color, -1)
             frames.append(frame)
             times.append(index * interval)
         return frames, times
@@ -562,6 +562,45 @@ class RevealTransitionTests(unittest.TestCase):
         )
         self.assertTrue(result["detected"], result)
         self.assertGreaterEqual(result["green_window_samples"], 2)
+
+    def test_center_vfe_requires_the_first_observed_star_colors_to_be_white(self):
+        colors = []
+        for index in range(210):
+            elapsed = index * 0.05
+            if elapsed < 0.5:
+                colors.append("red")
+            elif elapsed < 1.5:
+                colors.append("white")
+            elif 7.5 <= elapsed <= 9.0:
+                colors.append("blue")
+            else:
+                colors.append("dark")
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertFalse(result["white_start"], result)
+        self.assertFalse(result["detected"], result)
+
+    def test_center_vfe_can_read_a_small_star_at_the_exact_center(self):
+        colors = []
+        for index in range(210):
+            elapsed = index * 0.05
+            if elapsed < 1.5:
+                colors.append("white")
+            elif 7.5 <= elapsed <= 9.0:
+                colors.append("blue")
+            else:
+                colors.append("dark")
+        frames, times = self._center_vfe_frames(colors, radius=2)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertTrue(result["detected"], result)
 
     def test_center_vfe_does_not_arm_without_initial_white(self):
         colors = [
