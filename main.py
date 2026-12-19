@@ -91,6 +91,13 @@ from tools.chromatic_detection import (
     inspect_star_frame,
 )
 from tools.auto_updater import check_for_update, format_data_size
+from tools.discord_webhook import (
+    normalize_discord_webhook_url,
+    protect_webhook_secret,
+    unprotect_webhook_secret,
+    send_test_notification,
+    send_aura_notification,
+)
 
 
 class WorkerSignals(QObject):
@@ -2828,6 +2835,18 @@ class JaneWindow(QMainWindow):
         self.nav_buttons = []
         self.hero_panel = None
         self.user_settings = QSettings("Jane", "JaneDesktop")
+        self._discord_webhook_url = ""
+        self._discord_secret_load_error = False
+        stored_discord_secret = self.user_settings.value(
+            "discord/webhook_secret", "", type=str
+        )
+        if stored_discord_secret:
+            try:
+                self._discord_webhook_url = unprotect_webhook_secret(
+                    stored_discord_secret
+                )
+            except (OSError, RuntimeError, ValueError):
+                self._discord_secret_load_error = True
         self._auto_updates_enabled = self.user_settings.value(
             "updates/automatic", True, type=bool
         )
@@ -2934,6 +2953,7 @@ class JaneWindow(QMainWindow):
         self.thread_pool = QThreadPool(self)
         self.thread_pool.setMaxThreadCount(2)
         self.thread_pool.setExpiryTimeout(1000)
+        self._discord_notification_workers = set()
         # Capture gets its own single-worker pool: recognition can never queue
         # in front of the next frame, and the UI never accumulates old frames.
         self.capture_thread_pool = QThreadPool(self)
@@ -5147,6 +5167,7 @@ class JaneWindow(QMainWindow):
             return
 
         count = self.record_aura_found(result)
+        self.queue_discord_aura_notification(result, count)
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
         if result.get("recognition_basis") in (
@@ -5479,6 +5500,147 @@ class JaneWindow(QMainWindow):
         self.settings_saved_note.setObjectName("StatusOnline")
         self.settings_saved_note.style().unpolish(self.settings_saved_note)
         self.settings_saved_note.style().polish(self.settings_saved_note)
+
+    def save_discord_webhook_settings(self):
+        """Save the Discord webhook encrypted for the current Windows user."""
+        raw_url = self.discord_webhook_input.text().strip()
+        normalized_url = ""
+        if raw_url:
+            try:
+                normalized_url = normalize_discord_webhook_url(raw_url)
+                encrypted = protect_webhook_secret(normalized_url)
+            except (OSError, RuntimeError, ValueError) as exc:
+                self.discord_webhook_status_label.setText(str(exc))
+                return
+            self.user_settings.setValue(
+                "discord/webhook_secret", encrypted
+            )
+            self._discord_webhook_url = normalized_url
+            self._discord_secret_load_error = False
+        else:
+            self.user_settings.remove("discord/webhook_secret")
+            self._discord_webhook_url = ""
+
+        enabled = self.discord_notifications_checkbox.isChecked()
+        self.user_settings.setValue(
+            "discord/notifications_enabled", enabled
+        )
+        self.user_settings.sync()
+
+        if self._discord_webhook_url and enabled:
+            status = "Webhook saved securely · aura notifications enabled."
+        elif self._discord_webhook_url:
+            status = "Webhook saved securely · notifications are currently off."
+        else:
+            status = "Webhook cleared. Enter a URL to enable Discord notifications."
+        self.discord_webhook_status_label.setText(status)
+
+    def _start_discord_background_task(self, kind, callback):
+        worker = FunctionWorker(callback)
+        self._discord_notification_workers.add(worker)
+        worker.signals.finished.connect(
+            lambda result, current=worker, task_kind=kind:
+                self._on_discord_task_finished(current, task_kind, result)
+        )
+        worker.signals.failed.connect(
+            lambda message, current=worker, task_kind=kind:
+                self._on_discord_task_failed(current, task_kind, message)
+        )
+        self.thread_pool.start(worker)
+
+    def _on_discord_task_finished(self, worker, kind, result):
+        self._discord_notification_workers.discard(worker)
+        if kind == "test":
+            self.discord_webhook_status_label.setText(
+                "Test message sent to Discord successfully."
+            )
+            return
+
+        result = result if isinstance(result, dict) else {}
+        parts = ["Discord notification sent"]
+        if result.get("wiki_found"):
+            parts.append("wiki details included")
+        else:
+            parts.append("wiki details unavailable")
+        if result.get("star_image_attached"):
+            parts.append("best star frame attached")
+        else:
+            parts.append("no clear star frame available")
+        self.discord_webhook_status_label.setText(" · ".join(parts) + ".")
+
+    def _on_discord_task_failed(self, worker, kind, message):
+        self._discord_notification_workers.discard(worker)
+        safe_message = str(message or "Unknown Discord error")
+        # Webhook request errors are deliberately sanitized in the worker;
+        # never place the secret URL/token in the UI or logs.
+        prefix = "Discord test failed" if kind == "test" else "Discord notification failed"
+        self.discord_webhook_status_label.setText(
+            f"{prefix}: {safe_message}"
+        )
+
+    def test_discord_webhook(self):
+        """Send a harmless test embed without saving or exposing the URL."""
+        raw_url = self.discord_webhook_input.text().strip()
+        try:
+            webhook_url = normalize_discord_webhook_url(
+                raw_url or self._discord_webhook_url
+            )
+        except ValueError as exc:
+            self.discord_webhook_status_label.setText(str(exc))
+            return
+
+        self.discord_webhook_status_label.setText(
+            "Sending test message to Discord…"
+        )
+        self.discord_test_button.setEnabled(False)
+        self._start_discord_background_task(
+            "test",
+            lambda: send_test_notification(webhook_url),
+        )
+
+    def queue_discord_aura_notification(self, aura_result, session_count):
+        """Queue an aura embed after a result has passed Jane's recognition gates."""
+        if (
+            not hasattr(self, "discord_notifications_checkbox")
+            or not self.discord_notifications_checkbox.isChecked()
+        ):
+            return
+        webhook_url = self._discord_webhook_url
+        if not webhook_url:
+            self.discord_webhook_status_label.setText(
+                "Discord notifications are enabled, but no webhook URL is saved."
+            )
+            return
+
+        # Prefer the original reveal captures, then use the debugger's compact
+        # frame trail as a fallback (including delayed VFE verification frames).
+        frames = [
+            frame.copy()
+            for frame in self._aura_reveal_frames
+            if isinstance(frame, np.ndarray) and frame.size
+        ]
+        if not frames:
+            frames = [
+                record["image"].copy()
+                for record in self._detection_debug_frames
+                if isinstance(record, dict)
+                and isinstance(record.get("image"), np.ndarray)
+                and record["image"].size
+            ]
+
+        payload = {
+            key: aura_result.get(key)
+            for key in (
+                "name", "tier", "rarity", "recognition_basis",
+                "visual_score", "confidence",
+            )
+        }
+        self._start_discord_background_task(
+            "aura",
+            lambda: send_aura_notification(
+                webhook_url, payload, frames, session_count=session_count
+            ),
+        )
 
     def register_global_hotkeys(self):
         if sys.platform != "win32":
@@ -6852,6 +7014,64 @@ class JaneWindow(QMainWindow):
         import_cutscene_note.setWordWrap(True)
 
 
+        discord_title = QLabel("Discord aura notifications")
+        discord_title.setObjectName("CardTitle")
+        discord_note = QLabel(
+            "Send recognized auras to a Discord channel with the name, tier, "
+            "rarity, the clearest captured star frame, and optional Sol's RNG "
+            "Wiki preview and collection description. The webhook URL is "
+            "encrypted for this Windows account."
+        )
+        discord_note.setObjectName("Muted")
+        discord_note.setWordWrap(True)
+
+        self.discord_webhook_input = QLineEdit()
+        self.discord_webhook_input.setObjectName("TextInput")
+        self.discord_webhook_input.setMinimumHeight(42)
+        self.discord_webhook_input.setPlaceholderText(
+            "https://discord.com/api/webhooks/…"
+        )
+        self.discord_webhook_input.setEchoMode(QLineEdit.Password)
+        self.discord_webhook_input.setText(self._discord_webhook_url)
+
+        self.discord_notifications_checkbox = QCheckBox(
+            "Send a Discord message whenever Jane recognizes an aura"
+        )
+        self.discord_notifications_checkbox.setChecked(
+            self.user_settings.value(
+                "discord/notifications_enabled", False, type=bool
+            )
+        )
+
+        discord_buttons = QHBoxLayout()
+        discord_buttons.setSpacing(8)
+        save_discord_button = MotionButton("Save webhook")
+        save_discord_button.setObjectName("PrimaryButton")
+        save_discord_button.set_motion_icon_size(16)
+        save_discord_button.setFixedWidth(170)
+        save_discord_button.clicked.connect(
+            self.save_discord_webhook_settings
+        )
+        self.discord_test_button = MotionButton("Send test message")
+        self.discord_test_button.setObjectName("SecondaryButton")
+        self.discord_test_button.set_motion_icon_size(16)
+        self.discord_test_button.setFixedWidth(190)
+        self.discord_test_button.clicked.connect(self.test_discord_webhook)
+        discord_buttons.addWidget(save_discord_button)
+        discord_buttons.addWidget(self.discord_test_button)
+        discord_buttons.addStretch(1)
+
+        initial_discord_status = (
+            "Saved webhook could not be decrypted. Enter it again."
+            if self._discord_secret_load_error
+            else "Webhook saved securely."
+            if self._discord_webhook_url
+            else "No Discord webhook configured."
+        )
+        self.discord_webhook_status_label = QLabel(initial_discord_status)
+        self.discord_webhook_status_label.setObjectName("SmallMuted")
+        self.discord_webhook_status_label.setWordWrap(True)
+
         updates_title = QLabel("Jane updates")
         updates_title.setObjectName("CardTitle")
         updates_note = QLabel(
@@ -6905,6 +7125,13 @@ class JaneWindow(QMainWindow):
         card_layout.addSpacing(8)
         card_layout.addWidget(self.notify_roll_checkbox)
         card_layout.addWidget(self.notify_aura_checkbox)
+        card_layout.addSpacing(6)
+        card_layout.addWidget(discord_title)
+        card_layout.addWidget(discord_note)
+        card_layout.addWidget(self.discord_webhook_input)
+        card_layout.addWidget(self.discord_notifications_checkbox)
+        card_layout.addLayout(discord_buttons)
+        card_layout.addWidget(self.discord_webhook_status_label)
         card_layout.addSpacing(4)
         card_layout.addWidget(add_aura_button, 0, Qt.AlignLeft)
         card_layout.addWidget(add_aura_note)
