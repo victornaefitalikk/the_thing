@@ -304,9 +304,9 @@ def _match_star(
     # Log-spaced sizes retain the tiny opening star and near-fullscreen
     # approach while avoiding many redundant template scales.
     ratios = target_height_ratios or (
-        0.012, 0.018, 0.027, 0.040, 0.060,
-        0.085, 0.12, 0.17, 0.24, 0.33,
-        0.45, 0.60, 0.76, 0.90, 0.985,
+        0.012, 0.018, 0.025, 0.035, 0.045, 0.06,
+        0.085, 0.11, 0.14, 0.18, 0.23, 0.29, 0.36, 0.44,
+        0.53, 0.62, 0.70, 0.78, 0.86, 0.92, 0.96, 0.985,
     )
     searched_sizes = set()
     for target_height_ratio in ratios:
@@ -350,7 +350,7 @@ def _match_star(
             if peak_indices.size:
                 flat_response = response.ravel()
                 peak_scores = flat_response[peak_indices]
-                top_count = min(24, int(peak_indices.size))
+                top_count = min(96, int(peak_indices.size))
                 if peak_scores.size > top_count:
                     top_order = np.argpartition(
                         peak_scores, -top_count
@@ -387,9 +387,9 @@ def _match_star(
                     )
                     candidates.append((candidate_score, box))
                     per_scale_count += 1
-                    # A best peak plus two alternatives is enough for
-                    # silhouette validation without sorting every local peak.
-                    if per_scale_count >= 3:
+                    # Preserve several alternatives: the highest edge score
+                    # can belong to a bright glint instead of the full star.
+                    if per_scale_count >= 5:
                         break
         else:
             match_x, match_y = max_location
