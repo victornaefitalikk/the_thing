@@ -158,6 +158,20 @@ class DiscordWebhookTests(unittest.TestCase):
         self.assertIn(b"jane-app-icon", body)
 
 
+    def test_multipart_body_can_send_biome_assets_without_star_attachment(self):
+        body, content_type = build_multipart_body(
+            {"embeds": [{"title": "SNOWY"}]},
+            extra_files={
+                "anchor_icon.png": b"anchor",
+                "biome_icon.png": b"biome",
+            },
+        )
+        self.assertIn("multipart/form-data; boundary=", content_type)
+        self.assertIn(b'filename="anchor_icon.png"', body)
+        self.assertIn(b'filename="biome_icon.png"', body)
+        self.assertIn(b"anchor", body)
+        self.assertIn(b"biome", body)
+
     @unittest.skipUnless(__import__("sys").platform == "win32", "Windows DPAPI only")
     def test_webhook_secret_is_encrypted_before_storage(self):
         url = "https://discord.com/api/webhooks/123456789012345678/" + "a" * 50
