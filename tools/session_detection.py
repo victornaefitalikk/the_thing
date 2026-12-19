@@ -148,19 +148,19 @@ def detect_cutscene_obscuration(frame_gray) -> dict:
     hud_edge_ratio = float(np.mean(edges[hud_mask] > 0))
     hud_bright_ratio = float(np.mean(frame[hud_mask] >= 80))
 
-    # A few isolated debug pixels are harmless; broad bright UI/text around
-    # the perimeter means the normal game interface is still visible.
+    # A few isolated pixels are harmless, but repeated side-panel text, row
+    # separators, and menu borders must fail even on a mostly black screen.
     dark_reveal = (
         dark_ratio >= 0.42
         and background_mean <= 112.0
         and background_edge_ratio <= 0.14
-        and hud_edge_ratio <= 0.065
-        and hud_bright_ratio <= 0.055
+        and hud_edge_ratio <= 0.025
+        and hud_bright_ratio <= 0.025
     )
     smooth_reveal = (
         background_std <= 48.0
         and background_edge_ratio <= 0.085
-        and hud_edge_ratio <= 0.055
+        and hud_edge_ratio <= 0.025
         and hud_bright_ratio <= 0.055
     )
     detected = bool(dark_reveal or smooth_reveal)
@@ -176,6 +176,60 @@ def detect_cutscene_obscuration(frame_gray) -> dict:
         "background_edge_ratio": background_edge_ratio,
         "hud_edge_ratio": hud_edge_ratio,
         "hud_bright_ratio": hud_bright_ratio,
+    })
+    return result
+
+
+def analyze_cutscene_obscuration_sequence(
+    frames,
+    minimum_ratio: float = 0.80,
+) -> dict:
+    """Require the reveal backdrop to hide gameplay/UI across the capture.
+
+    A single dark center object can animate in the Sol's RNG collection preview.
+    Only frames whose *surrounding scene* is obscured count as reveal evidence.
+    """
+    result = {
+        "detected": False,
+        "reason": "No usable frames",
+        "frames_checked": 0,
+        "obscured_frames": 0,
+        "obscuration_ratio": 0.0,
+        "minimum_ratio": float(minimum_ratio),
+        "median_hud_edge_ratio": 0.0,
+        "median_hud_bright_ratio": 0.0,
+    }
+    if not isinstance(frames, (list, tuple)) or not frames:
+        return result
+
+    checks = []
+    for frame in frames:
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            continue
+        checks.append(detect_cutscene_obscuration(frame))
+
+    if not checks:
+        return result
+
+    obscured_count = sum(1 for item in checks if item.get("detected"))
+    ratio = float(obscured_count) / float(len(checks))
+    edge_values = [float(item.get("hud_edge_ratio", 0.0)) for item in checks]
+    bright_values = [float(item.get("hud_bright_ratio", 0.0)) for item in checks]
+    threshold = min(1.0, max(0.0, float(minimum_ratio)))
+    detected = len(checks) >= 2 and ratio >= threshold
+    result.update({
+        "detected": bool(detected),
+        "reason": (
+            "Reveal backdrop consistently hides gameplay and UI"
+            if detected else
+            "Gameplay or game UI/menu remains visible in captured frames"
+        ),
+        "frames_checked": len(checks),
+        "obscured_frames": obscured_count,
+        "obscuration_ratio": round(ratio, 4),
+        "minimum_ratio": threshold,
+        "median_hud_edge_ratio": round(float(np.median(edge_values)), 4),
+        "median_hud_bright_ratio": round(float(np.median(bright_values)), 4),
     })
     return result
 
@@ -1143,6 +1197,12 @@ def detect_virtual_fatal_error_center_color(
 
     if not isinstance(frames, (list, tuple)) or len(frames) < 2:
         result["reason"] = "fewer than 2 reveal frames captured"
+        return result
+
+    obscuration = analyze_cutscene_obscuration_sequence(frames)
+    result["cutscene_obscuration"] = obscuration
+    if not obscuration["detected"]:
+        result["reason"] = obscuration["reason"]
         return result
 
     observations = []
