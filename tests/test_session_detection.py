@@ -30,7 +30,8 @@ class CutsceneObscurationTests(unittest.TestCase):
         )
         result = detect_cutscene_obscuration(frame)
         self.assertTrue(result["detected"], result)
-        self.assertLessEqual(result["hud_edge_ratio"], 0.12)
+        self.assertLessEqual(result["hud_edge_ratio"], 0.065)
+        self.assertLessEqual(result["hud_bright_ratio"], 0.055)
 
     def test_visible_gameplay_and_hud_reject_cutscene_gate(self):
         frame = np.full((360, 640), 20, dtype=np.uint8)
@@ -47,6 +48,7 @@ class CutsceneObscurationTests(unittest.TestCase):
                     0.55, 240, 2, cv2.LINE_AA)
         result = detect_cutscene_obscuration(frame)
         self.assertFalse(result["detected"], result)
+        self.assertGreater(result["hud_bright_ratio"], 0.055)
         self.assertIn("HUD remains visible", result["reason"])
 
 
