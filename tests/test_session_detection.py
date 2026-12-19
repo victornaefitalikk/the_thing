@@ -563,6 +563,22 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertEqual(result["blue_window_samples"], 0)
         self.assertEqual(result["white_start_seconds"], 0.5)
 
+    def test_center_vfe_rejects_one_white_flash_and_two_blue_samples(self):
+        colors = ["dark"] * 240
+        colors[12] = "white"  # One bright map pixel/frame is not a star anchor.
+        colors[132] = "blue"
+        colors[133] = "blue"
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+        self.assertFalse(result["white_start"], result)
+        self.assertFalse(result["detected"], result)
+        self.assertEqual(result["opening_white_samples"], 1)
+        self.assertEqual(result["blue_window_samples"], 2)
+
     def test_center_vfe_confirms_blue_about_six_seconds_after_white(self):
         colors = []
         for index in range(240):
