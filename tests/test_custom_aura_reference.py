@@ -6,7 +6,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from aura_recognition import AuraReferenceLibrary
+from aura_recognition import (
+    AuraReferenceLibrary,
+    _center_color_samples,
+    _center_color_samples_from_hsv,
+)
 from tools.add_custom_aura_reference import (
     add_reference,
     parse_rarity_denominator,
@@ -14,6 +18,25 @@ from tools.add_custom_aura_reference import (
 
 
 class CustomAuraReferenceTests(unittest.TestCase):
+    def test_center_patch_hsv_optimization_preserves_original_samples(self):
+        rng = np.random.default_rng(2026)
+        for height, width in ((360, 640), (560, 560), (721, 1280)):
+            frame = rng.integers(
+                0, 256, size=(height, width, 3), dtype=np.uint8
+            )
+            fractions = (0.025, 0.04, 0.06)
+            original = _center_color_samples_from_hsv(
+                cv2.cvtColor(frame, cv2.COLOR_RGB2HSV),
+                fractions=fractions,
+                center=(0.5, 0.5),
+            )
+            optimized = _center_color_samples(
+                frame,
+                fractions=fractions,
+                center=(0.5, 0.5),
+            )
+            self.assertEqual(optimized, original)
+
     def test_parse_plain_rarity_denominator(self):
         self.assertEqual(parse_rarity_denominator("45000000"), 45000000)
 
