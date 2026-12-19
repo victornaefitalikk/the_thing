@@ -1,6 +1,6 @@
 """Low-overhead recognition of the persistent Sol's RNG biome label.
 
-The detector reads only the lower-right portion of a captured Roblox frame.
+The detector reads only the lower-left portion of a captured Roblox frame.
 OCR is lazy-loaded and called by Jane's background worker, not the Qt UI thread.
 """
 from __future__ import annotations
@@ -194,6 +194,13 @@ _ALIASES = {
 _OCR_ENGINE = None
 _OCR_ENGINE_LOCK = threading.Lock()
 
+# Sol's RNG displays the persistent biome label in the lower-left HUD.
+# Use the left 62% of the frame and the bottom 42%; the preview outline
+# is generated from these same bounds so it always matches the OCR crop.
+_BIOME_ROI_LEFT = 0.0
+_BIOME_ROI_RIGHT = 0.62
+_BIOME_ROI_TOP = 0.58
+
 
 def _compact(value: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
@@ -251,7 +258,7 @@ def match_biome_text(text: str) -> str | None:
 
 
 def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
-    """Crop and enlarge the lower-right biome label for reliable small-text OCR."""
+    """Crop and enlarge the lower-left biome label for reliable small-text OCR."""
     if (
         not isinstance(frame_rgb, np.ndarray)
         or frame_rgb.size == 0
@@ -264,12 +271,13 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     if width < 64 or height < 64:
         return None
 
-    # The biome label is a single bracketed line in the bottom-right HUD.
+    # The biome label is a single bracketed line in the bottom-left HUD.
     # Keep a generous horizontal margin for long labels such as
     # [THE RADIANT FOREST], but discard most of the unrelated game screen.
-    left = int(round(width * 0.38))
-    top = int(round(height * 0.58))
-    crop = np.ascontiguousarray(frame_rgb[top:height, left:width, :3])
+    left = int(round(width * _BIOME_ROI_LEFT))
+    right = int(round(width * _BIOME_ROI_RIGHT))
+    top = int(round(height * _BIOME_ROI_TOP))
+    crop = np.ascontiguousarray(frame_rgb[top:height, left:right, :3])
     if crop.size == 0:
         return None
 
@@ -343,12 +351,12 @@ def detect_biome_from_frame(
     *,
     engine=None,
 ) -> dict:
-    """Read the bracketed biome label from an enlarged lower-right RGB crop."""
+    """Read the bracketed biome label from an enlarged lower-left RGB crop."""
     result = {
         "biome": None,
         "raw_text": "",
         "confidence": 0.0,
-        "reason": "No biome text found in the lower-right status area.",
+        "reason": "No biome text found in the lower-left status area.",
         "frame_size": None,
         "roi_size": None,
         "frame_preview": None,
@@ -368,13 +376,14 @@ def detect_biome_from_frame(
 
     if isinstance(frame_rgb, np.ndarray) and frame_rgb.ndim == 3:
         height, width = frame_rgb.shape[:2]
-        left = int(round(width * 0.38))
-        top = int(round(height * 0.58))
+        left = int(round(width * _BIOME_ROI_LEFT))
+        right = int(round(width * _BIOME_ROI_RIGHT))
+        top = int(round(height * _BIOME_ROI_TOP))
         frame_preview = np.ascontiguousarray(frame_rgb[:, :, :3]).copy()
         cv2.rectangle(
             frame_preview,
             (left, top),
-            (max(left, width - 1), max(top, height - 1)),
+            (max(left, right - 1), max(top, height - 1)),
             (40, 255, 70),
             max(2, int(round(width / 700))),
         )
@@ -443,7 +452,7 @@ def detect_biome_from_frame(
                 "raw_text": raw_text[:240],
                 "confidence": confidence,
                 "reason": (
-                    f"Detected [{biome}] from the enlarged lower-right biome label."
+                    f"Detected [{biome}] from the enlarged lower-left biome label."
                 ),
             })
             return result
@@ -458,7 +467,7 @@ def detect_biome_from_frame(
         result["reason"] = (
             "OCR read the biome area but did not match a known biome label."
         )
-    elif result["reason"] == "No biome text found in the lower-right status area.":
+    elif result["reason"] == "No biome text found in the lower-left status area.":
         result["reason"] = (
             "OCR ran successfully but found no text in the biome area."
         )
