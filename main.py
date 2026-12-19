@@ -190,7 +190,7 @@ def recognize_chromatic_or_library(
 
     chromatic = detect_chromatic_star(
         frames,
-        minimum_template_score=0.20,
+        minimum_template_score=0.34,
         include_diagnostics=True,
     )
     decision = choose_reveal_detection(
@@ -2871,20 +2871,6 @@ class JaneWindow(QMainWindow):
                 "Live scan: waiting for a fresh Roblox frame."
             )
             return
-
-        # A slow scan must not turn into an ever-growing queue of stale frames.
-        # Sample at most five frames evenly across the pending pre-roll, always
-        # including its newest frame. At 30 FPS this preserves nearly every
-        # frame from the short interval between scans.
-        if len(buffered_records) > 5:
-            last_index = len(buffered_records) - 1
-            sample_indices = sorted({
-                round(last_index * step / 4)
-                for step in range(5)
-            })
-            buffered_records = [
-                buffered_records[index] for index in sample_indices
-            ]
 
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
