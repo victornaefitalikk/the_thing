@@ -6366,6 +6366,13 @@ class JaneWindow(QMainWindow):
             parts.append(f"Breakthrough ×{breakdown['breakthrough']}")
         if breakdown.get("regular"):
             parts.append(f"Non-breakthrough ×{breakdown['regular']}")
+        if native_biome and not (
+            breakdown.get("breakthrough") or breakdown.get("regular")
+        ):
+            if result.get("biome_exclusive") is None:
+                parts.append("Breakthrough · unconfigured")
+            elif not result.get("biome_at_roll"):
+                parts.append("Breakthrough · biome unknown")
         if not parts:
             parts.append("Click to view Sol's RNG Wiki details")
         return " · ".join(parts)
