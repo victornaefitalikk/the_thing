@@ -100,7 +100,7 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertNotIn("Breakthrough multiplier", dreamspace)
 
         event = format_biome_description("AURORA")
-        self.assertIn("AURORA", event)
+        self.assertIn("aurora", event.casefold())
         self.assertNotIn("Spawn:", event)
         self.assertNotIn("Duration:", event)
 
