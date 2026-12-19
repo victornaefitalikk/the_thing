@@ -33,6 +33,23 @@ class RevealTransitionTests(unittest.TestCase):
         cv2.circle(frame, (320, 180), 2, (255, 255, 255), -1)
         self.assertFalse(detect_center_star_color(frame)["detected"])
 
+    def test_map_center_glow_does_not_pass_the_star_cutscene_gate(self):
+        # A changing map can have a bright object in the center. The old
+        # center-color-only trigger accepted this even without a star.
+        frame_rgb = np.full((720, 1280, 3), (80, 135, 75), dtype=np.uint8)
+        cv2.rectangle(frame_rgb, (0, 315), (1279, 405), (82, 82, 82), -1)
+        cv2.line(frame_rgb, (0, 360), (1279, 360), (220, 220, 210), 3)
+        cv2.rectangle(frame_rgb, (160, 120), (340, 250), (145, 132, 108), -1)
+        cv2.rectangle(frame_rgb, (890, 470), (1120, 650), (145, 132, 108), -1)
+        cv2.circle(frame_rgb, (640, 360), 18, (250, 250, 250), -1)
+
+        # Prove the center-color shortcut would have accepted this map frame.
+        self.assertTrue(detect_center_star_color(frame_rgb)["detected"])
+
+        frame_gray = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2GRAY)
+        result = detect_star_cutscene(frame_gray)
+        self.assertFalse(result["detected"], result)
+
     def test_center_star_color_accepts_white_opening_star(self):
         frame = np.zeros((360, 640, 3), dtype=np.uint8)
         cv2.circle(frame, (320, 180), 26, (250, 250, 250), -1)
