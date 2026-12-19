@@ -4434,7 +4434,7 @@ class JaneWindow(QMainWindow):
         # for weaker (but still valid) matches.
         if star.get("detected"):
             self._star_cutscene_streak += 1
-                score = float(star.get("template_score") or 0.0)
+            score = float(star.get("template_score") or 0.0)
             shape = float(star.get("shape_similarity") or 0.0)
             strong_single_frame = False
             buffered_confirmation = (
