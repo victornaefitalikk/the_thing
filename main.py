@@ -153,7 +153,10 @@ def recognize_chromatic_or_library(
             "_virtual_fatal_error_reference": None,
         }
 
-    if final_check:
+    if final_check and virtual_fatal.get("white_start"):
+        # Only run the expensive full-frame shape tracker when the cheap
+        # center sampler found a white opening sample. This also prevents a
+        # Chromatic-only reveal from paying the VFE template-matching cost.
         star_virtual = detect_virtual_fatal_error(
             frames,
             frame_timestamps_seconds=frame_times,
@@ -198,6 +201,22 @@ def recognize_chromatic_or_library(
             "reason": (
                 "center color sequence matched, but no white star silhouette "
                 "was confirmed; VFE rejected"
+            ),
+        }
+    elif final_check:
+        # A color-only center sweep must not launch full-frame star matching.
+        virtual_debug = {
+            **virtual_debug,
+            "star_shape_check": {
+                "detected": False,
+                "white_start": False,
+                "reason": (
+                    "skipped because no white center sample was observed "
+                    "during the opening window"
+                ),
+            },
+            "reason": (
+                "no white opening sample at the center; VFE sequence not armed"
             ),
         }
 
