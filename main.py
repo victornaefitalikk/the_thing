@@ -4072,6 +4072,7 @@ class JaneWindow(QMainWindow):
 
         worker = FunctionWorker(recognize_final_reveal)
         self._aura_recognition_worker = worker
+        self._aura_recognition_generation = self._scan_generation
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
@@ -4148,6 +4149,7 @@ class JaneWindow(QMainWindow):
 
         worker = FunctionWorker(recognize_reveal)
         self._aura_recognition_worker = worker
+        self._aura_recognition_generation = self._scan_generation
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
