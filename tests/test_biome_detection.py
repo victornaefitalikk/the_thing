@@ -68,7 +68,7 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertEqual(params["Rec.ocr_version"], "PP-OCRv6")
         self.assertLessEqual(params["EngineConfig.onnxruntime.intra_op_num_threads"], 1)
 
-    def test_crop_enlarges_the_bottom_right_label(self):
+    def test_crop_enlarges_the_bottom_left_label(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         roi = extract_biome_roi(frame)
         self.assertIsNotNone(roi)
@@ -76,7 +76,7 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertGreaterEqual(roi.shape[1], 1600)
         self.assertLess(roi.shape[0] * roi.shape[1], frame.shape[0] * frame.shape[1])
 
-    def test_detect_biome_runs_ocr_on_an_enlarged_lower_right_crop(self):
+    def test_detect_biome_runs_ocr_on_an_enlarged_lower_left_crop(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         engine = FakeOCREngine(["[SNOWY]"])
         result = detect_biome_from_frame(frame, engine=engine)
@@ -88,6 +88,15 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertIsInstance(result["ocr_preview"], np.ndarray)
         self.assertIsInstance(result["binary_preview"], np.ndarray)
         self.assertEqual(result["frame_preview"].shape, frame.shape)
+        # The green preview outline must be at the lower-left edge.
+        self.assertEqual(
+            tuple(result["frame_preview"][int(frame.shape[0] * 0.58), 0]),
+            (40, 255, 70),
+        )
+        self.assertNotEqual(
+            tuple(result["frame_preview"][int(frame.shape[0] * 0.58), -1]),
+            (40, 255, 70),
+        )
         self.assertGreaterEqual(engine.last_image_shape[0], 500)
         self.assertGreaterEqual(engine.last_image_shape[1], 1500)
         self.assertLess(engine.last_image_shape[0] * engine.last_image_shape[1],
