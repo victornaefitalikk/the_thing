@@ -627,23 +627,77 @@ def load_roll_button_template():
         return None
 
 
-def find_roll_button_match(screen_image, template):
-    """Find the Roll UI image at a few common Roblox UI scale factors."""
-    if screen_image is None or template is None:
+_ROLL_TEMPLATE_SCALES = (
+    0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40,
+)
+_ROLL_TEMPLATE_VARIANT_CACHE = {}
+
+
+def _get_roll_template_variants(template, display_scale=1.0):
+    """Reuse resized Roll templates between scans; pixel sizes match old logic."""
+    if template is None or not isinstance(template, np.ndarray) or template.size == 0:
+        return ()
+
+    scale = max(0.01, min(1.0, float(display_scale)))
+    cache_key = (id(template), round(scale, 6))
+    cached = _ROLL_TEMPLATE_VARIANT_CACHE.get(cache_key)
+    if cached is not None and cached[0] is template:
+        return cached[1]
+
+    base = template
+    if scale < 1.0:
+        base = cv2.resize(
+            template,
+            (
+                max(1, round(template.shape[1] * scale)),
+                max(1, round(template.shape[0] * scale)),
+            ),
+            interpolation=cv2.INTER_AREA,
+        )
+
+    template_h, template_w = base.shape[:2]
+    variants = []
+    for match_scale in _ROLL_TEMPLATE_SCALES:
+        width = max(1, round(template_w * match_scale))
+        height = max(1, round(template_h * match_scale))
+        interpolation = (
+            cv2.INTER_AREA if match_scale < 1.0 else cv2.INTER_CUBIC
+        )
+        scaled = cv2.resize(
+            base,
+            (width, height),
+            interpolation=interpolation,
+        )
+        variants.append((scaled, width, height))
+
+    # Only a handful of window sizes are used in practice. Bound the cache so
+    # changing monitor/window resolution cannot accumulate old variants.
+    _ROLL_TEMPLATE_VARIANT_CACHE[cache_key] = (template, tuple(variants))
+    while len(_ROLL_TEMPLATE_VARIANT_CACHE) > 6:
+        oldest_key = next(iter(_ROLL_TEMPLATE_VARIANT_CACHE))
+        if oldest_key == cache_key and len(_ROLL_TEMPLATE_VARIANT_CACHE) == 1:
+            break
+        _ROLL_TEMPLATE_VARIANT_CACHE.pop(oldest_key, None)
+    return _ROLL_TEMPLATE_VARIANT_CACHE[cache_key][1]
+
+
+def find_roll_button_match(screen_image, template, display_scale=1.0):
+    """Find the Roll UI using cached scales without changing match thresholds."""
+    if (
+        screen_image is None
+        or not isinstance(screen_image, np.ndarray)
+        or screen_image.size == 0
+        or template is None
+    ):
         return False, 0.0
 
     frame_h, frame_w = screen_image.shape[:2]
-    template_h, template_w = template.shape[:2]
     best_score = 0.0
-
-    for scale in (0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40):
-        width = max(1, round(template_w * scale))
-        height = max(1, round(template_h * scale))
+    for scaled, width, height in _get_roll_template_variants(
+        template, display_scale
+    ):
         if width > frame_w or height > frame_h:
             continue
-
-        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
-        scaled = cv2.resize(template, (width, height), interpolation=interpolation)
         result = cv2.matchTemplate(
             screen_image, scaled, cv2.TM_CCOEFF_NORMED
         )
@@ -2784,13 +2838,6 @@ class JaneWindow(QMainWindow):
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
         template = self.roll_template
-        if scale < 1.0 and template is not None:
-            template = cv2.resize(
-                template,
-                (max(1, round(template.shape[1] * scale)),
-                 max(1, round(template.shape[0] * scale))),
-                interpolation=cv2.INTER_AREA,
-            )
         generation = self._scan_generation
         roll_was_seen = bool(self._roll_button_was_seen)
         roll_reference = (
@@ -2800,7 +2847,9 @@ class JaneWindow(QMainWindow):
         self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
 
         def inspect_roll_ui():
-            matched, confidence = find_roll_button_match(screenshot, template)
+            matched, confidence = find_roll_button_match(
+                screenshot, template, display_scale=scale
+            )
             center_hits = []
             # The Roll button must have been seen and then disappeared.
             # Verify the screen transition first; inspect only the exact center.
