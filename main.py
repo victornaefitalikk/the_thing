@@ -81,7 +81,6 @@ from tools.add_custom_aura_reference import (
 from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
-    detect_star_cutscene,
     detect_virtual_fatal_error_center_color,
 )
 from tools.chromatic_detection import (
@@ -4038,9 +4037,9 @@ class JaneWindow(QMainWindow):
                     screenshot, template, display_scale=scale
                 )
             center_hits = []
-            # A screen transition and a bright center patch are not enough:
-            # maps and other gameplay scenes can satisfy both. Require the
-            # actual star silhouette plus its obscured cutscene backdrop.
+            # Keep the fast fixed-center trigger: the full-frame star matcher
+            # missed genuine reveal stars too often. The temporal color
+            # recognizers decide whether this captured transition is an aura.
             if not matched and roll_was_seen and roll_reference is not None:
                 for index, record in enumerate(buffered_records):
                     transition = detect_reveal_transition(
@@ -4048,48 +4047,37 @@ class JaneWindow(QMainWindow):
                     )
                     if not transition.get("detected"):
                         continue
-
-                    star_shape = detect_star_cutscene(
-                        record["gray"],
-                        search_phase="normal",
-                    )
-                    if (
-                        not star_shape.get("detected")
-                        or star_shape.get("box") is None
-                    ):
-                        continue
-
                     record_rgb = frame_rgb_for_analysis(record)
                     center_color = detect_center_star_color(record_rgb)
-                    if not center_color.get("detected"):
-                        continue
-
-                    center_hits.append({
-                        "index": index,
-                        "captured_at": record["captured_at"],
-                        "color": center_color,
-                        "shape": star_shape,
-                        "transition": transition,
-                    })
-                    # The cutscene detector has already verified the full
-                    # silhouette and backdrop. One verified frame is enough;
-                    # do not waste CPU repeating the full-frame matcher.
-                    break
+                    if center_color.get("detected"):
+                        center_hits.append({
+                            "index": index,
+                            "captured_at": record["captured_at"],
+                            "color": center_color,
+                            "transition": transition,
+                        })
 
             star_capture_frames = []
             star_capture_started_at = None
             if center_hits:
                 first_index = center_hits[0]["index"]
-                strongest = center_hits[0]
-                color = strongest["color"]
-                star_cutscene = dict(strongest["shape"])
-                star_cutscene.update({
-                    "detected": True,
-                    "reason": (
-                        "Verified star silhouette and cutscene backdrop "
-                        "after the Roll UI transition"
+                strongest = max(
+                    center_hits,
+                    key=lambda item: (
+                        float(item["color"].get("coverage") or 0.0)
+                        + float(item["color"].get("contrast") or 0.0) / 255.0
                     ),
-                    "trigger_mode": "star_silhouette",
+                )
+                color = strongest["color"]
+                star_cutscene = {
+                    "detected": True,
+                    "reason": "Centered star color found after Roll UI disappeared",
+                    "trigger_mode": "center_color",
+                    "template": "center color",
+                    "template_score": float(color.get("coverage") or 0.0),
+                    "dark_ratio": 0.0,
+                    "shape_similarity": 0.0,
+                    "box": None,
                     "center_box": color.get("box"),
                     "center_rgb": color.get("rgb"),
                     "center_hsv": color.get("hsv"),
@@ -4097,7 +4085,7 @@ class JaneWindow(QMainWindow):
                     "center_contrast": color.get("contrast"),
                     "transition": strongest["transition"],
                     "batch_hits": len(center_hits),
-                })
+                }
                 star_capture_started_at = center_hits[0]["captured_at"]
                 star_capture_frames = [
                     {
@@ -4175,20 +4163,15 @@ class JaneWindow(QMainWindow):
         # Start immediately on a high-confidence match so short reveal openings
         # are not missed while waiting for a second scan; keep two-hit confirmation
         # for weaker (but still valid) matches.
-        if (
-            star.get("detected")
-            and star.get("trigger_mode") == "star_silhouette"
-            and star.get("box") is not None
-        ):
+        if star.get("detected"):
             self._star_cutscene_streak += 1
             self._star_cutscene_misses = 0
             score = float(star.get("template_score") or 0.0)
             shape = float(star.get("shape_similarity") or 0.0)
-            # detect_star_cutscene only returns detected=True after validating
-            # the template match, radial silhouette, and cutscene backdrop.
-            strong_single_frame = shape >= 0.40 and score >= 0.36
+            strong_single_frame = False
             buffered_confirmation = (
-                int(star.get("batch_hits") or 0) >= 2
+                star.get("trigger_mode") == "center_color"
+                and int(star.get("batch_hits") or 0) >= 2
             )
             if (
                 (self._star_cutscene_streak >= 2 or strong_single_frame or buffered_confirmation)
@@ -4218,15 +4201,12 @@ class JaneWindow(QMainWindow):
                 )
                 contrast = round(float(star.get("center_contrast") or 0.0))
                 coverage = round(float(star.get("center_coverage") or 0.0) * 100)
-                shape_score = round(
-                    float(star.get("shape_similarity") or 0.0) * 100
-                )
                 self.set_star_detection_status(
-                    f"STAR DETECTED · silhouette {shape_score}% · "
-                    f"{color_text} · coverage {coverage}%"
+                    f"STAR DETECTED · center color · {color_text} · "
+                    f"coverage {coverage}% · contrast {contrast}"
                 )
                 self.aura_result_label.setText(
-                    "Verified star cutscene detected · "
+                    "Centered reveal star detected · "
                     f"{color_text} · {hsv_text} · checking aura color across frames"
                 )
                 self.set_monitor_status(
