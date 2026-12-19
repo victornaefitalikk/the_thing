@@ -67,7 +67,7 @@ def add_reference(
     library_dir: str | Path = DEFAULT_LIBRARY,
     *,
     native_biome: str | None = None,
-    biome_exclusive: bool = False,
+    biome_exclusive: bool | None = None,
 ) -> dict:
     """Add or replace one custom aura star reference and persist its rarity."""
     source = Path(image_path).expanduser()
@@ -83,7 +83,9 @@ def add_reference(
             "Choose a valid native biome from Jane's biome list."
         )
     if normalized_biome is None:
-        biome_exclusive = False
+        biome_exclusive = None
+    elif biome_exclusive not in (True, False, None):
+        biome_exclusive = None
 
     image = cv2.imread(str(source), cv2.IMREAD_COLOR)
     if image is None or image.size == 0:
@@ -238,7 +240,7 @@ def add_reference(
     metadata["rarity"] = rarity
     metadata["source"] = "user supplied"
     metadata["native_biome"] = normalized_biome
-    metadata["biome_exclusive"] = bool(biome_exclusive)
+    metadata["biome_exclusive"] = biome_exclusive
 
     catalog["aura_count"] = len(auras)
     catalog["image_count"] = sum(
@@ -257,7 +259,7 @@ def add_reference(
         "slug": slug,
         "rarity": rarity,
         "native_biome": normalized_biome,
-        "biome_exclusive": bool(biome_exclusive),
+        "biome_exclusive": biome_exclusive,
         "image_path": output,
         "relative_path": relative.as_posix(),
         "aura_count": catalog["aura_count"],
