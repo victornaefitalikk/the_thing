@@ -118,6 +118,39 @@ def _load_cutscene_star_templates():
     return tuple(templates)
 
 
+
+
+
+@lru_cache(maxsize=1)
+def _load_vfe_star_templates():
+    """Load the legacy VFE anchors; the Sol-only cutscene reference is separate.
+
+    VFE footage has a different star appearance from the supplied Sol cutscene
+    reference. Keep the previously working general/Chromatic anchors here, then
+    switch to the actual per-roll white-star crop as soon as one is confirmed.
+    """
+    from tools.chromatic_detection import (
+        _default_template_path,
+        _extract_star_crop,
+        _load_chromatic_star_template,
+    )
+
+    templates = []
+    general_path = _default_template_path()
+    if general_path is not None and general_path.is_file():
+        image = cv2.imread(str(general_path), cv2.IMREAD_COLOR)
+        if image is not None:
+            crop = _extract_star_crop(image)
+            if crop is not None:
+                templates.append(("general", crop))
+
+    chromatic = _load_chromatic_star_template()
+    if chromatic is not None:
+        templates.append(("Chromatic", chromatic))
+    return tuple(templates)
+
+
+
 @lru_cache(maxsize=1)
 def _load_cutscene_star_template_features():
     """Precompute template edges once; they do not change between scans."""
@@ -967,7 +1000,7 @@ def detect_virtual_fatal_error(
     )
 
     templates = (
-        _load_cutscene_star_templates()
+        _load_vfe_star_templates()
         if template_images is None
         else tuple(template_images)
     )
