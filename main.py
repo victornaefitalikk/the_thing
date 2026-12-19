@@ -81,6 +81,7 @@ from tools.add_custom_aura_reference import (
 from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
+    detect_cutscene_obscuration,
     should_refresh_star_scan_baseline,
     detect_virtual_fatal_error_center_color,
 )
@@ -4049,6 +4050,7 @@ class JaneWindow(QMainWindow):
             center_hits = []
             center_candidate_seen = False
             baseline_transition_seen = False
+            cutscene_obscured_seen = False
             baseline_hold_started_at = None
             # Do not require a recognized Roll button. Compare every buffered
             # frame with the last stable, star-free gameplay reference. This
@@ -4056,6 +4058,13 @@ class JaneWindow(QMainWindow):
             for index, record in enumerate(buffered_records):
                 record_rgb = frame_rgb_for_analysis(record)
                 center_color = detect_center_star_color(record_rgb)
+                obscuration = detect_cutscene_obscuration(record["gray"])
+                # A color patch alone is never enough: the reveal must also
+                # hide the surrounding gameplay and HUD in this same frame.
+                if not obscuration.get("detected"):
+                    continue
+
+                cutscene_obscured_seen = True
                 if center_color.get("detected"):
                     center_candidate_seen = True
                     if baseline_hold_started_at is None:
@@ -4082,6 +4091,7 @@ class JaneWindow(QMainWindow):
                         "captured_at": record["captured_at"],
                         "color": center_color,
                         "transition": transition,
+                        "obscuration": obscuration,
                     })
 
             star_capture_frames = []
@@ -4132,7 +4142,7 @@ class JaneWindow(QMainWindow):
                     "reason": (
                         "Building the initial gameplay reference"
                         if baseline_reference is None
-                        else "Waiting for a screen transition and centered star color"
+                        else "Gameplay background/UI still visible; waiting for an obscured reveal backdrop"
                     ),
                     "template_score": 0.0,
                     "shape_similarity": 0.0,
@@ -4155,9 +4165,10 @@ class JaneWindow(QMainWindow):
                 "star_capture_started_at": star_capture_started_at,
                 "center_candidate_seen": center_candidate_seen,
                 "baseline_transition_seen": baseline_transition_seen,
+                "cutscene_obscured_seen": cutscene_obscured_seen,
                 "baseline_hold_started_at": baseline_hold_started_at,
                 "baseline_candidate": (
-                    screenshot if not center_candidate_seen else None
+                    screenshot if not cutscene_obscured_seen else None
                 ),
             }
 
@@ -4189,8 +4200,14 @@ class JaneWindow(QMainWindow):
         # Freeze the reference across a real scene transition. If no centered
         # star appears during the hold window, rebase on the new stable screen
         # so later unrelated scene changes cannot compare against stale frames.
-        transition_seen = bool(result.get("baseline_transition_seen"))
-        center_candidate_seen = bool(result.get("center_candidate_seen"))
+        transition_seen = bool(
+            result.get("baseline_transition_seen")
+            and result.get("cutscene_obscured_seen")
+        )
+        center_candidate_seen = bool(
+            result.get("center_candidate_seen")
+            and result.get("cutscene_obscured_seen")
+        )
         if (
             (transition_seen or center_candidate_seen)
             and self._star_scan_baseline_frozen_at is None
