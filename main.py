@@ -69,15 +69,11 @@ from tools.add_custom_aura_reference import (
     parse_rarity_denominator,
 )
 from tools.session_detection import (
-    choose_reveal_detection,
     detect_center_star_color,
-    detect_matrix_overdrive,
     detect_reveal_transition,
-    detect_virtual_fatal_error,
 )
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
-    detect_chromatic_star,
     inspect_star_frame,
 )
 from tools.auto_updater import check_for_update, format_data_size
@@ -121,186 +117,11 @@ def recognize_chromatic_or_library(
     white_reference=None,
     final_check=False,
 ):
-    """Check for a genuine white-opening VFE before considering Chromatic."""
-    virtual_fatal = virtual_diagnostics
-    if virtual_fatal is None:
-        virtual_fatal = detect_virtual_fatal_error(
-            frames,
-            include_diagnostics=True,
-            sample_interval_seconds=0.025,
-            frame_timestamps_seconds=frame_times,
-            white_reference=white_reference,
-            include_frame_images=bool(final_check),
-        )
-
-    saved_reference = (
-        virtual_fatal.get("_white_reference")
-        if isinstance(virtual_fatal, dict)
-        else None
-    ) or white_reference
-    virtual_debug = (
-        {
-            key: value
-            for key, value in virtual_fatal.items()
-            if key != "_white_reference"
-        }
-        if isinstance(virtual_fatal, dict)
-        else {}
-    )
-
-    # A confirmed VFE is terminal for this reveal. Do not also run the generic
-    # RGB-cycle recognizer against the exact same white-to-color sequence.
-    if virtual_fatal.get("detected"):
-        result = {
-            "name": "Virtual: Fatal Error",
-            "tier": None,
-            "rarity": None,
-            "recognition_basis": "white_star_reference_transition",
-            "confidence": virtual_fatal.get("confidence", 0.98),
-            "visual_score": virtual_fatal.get("confidence", 0.98),
-            "stability": 1.0,
-            "votes": virtual_fatal.get("votes", 0),
-            "samples": virtual_fatal.get("samples", len(frames)),
-            "virtual_sequence": virtual_debug,
-        }
-        if library is not None:
-            metadata = next(
-                (
-                    aura for aura in library.auras
-                    if str(aura.get("name", "")).casefold()
-                    in ("virtual: fatal error", "virtual fatal error")
-                ),
-                None,
-            )
-            if metadata is not None:
-                result["tier"] = metadata.get("tier")
-                result["rarity"] = metadata.get("rarity")
-        return result
-
-    # Once the complete silhouette has been verified as white, wait for the
-    # VFE transition. Do not let the same roll's blue/green phases be claimed
-    # by Chromatic while the VFE sequence is still being sampled.
-    if virtual_fatal.get("candidate") and not final_check:
-        return {
-            "name": None,
-            "_virtual_fatal_error_candidate": True,
-            "_virtual_fatal_error_diagnostics": virtual_debug,
-            "_virtual_fatal_error_reference": saved_reference,
-        }
-
-    chromatic = detect_chromatic_star(
-        frames,
-        minimum_template_score=0.34,
-        include_diagnostics=True,
-    )
-    decision = choose_reveal_detection(
-        chromatic,
-        virtual_fatal,
-        final_check=final_check,
-    )
-
-    if decision == "virtual_fatal_error":
-        # Kept as a defensive fallback if a supplied diagnostics object changes
-        # between the early and final checks.
-        result = {
-            "name": "Virtual: Fatal Error",
-            "tier": None,
-            "rarity": None,
-            "recognition_basis": "white_star_reference_transition",
-            "confidence": virtual_fatal.get("confidence", 0.98),
-            "visual_score": virtual_fatal.get("confidence", 0.98),
-            "stability": 1.0,
-            "votes": virtual_fatal.get("votes", 0),
-            "samples": virtual_fatal.get("samples", len(frames)),
-            "virtual_sequence": virtual_debug,
-        }
-        if library is not None:
-            metadata = next(
-                (
-                    aura for aura in library.auras
-                    if str(aura.get("name", "")).casefold()
-                    in ("virtual: fatal error", "virtual fatal error")
-                ),
-                None,
-            )
-            if metadata is not None:
-                result["tier"] = metadata.get("tier")
-                result["rarity"] = metadata.get("rarity")
-        return result
-
-    if decision == "virtual_fatal_error_candidate":
-        return {
-            "name": None,
-            "_virtual_fatal_error_candidate": True,
-            "_virtual_fatal_error_diagnostics": virtual_debug,
-            "_virtual_fatal_error_reference": saved_reference,
-            "_chromatic_diagnostics": chromatic,
-        }
-
-    if decision == "chromatic":
-        if library is not None:
-            metadata = next(
-                (
-                    aura for aura in library.auras
-                    if str(aura.get("name", "")).casefold() == "chromatic"
-                ),
-                None,
-            )
-            if metadata is not None:
-                chromatic["tier"] = metadata.get("tier")
-                chromatic["rarity"] = metadata.get("rarity")
-        chromatic["_virtual_fatal_error_diagnostics"] = virtual_debug
-
-        # The opening scan is only 4.5 seconds. A late VFE red/blue anchor
-        # can appear after that, so an early Chromatic match stays provisional
-        # until the shared capture reaches the end of the VFE window.
-        if not final_check:
-            return {
-                "name": None,
-                "_chromatic_diagnostics": chromatic,
-                "_virtual_fatal_error_diagnostics": virtual_debug,
-                "_virtual_fatal_error_reference": saved_reference,
-                "_chromatic_confirmation_pending": True,
-            }
-        return chromatic
-
-    if decision == "chromatic_candidate":
-        chromatic["reason"] = (
-            "strong RGB color cycling detected; waiting for full Chromatic confirmation"
-        )
-        return {
-            "name": None,
-            "_chromatic_diagnostics": chromatic,
-            "_virtual_fatal_error_diagnostics": virtual_debug,
-            "_virtual_fatal_error_reference": saved_reference,
-        }
-
-    # Ordinary aura matching is safe only after both special reveal patterns
-    # have been ruled out. A local library must never award Chromatic by itself.
-    if library is not None and library.ready:
-        ordinary = library.recognize(frames)
-        if ordinary is not None:
-            if str(ordinary.get("name", "")).casefold() == "chromatic":
-                chromatic["reason"] = (
-                    "ordinary color match is not enough to confirm Chromatic"
-                )
-                return {
-                    "name": None,
-                    "_chromatic_diagnostics": chromatic,
-                    "_virtual_fatal_error_diagnostics": virtual_debug,
-                    "_virtual_fatal_error_reference": saved_reference,
-                }
-            ordinary["_chromatic_diagnostics"] = chromatic
-            ordinary["_virtual_fatal_error_diagnostics"] = virtual_debug
-            return ordinary
-
-    return {
-        "name": None,
-        "_chromatic_diagnostics": chromatic,
-        "_virtual_fatal_error_diagnostics": virtual_debug,
-        "_virtual_fatal_error_reference": saved_reference,
-    }
-
+    """Identify the aura using only the color sampled at the reveal center."""
+    if library is None or not library.ready:
+        return {"name": None}
+    result = library.recognize(frames)
+    return result if result is not None else {"name": None}
 
 
 
