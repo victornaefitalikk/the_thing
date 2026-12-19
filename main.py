@@ -140,8 +140,8 @@ def recognize_chromatic_or_library(
         if key not in ("name",)
     }
 
-    # Center color can only raise a provisional VFE check. It cannot confirm
-    # VFE by itself: the final pass must also match an actual white star shape.
+    # VFE only arms when the opening white sample forms a radial star inside
+    # the fixed center ROI. A delayed blue/green phase is still required.
     if not final_check and (
         virtual_fatal.get("candidate") or virtual_fatal.get("detected")
     ):
@@ -157,16 +157,14 @@ def recognize_chromatic_or_library(
         and virtual_fatal.get("white_start")
         and virtual_fatal.get("detected")
     ):
-        # This capture session only starts after the reveal cutscene gate has
-        # already verified a star silhouette and its backdrop. For VFE, keep
-        # the final rule simple: that verified white opening star followed by
-        # at least two blue/green center samples is enough. Do not run a second,
-        # expensive full-frame template-matching pass here.
+        # The center ROI has already validated the white star's radial tips.
+        # Confirm only after the delayed blue/green phase; do not run a second
+        # full-frame template matcher.
         result = {
             "name": "Virtual: Fatal Error",
             "tier": None,
             "rarity": None,
-            "recognition_basis": "verified_cutscene_white_to_blue_green",
+            "recognition_basis": "center_radial_white_to_blue_green",
             "confidence": virtual_fatal.get("confidence", 0.98),
             "visual_score": virtual_fatal.get("visual_score", 0.98),
             "stability": virtual_fatal.get("stability", 1.0),
@@ -178,8 +176,8 @@ def recognize_chromatic_or_library(
                 "detected": True,
                 "white_start": True,
                 "reason": (
-                    "Star silhouette and backdrop were verified by the "
-                    "reveal cutscene trigger; center sequence confirmed white-to-blue/green."
+                    "Opening white sample has 4–12 radial tips in the fixed "
+                    "center ROI; delayed center color confirmed blue/green."
                 ),
             },
         }
@@ -200,15 +198,15 @@ def recognize_chromatic_or_library(
         virtual_debug = {
             **virtual_debug,
             "reason": (
-                "white opening center star found, but no blue/green samples "
-                "were confirmed in the 7.0–13.2 second window"
+                "radial white opening star found, but no blue/green phase "
+                "was confirmed 5.5–8.5 seconds after that white sample"
             ),
         }
     elif final_check:
         virtual_debug = {
             **virtual_debug,
             "reason": (
-                "no white opening sample at the center; VFE sequence not armed"
+                "no radial white opening star at the center; VFE sequence not armed"
             ),
         }
 
@@ -4767,7 +4765,7 @@ class JaneWindow(QMainWindow):
         worker.signals.finished.connect(self.on_aura_recognition_finished)
         worker.signals.failed.connect(self.on_aura_recognition_failed)
         self.aura_result_label.setText(
-            "Reveal captured · checking the full blue/green phase through 13 seconds…"
+            "Reveal captured · checking for blue/green about 6 seconds after the white star…"
         )
         self.set_monitor_status(
             f"Final VFE color check · {len(frames)} frames"
