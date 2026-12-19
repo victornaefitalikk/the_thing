@@ -12,6 +12,7 @@ import json
 import re
 import sys
 import uuid
+from pathlib import Path
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
@@ -30,6 +31,7 @@ from tools.session_detection import detect_center_star_color
 WIKI_BASE_URL = "https://solsrngwiki.com"
 WIKI_AURAS_INDEX_URL = f"{WIKI_BASE_URL}/wiki/auras/"
 WIKI_USER_AGENT = "JaneSolRNGCompanion/1.0 (+https://solsrngwiki.com)"
+APP_ICON_PATH = Path(__file__).resolve().parent.parent / "anchor_icon.png"
 _ALLOWED_WEBHOOK_HOSTS = {"discord.com", "discordapp.com"}
 _WEBHOOK_PATH_RE = re.compile(r"^/api/webhooks/\d{15,25}/[A-Za-z0-9._-]{20,200}/?$")
 
@@ -158,6 +160,52 @@ def _slugify_aura_name(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", str(value or "").casefold())
     return slug.strip("-")
 
+
+def load_app_icon_bytes() -> bytes | None:
+    """Read the bundled anchor logo used in Discord embed footers."""
+    try:
+        return APP_ICON_PATH.read_bytes() if APP_ICON_PATH.is_file() else None
+    except OSError:
+        return None
+
+
+def sample_center_star_rgb(frames, frame_index: int | None) -> list[int] | None:
+    """Return the detected center-star RGB color from the selected preview frame."""
+    if not isinstance(frames, (list, tuple)) or frame_index is None:
+        return None
+    try:
+        frame = frames[int(frame_index)]
+    except (IndexError, TypeError, ValueError):
+        return None
+    if not isinstance(frame, np.ndarray) or frame.size == 0:
+        return None
+    if frame.ndim == 2:
+        rgb = cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB)
+    elif frame.ndim == 3 and frame.shape[2] >= 3:
+        rgb = frame[:, :, :3]
+    else:
+        return None
+    quality = detect_center_star_color(rgb)
+    color = quality.get("rgb") if quality.get("detected") else None
+    if not isinstance(color, (list, tuple, np.ndarray)) or len(color) < 3:
+        return None
+    try:
+        return [max(0, min(255, int(round(float(value))))) for value in color[:3]]
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _discord_color_from_rgb(rgb) -> int:
+    """Convert an RGB triplet to Discord's integer embed color."""
+    if not isinstance(rgb, (list, tuple, np.ndarray)) or len(rgb) < 3:
+        return 0xFFFFFF
+    try:
+        red, green, blue = (
+            max(0, min(255, int(round(float(value))))) for value in rgb[:3]
+        )
+    except (TypeError, ValueError, OverflowError):
+        return 0xFFFFFF
+    return (red << 16) | (green << 8) | blue
 
 class _WikiHTMLParser(HTMLParser):
     """Small standard-library parser for the wiki index and article metadata."""
@@ -407,9 +455,11 @@ def build_aura_embed(
     wiki_metadata: dict | None = None,
     *,
     star_attached: bool = False,
+    star_rgb: list[int] | tuple[int, ...] | None = None,
+    app_icon_attached: bool = False,
     session_count: int | None = None,
 ) -> dict:
-    """Build a compact Discord embed for one recognized aura."""
+    """Build a Discord embed for one recognized aura."""
     aura = aura if isinstance(aura, dict) else {}
     wiki = wiki_metadata if isinstance(wiki_metadata, dict) else {}
     name = _clean_text(aura.get("name") or "Unknown aura", 200)
@@ -437,21 +487,24 @@ def build_aura_embed(
     description = _clean_text(wiki.get("description"), 900)
     wiki_url = wiki.get("url")
     wiki_image = wiki.get("image_url")
+    footer = {"text": "Abyssal's Aura Detector"}
+    if app_icon_attached:
+        footer["icon_url"] = "attachment://anchor_icon.png"
     embed = {
-        "title": f"✨ {name}",
+        "title": f"You've obtained {name}!",
         "description": description or "A new aura was recognized by Jane.",
-        "color": 0x7759D9,
+        "color": _discord_color_from_rgb(star_rgb),
         "fields": fields,
-        "footer": {"text": "Jane · Sol's RNG companion"},
+        "footer": footer,
     }
+    # Discord makes an embed title clickable when the embed has a top-level URL.
     if wiki_url:
         embed["url"] = wiki_url
-    if star_attached:
-        embed["image"] = {"url": "attachment://jane-star-preview.jpg"}
-    elif wiki_image:
+    # The Wiki's aura demonstration is the main image; Jane's capture is the thumbnail.
+    if wiki_image:
         embed["image"] = {"url": wiki_image}
-    if wiki_image and star_attached:
-        embed["thumbnail"] = {"url": wiki_image}
+    if star_attached:
+        embed["thumbnail"] = {"url": "attachment://jane-star-preview.jpg"}
     if not description and wiki_url:
         embed["description"] = f"[View {name} on the Sol's RNG Wiki]({wiki_url})"
     elif not description and wiki_image:
@@ -459,18 +512,36 @@ def build_aura_embed(
     return embed
 
 
-def build_test_embed() -> dict:
+def build_test_embed(app_icon_attached: bool = False) -> dict:
+    footer = {"text": "Abyssal's Aura Detector"}
+    if app_icon_attached:
+        footer["icon_url"] = "attachment://anchor_icon.png"
     return {
         "title": "Jane webhook test",
         "description": "Discord notifications are connected. Jane can now report recognized auras here.",
-        "color": 0x7759D9,
-        "footer": {"text": "Jane · Sol's RNG companion"},
+        "color": 0xFFFFFF,
+        "footer": footer,
     }
 
 
-def build_multipart_body(payload: dict, image_bytes: bytes) -> tuple[bytes, str]:
-    """Build Discord's payload_json + files[0] multipart request."""
+
+def build_multipart_body(
+    payload: dict,
+    image_bytes: bytes | None = None,
+    extra_files: dict[str, bytes] | None = None,
+) -> tuple[bytes, str]:
+    """Build Discord's payload_json and multipart file upload request."""
     boundary = "----JaneWebhook" + uuid.uuid4().hex
+    files = []
+    if image_bytes:
+        files.append(("jane-star-preview.jpg", bytes(image_bytes), "image/jpeg"))
+    for filename, data in (extra_files or {}).items():
+        safe_name = str(filename).replace("\\", "/").rsplit("/", 1)[-1]
+        if not safe_name or not data:
+            continue
+        content_type = "image/png" if safe_name.casefold().endswith(".png") else "application/octet-stream"
+        files.append((safe_name, bytes(data), content_type))
+
     pieces = [
         f"--{boundary}\r\n"
         'Content-Disposition: form-data; name="payload_json"\r\n'
@@ -478,14 +549,18 @@ def build_multipart_body(payload: dict, image_bytes: bytes) -> tuple[bytes, str]
         + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         + "\r\n"
     ]
-    image_part = (
-        f"--{boundary}\r\n"
-        'Content-Disposition: form-data; name="files[0]"; filename="jane-star-preview.jpg"\r\n'
-        "Content-Type: image/jpeg\r\n\r\n"
-    ).encode("utf-8")
-    body = "".join(pieces).encode("utf-8") + image_part + bytes(image_bytes)
-    body += f"\r\n--{boundary}--\r\n".encode("ascii")
+    body = "".join(pieces).encode("utf-8")
+    for index, (filename, data, content_type) in enumerate(files):
+        file_part = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="files[{index}]"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode("utf-8")
+        body += file_part + data + b"\r\n"
+    body += f"--{boundary}--\r\n".encode("ascii")
     return body, f"multipart/form-data; boundary={boundary}"
+
+
 
 
 class _NoRedirectHandler(HTTPRedirectHandler):
@@ -499,11 +574,14 @@ def post_discord_webhook(
     payload: dict,
     image_bytes: bytes | None = None,
     timeout: float = 10.0,
+    extra_files: dict[str, bytes] | None = None,
 ) -> None:
     """Send a Discord webhook request without following redirects or leaking its URL."""
     endpoint = normalize_discord_webhook_url(webhook_url)
-    if image_bytes:
-        body, content_type = build_multipart_body(payload, image_bytes)
+    if image_bytes or extra_files:
+        body, content_type = build_multipart_body(
+            payload, image_bytes, extra_files=extra_files
+        )
     else:
         body = json.dumps(
             payload, ensure_ascii=False, separators=(",", ":")
@@ -535,8 +613,13 @@ def post_discord_webhook(
 
 
 def send_test_notification(webhook_url: str) -> dict:
-    post_discord_webhook(webhook_url, {"embeds": [build_test_embed()]})
-    return {"test": True}
+    icon_bytes = load_app_icon_bytes()
+    post_discord_webhook(
+        webhook_url,
+        {"embeds": [build_test_embed(app_icon_attached=bool(icon_bytes))]},
+        extra_files={"anchor_icon.png": icon_bytes} if icon_bytes else None,
+    )
+    return {"test": True, "app_icon_attached": bool(icon_bytes)}
 
 
 def send_aura_notification(
@@ -549,20 +632,27 @@ def send_aura_notification(
     result = dict(aura or {})
     metadata = fetch_wiki_aura_metadata(str(result.get("name") or ""))
     image_bytes, frame_index = select_best_star_preview(frames)
+    star_rgb = sample_center_star_rgb(frames, frame_index)
+    icon_bytes = load_app_icon_bytes()
     embed = build_aura_embed(
         result,
         metadata,
         star_attached=bool(image_bytes),
+        star_rgb=star_rgb,
+        app_icon_attached=bool(icon_bytes),
         session_count=session_count,
     )
     post_discord_webhook(
         webhook_url,
         {"embeds": [embed]},
         image_bytes=image_bytes,
+        extra_files={"anchor_icon.png": icon_bytes} if icon_bytes else None,
     )
     return {
         "aura_name": _clean_text(result.get("name") or "Unknown aura", 100),
         "wiki_found": bool(metadata),
         "star_image_attached": bool(image_bytes),
         "star_frame_index": frame_index,
+        "star_rgb": star_rgb,
+        "app_icon_attached": bool(icon_bytes),
     }
