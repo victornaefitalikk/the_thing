@@ -716,7 +716,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertEqual(result["target_window_seconds"], [10.5, 13.2])
 
 
-    def test_center_vfe_blue_without_any_green_phase_does_not_confirm(self):
+    def test_center_vfe_blue_without_any_green_phase_confirms(self):
         colors = []
         for index in range(280):
             elapsed = index * 0.05
@@ -734,10 +734,9 @@ class RevealTransitionTests(unittest.TestCase):
             final_check=True,
         )
 
-        self.assertFalse(result["detected"], result)
+        self.assertTrue(result["detected"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
         self.assertEqual(result["green_window_samples"], 0)
-        self.assertEqual(result["late_target_samples"], 0)
 
 
     def test_center_vfe_accepts_a_brief_initial_white_phase(self):
@@ -1029,12 +1028,26 @@ class RevealTransitionTests(unittest.TestCase):
                 ])
             cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], (48, 75, 220))
             frames[index] = frame
+        # Remove the later green return: the verified white opening star
+        # followed by its own blue phase must be enough to confirm VFE.
+        points = []
+        for point_index in range(16):
+            angle = -np.pi / 2 + point_index * np.pi / 8
+            radius = 67 if point_index % 2 == 0 else 22
+            points.append([
+                round(500 + radius * np.cos(angle)),
+                round(115 + radius * np.sin(angle)),
+            ])
+        polygon = np.asarray(points, dtype=np.int32)
+        for index in range(248, len(frames)):
+            cv2.fillPoly(frames[index], [polygon], (8, 8, 19))
+
         result = detect_virtual_fatal_error(
             frames, template_images=[("test", template)],
             sample_interval_seconds=1.0 / 30.0,
         )
         self.assertTrue(result["detected"], result)
-        self.assertTrue(result["blue_at_target"], result)
+        self.assertFalse(result["green_at_target"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
 
     def test_virtual_fatal_error_accepts_blue_before_the_green_phase(self):
