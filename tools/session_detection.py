@@ -94,15 +94,15 @@ def should_refresh_star_scan_baseline(
     max_transition_hold_seconds: float = 8.0,
 ) -> bool:
     """Keep the pre-transition reference while a reveal may still be unfolding."""
-    if center_candidate_seen:
+    if not transition_seen and not center_candidate_seen:
+        return True
+    if transition_started_at is None:
         return False
-    if transition_started_at is not None:
-        try:
-            elapsed = float(now) - float(transition_started_at)
-        except (TypeError, ValueError, OverflowError):
-            return False
-        return elapsed >= max(0.0, float(max_transition_hold_seconds))
-    return not transition_seen
+    try:
+        elapsed = float(now) - float(transition_started_at)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return elapsed >= max(0.0, float(max_transition_hold_seconds))
 
 
 def detect_center_star_color(frame_rgb) -> dict:
