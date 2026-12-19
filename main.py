@@ -20,7 +20,6 @@ from PySide6.QtCore import (
     QEasingCurve,
     QPointF,
     QRectF,
-    QParallelAnimationGroup,
     QPropertyAnimation,
     Qt,
     QSize,
@@ -43,7 +42,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QFileDialog,
     QGridLayout,
-    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -790,54 +788,30 @@ class MotionButton(QPushButton):
         self._base_icon_size = QSize(18, 18)
         self._motion_group = None
 
-        self._shadow_effect = QGraphicsDropShadowEffect(self)
-        self._shadow_effect.setBlurRadius(0)
-        self._shadow_effect.setOffset(0, 2)
-        self._shadow_effect.setColor(QColor(155, 130, 255, 0))
-        self.setGraphicsEffect(self._shadow_effect)
-
     def set_motion_icon_size(self, size):
         self._base_icon_size = QSize(size, size)
         self.setIconSize(self._base_icon_size)
 
     def _animate_feedback(self, icon_scale, blur, alpha, duration, curve):
+        # Keep the small icon response, but avoid a QGraphicsEffect on every
+        # navigation button. Animated blur forces extra off-screen rendering.
+        if self.icon().isNull():
+            return
+
         if self._motion_group is not None:
             self._motion_group.stop()
 
-        group = QParallelAnimationGroup(self)
-
-        if not self.icon().isNull():
-            target_size = QSize(
-                max(10, round(self._base_icon_size.width() * icon_scale)),
-                max(10, round(self._base_icon_size.height() * icon_scale)),
-            )
-            icon_animation = QPropertyAnimation(self, b"iconSize", group)
-            icon_animation.setDuration(duration)
-            icon_animation.setStartValue(self.iconSize())
-            icon_animation.setEndValue(target_size)
-            icon_animation.setEasingCurve(curve)
-            group.addAnimation(icon_animation)
-
-        shadow_animation = QPropertyAnimation(
-            self._shadow_effect, b"blurRadius", group
+        target_size = QSize(
+            max(10, round(self._base_icon_size.width() * icon_scale)),
+            max(10, round(self._base_icon_size.height() * icon_scale)),
         )
-        shadow_animation.setDuration(duration)
-        shadow_animation.setStartValue(self._shadow_effect.blurRadius())
-        shadow_animation.setEndValue(blur)
-        shadow_animation.setEasingCurve(curve)
-        group.addAnimation(shadow_animation)
-
-        color_animation = QPropertyAnimation(
-            self._shadow_effect, b"color", group
-        )
-        color_animation.setDuration(duration)
-        color_animation.setStartValue(self._shadow_effect.color())
-        color_animation.setEndValue(QColor(155, 130, 255, alpha))
-        color_animation.setEasingCurve(curve)
-        group.addAnimation(color_animation)
-
-        self._motion_group = group
-        group.start()
+        animation = QPropertyAnimation(self, b"iconSize", self)
+        animation.setDuration(duration)
+        animation.setStartValue(self.iconSize())
+        animation.setEndValue(target_size)
+        animation.setEasingCurve(curve)
+        self._motion_group = animation
+        animation.start()
 
     def enterEvent(self, event):
         self._animate_feedback(1.14, 15, 90, 170, QEasingCurve.OutCubic)
@@ -939,6 +913,8 @@ class AmbientBackground(QWidget):
 
     def __init__(self, parent=None, time_mode="real_time"):
         super().__init__(parent)
+        # paintEvent fills the complete widget with an opaque base color.
+        self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self._time_mode = (
             time_mode if time_mode in ("real_time", "day", "afternoon", "night")
             else "real_time"
@@ -1659,62 +1635,39 @@ class AmbientBackground(QWidget):
                         shard.height() / 2.0
                         + self._abyssal_hub_side * 0.30
                     )
-                    self._abyssal_scaled_size = target_size
-
-                shard = self._abyssal_shard_pixmap
-                if not shard.isNull():
-                    # Rebuild the transparent assembly each frame so each
-                    # shard can gently bob independently around the shared hub.
-                    assembly = QPixmap(target_width, target_height)
-                    assembly.fill(Qt.transparent)
-                    assembly_painter = QPainter(assembly)
-                    assembly_painter.setRenderHint(
-                        QPainter.SmoothPixmapTransform, True
-                    )
-                    assembly_painter.translate(
-                        target_width / 2.0,
-                        target_height / 2.0,
-                    )
-
-                    # This QRectF is never painted: it is only the invisible
-                    # center block used to define the spacing and pivot.
-                    hub_rect = QRectF(
-                        -self._abyssal_hub_side / 2.0,
-                        -self._abyssal_hub_side / 2.0,
-                        self._abyssal_hub_side,
-                        self._abyssal_hub_side,
-                    )
-
-                    phases = (0.0, math.tau / 3.0, 2.0 * math.tau / 3.0)
-                    for angle, phase in zip(
-                        (0.0, 120.0, 240.0), phases
-                    ):
-                        # Tiny radial bob and tangential drift, deliberately
-                        # subtle so the three arms feel like they're floating.
-                        bob = math.sin(
-                            self._animation_elapsed * 1.25 + phase
-                        ) * 2.8
-                        sway = math.cos(
-                            self._animation_elapsed * 1.05 + phase
-                        ) * 1.1
-
-                        assembly_painter.save()
-                        assembly_painter.rotate(angle)
+                    shard = self._abyssal_shard_pixmap
+                    if not shard.isNull():
+                        # This composite is static at a given window size.
+                        # Build it once instead of allocating and repainting
+                        # a full-window pixmap on every animation tick.
+                        assembly = QPixmap(target_width, target_height)
+                        assembly.fill(Qt.transparent)
+                        assembly_painter = QPainter(assembly)
+                        assembly_painter.setRenderHint(
+                            QPainter.SmoothPixmapTransform, True
+                        )
                         assembly_painter.translate(
-                            sway,
-                            -self._abyssal_shard_center_offset + bob,
+                            target_width / 2.0,
+                            target_height / 2.0,
                         )
-                        assembly_painter.drawPixmap(
-                            QPointF(
-                                -shard.width() / 2.0,
-                                -shard.height() / 2.0,
-                            ),
-                            shard,
-                        )
-                        assembly_painter.restore()
-
-                    assembly_painter.end()
-                    self._abyssal_scaled_pixmap = assembly
+                        for angle in (0.0, 120.0, 240.0):
+                            assembly_painter.save()
+                            assembly_painter.rotate(angle)
+                            assembly_painter.translate(
+                                0.0,
+                                -self._abyssal_shard_center_offset,
+                            )
+                            assembly_painter.drawPixmap(
+                                QPointF(
+                                    -shard.width() / 2.0,
+                                    -shard.height() / 2.0,
+                                ),
+                                shard,
+                            )
+                            assembly_painter.restore()
+                        assembly_painter.end()
+                        self._abyssal_scaled_pixmap = assembly
+                    self._abyssal_scaled_size = target_size
 
                 abyss = self._abyssal_scaled_pixmap
                 if not abyss.isNull():
@@ -2194,9 +2147,12 @@ class JaneWindow(QMainWindow):
         self.apply_style()
         self._base_ambience_stylesheet = self.styleSheet()
         self._applied_ambience_stylesheet = None
+        self._last_ambience_style_levels = None
         self._refresh_ambience_styles()
         self.ambience_style_timer = QTimer(self)
-        self.ambience_style_timer.setInterval(40)
+        # Stylesheet changes repolish the widget tree; 10 Hz is enough for
+        # the one-second day/night palette transition.
+        self.ambience_style_timer.setInterval(100)
         self.ambience_style_timer.timeout.connect(
             self._refresh_ambience_styles
         )
@@ -2279,6 +2235,12 @@ class JaneWindow(QMainWindow):
 
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
+        if (
+            index == 4
+            and hasattr(self, "debugger_timeline")
+            and self.debugger_timeline.count() != len(self._detection_debug_frames)
+        ):
+            self._refresh_detection_debug_timeline()
         titles = [
             ("Overview", "Session, auras and inventory."),
             ("Auras", "Your tracked auras."),
@@ -4072,6 +4034,13 @@ class JaneWindow(QMainWindow):
 
         daylight = self.ambient_background._daylight_level
         warmth = self.ambient_background._afternoon_level
+        previous_levels = self._last_ambience_style_levels
+        if (
+            previous_levels is not None
+            and abs(daylight - previous_levels[0]) < 0.012
+            and abs(warmth - previous_levels[1]) < 0.012
+        ):
+            return
         night_amount = 1.0 - daylight
 
         # Only the controls darken at night. The ocean, sidebar and cards
@@ -4292,6 +4261,7 @@ class JaneWindow(QMainWindow):
         if stylesheet != self._applied_ambience_stylesheet:
             self.setStyleSheet(stylesheet)
             self._applied_ambience_stylesheet = stylesheet
+        self._last_ambience_style_levels = (daylight, warmth)
 
     def _refresh_appearance_mode_note(self):
         if self.appearance_mode_note is None:
@@ -5219,6 +5189,53 @@ class JaneWindow(QMainWindow):
         if hasattr(self, "debugger_status_label"):
             self.debugger_status_label.setText(self._detection_debug_status)
 
+    def _append_detection_debug_timeline_item(
+        self,
+        record,
+        make_current=False,
+    ):
+        timeline = self.debugger_timeline
+        while timeline.count() >= 72:
+            timeline.takeItem(0)
+
+        image = self._debug_qimage(record["image"])
+        if image is None:
+            return
+
+        pixmap = QPixmap.fromImage(image).scaled(
+            132, 74, Qt.KeepAspectRatio, Qt.SmoothTransformation
+        )
+        item = QListWidgetItem(
+            QIcon(pixmap),
+            f"{float(record['elapsed_seconds']):.2f}s\\n{str(record['phase'])}",
+        )
+        item.setData(Qt.UserRole, int(record["sequence"]))
+        item.setToolTip(
+            f"Capture #{record['sequence']} · frame {record['frame_index']} · "
+            f"{record['elapsed_seconds']:.3f}s · {record['phase']}"
+        )
+        timeline.addItem(item)
+        if make_current:
+            timeline.setCurrentItem(item)
+
+    def _refresh_detection_debug_timeline(self):
+        if not hasattr(self, "debugger_timeline"):
+            return
+
+        timeline = self.debugger_timeline
+        timeline.setUpdatesEnabled(False)
+        timeline.clear()
+        for record in self._detection_debug_frames:
+            self._append_detection_debug_timeline_item(record)
+        timeline.setUpdatesEnabled(True)
+
+        if timeline.count():
+            timeline.setCurrentRow(timeline.count() - 1)
+        if hasattr(self, "debugger_capture_count"):
+            self.debugger_capture_count.setText(
+                f"{len(self._detection_debug_frames)} stored frame samples"
+            )
+
     def record_detection_debug_frame(
         self,
         frame,
@@ -5265,31 +5282,20 @@ class JaneWindow(QMainWindow):
         if len(self._detection_debug_frames) > 72:
             self._detection_debug_frames.pop(0)
 
-        if hasattr(self, "debugger_timeline"):
-            while self.debugger_timeline.count() >= 72:
-                self.debugger_timeline.takeItem(0)
-            image = self._debug_qimage(stored)
-            if image is not None:
-                pixmap = QPixmap.fromImage(image).scaled(
-                    132, 74, Qt.KeepAspectRatio, Qt.SmoothTransformation
-                )
-                item = QListWidgetItem(
-                    QIcon(pixmap),
-                    f"{float(elapsed_seconds):.2f}s\n{str(phase)}",
-                )
-                item.setData(Qt.UserRole, int(sequence))
-                item.setToolTip(
-                    f"Capture #{sequence} · frame {frame_index} · "
-                    f"{elapsed_seconds:.3f}s · {phase}"
-                )
-                self.debugger_timeline.addItem(item)
-                if was_following_latest:
-                    self.debugger_timeline.setCurrentItem(item)
-
-        if hasattr(self, "debugger_capture_count"):
-            self.debugger_capture_count.setText(
-                f"{len(self._detection_debug_frames)} stored frame samples"
+        diagnostics_visible = (
+            hasattr(self, "pages")
+            and self.pages.currentIndex() == 4
+            and hasattr(self, "debugger_timeline")
+        )
+        if diagnostics_visible:
+            self._append_detection_debug_timeline_item(
+                record,
+                make_current=was_following_latest,
             )
+            if hasattr(self, "debugger_capture_count"):
+                self.debugger_capture_count.setText(
+                    f"{len(self._detection_debug_frames)} stored frame samples"
+                )
 
     def render_detection_debug_selection(self, current, _previous=None):
         if current is None:
@@ -5435,7 +5441,12 @@ class JaneWindow(QMainWindow):
             self.debugger_chromatic_state.setText(
                 "Chromatic: " + str(chromatic_reason)
             )
-        if hasattr(self, "debugger_timeline") and self.debugger_timeline.count():
+        if (
+            hasattr(self, "debugger_timeline")
+            and self.debugger_timeline.count()
+            and hasattr(self, "pages")
+            and self.pages.currentIndex() == 4
+        ):
             self.render_detection_debug_selection(
                 self.debugger_timeline.currentItem()
             )
