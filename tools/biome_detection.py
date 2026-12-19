@@ -267,8 +267,8 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     # The biome label is a single bracketed line in the bottom-right HUD.
     # Keep a generous horizontal margin for long labels such as
     # [THE RADIANT FOREST], but discard most of the unrelated game screen.
-    left = int(round(width * 0.50))
-    top = int(round(height * 0.72))
+    left = int(round(width * 0.38))
+    top = int(round(height * 0.58))
     crop = np.ascontiguousarray(frame_rgb[top:height, left:width, :3])
     if crop.size == 0:
         return None
@@ -283,7 +283,7 @@ def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     # detector itself normalizes the short side to its configured minimum,
     # so targeting 560 px here gives small 720p/1080p HUD text useful scale
     # without creating a needlessly huge image.
-    target_short_side = 560.0
+    target_short_side = 640.0
     scale = min(3.0, max(1.0, target_short_side / max(1, min(gray.shape[:2]))))
     if scale > 1.01:
         gray = cv2.resize(
@@ -302,7 +302,7 @@ def _ocr_engine_params() -> dict:
     """Return a lightweight English OCR configuration for biome labels."""
     return {
         "Det.engine_type": "onnxruntime",
-        "Det.lang_type": "en",
+        "Det.lang_type": "multi",
         "Det.model_type": "small",
         "Det.ocr_version": "PP-OCRv6",
         "Det.thresh": 0.25,
@@ -313,7 +313,8 @@ def _ocr_engine_params() -> dict:
         "Rec.lang_type": "en",
         "Rec.model_type": "small",
         "Rec.ocr_version": "PP-OCRv6",
-        "Global.max_side_len": 2000,
+        "Global.max_side_len": 2400,
+        "Global.text_score": 0.35,
         "Global.log_level": "error",
         "EngineConfig.onnxruntime.intra_op_num_threads": 1,
         "EngineConfig.onnxruntime.inter_op_num_threads": 1,
@@ -348,11 +349,18 @@ def detect_biome_from_frame(
         "raw_text": "",
         "confidence": 0.0,
         "reason": "No biome text found in the lower-right status area.",
+        "frame_size": None,
+        "roi_size": None,
     }
+    if isinstance(frame_rgb, np.ndarray) and frame_rgb.ndim >= 2:
+        result["frame_size"] = [
+            int(frame_rgb.shape[1]), int(frame_rgb.shape[0])
+        ]
     roi = extract_biome_roi(frame_rgb)
     if roi is None:
-        result["reason"] = "No usable Roblox frame for biome detection."
+        result["reason"] = "No usable Roblox frame or crop for biome detection."
         return result
+    result["roi_size"] = [int(roi.shape[1]), int(roi.shape[0])]
 
     try:
         ocr_engine = engine if engine is not None else _get_ocr_engine()
@@ -370,7 +378,7 @@ def detect_biome_from_frame(
         )
         ocr_inputs.append(cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR))
     except Exception as exc:
-        result["reason"] = str(exc)[:220]
+        result["reason"] = f"OCR initialization failed: {exc}"[:220]
         return result
 
     best_raw_text = ""
@@ -384,7 +392,7 @@ def detect_biome_from_frame(
                 use_rec=True,
             )
         except Exception as exc:
-            result["reason"] = str(exc)[:220]
+            result["reason"] = f"OCR inference failed: {exc}"[:220]
             continue
 
         texts = getattr(output, "txts", None)
@@ -428,7 +436,11 @@ def detect_biome_from_frame(
         result["raw_text"] = best_raw_text[:240]
         result["confidence"] = best_confidence
         result["reason"] = (
-            "OCR read the lower-right area but did not match a bracketed known biome."
+            "OCR read the biome area but did not match a known biome label."
+        )
+    elif result["reason"] == "No biome text found in the lower-right status area.":
+        result["reason"] = (
+            "OCR ran successfully but found no text in the biome area."
         )
     return result
 
