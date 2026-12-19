@@ -830,9 +830,10 @@ def _capture_with_dxcam(
     if camera is None:
         try:
             camera = dxcam.create(
-                output_idx=0,
+                output_idx=None,
                 output_color="BGRA",
                 max_buffer_len=4,
+                backend="dxgi",
             )
         except Exception:
             _CAPTURE_THREAD_STATE.dxcam_retry_after = now + 5.0
