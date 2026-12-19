@@ -74,6 +74,7 @@ from tools.session_detection import (
 )
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
+    detect_chromatic_center_color,
     inspect_star_frame,
 )
 from tools.auto_updater import check_for_update, format_data_size
@@ -117,11 +118,44 @@ def recognize_chromatic_or_library(
     white_reference=None,
     final_check=False,
 ):
-    """Identify the aura using only the color sampled at the reveal center."""
+    """Check Chromatic's center-color animation before local aura references."""
+    chromatic = detect_chromatic_center_color(
+        frames,
+        frame_times=frame_times,
+        include_diagnostics=True,
+    )
+    if chromatic.get("detected"):
+        return chromatic
+
+    # A partial multi-color sweep must not be mislabeled as a static local aura.
+    # The later verification pass gets the full captured sequence before the
+    # result is either confirmed as Chromatic or allowed to fall through.
+    if chromatic.get("chromatic_candidate"):
+        return {
+            "name": None,
+            "_chromatic_diagnostics": chromatic,
+        }
+
     if library is None or not library.ready:
-        return {"name": None}
+        return {
+            "name": None,
+            "_chromatic_diagnostics": (
+                chromatic if chromatic.get("center_color_samples") else None
+            ),
+        }
+
     result = library.recognize(frames)
-    return result if result is not None else {"name": None}
+    if result is not None:
+        if chromatic.get("center_color_samples"):
+            result["_chromatic_diagnostics"] = chromatic
+        return result
+
+    return {
+        "name": None,
+        "_chromatic_diagnostics": (
+            chromatic if chromatic.get("center_color_samples") else None
+        ),
+    }
 
 
 
@@ -3725,11 +3759,10 @@ class JaneWindow(QMainWindow):
         if not result.get("name"):
             if chromatic_debug:
                 reason = chromatic_debug.get("reason", "Chromatic check failed")
-                template_score = round(
-                    float(chromatic_debug.get("template_score") or 0.0) * 100
+                color_frames = int(
+                    chromatic_debug.get("center_color_samples")
+                    or chromatic_debug.get("color_frames") or 0
                 )
-                matched = int(chromatic_debug.get("matched_frames") or 0)
-                color_frames = int(chromatic_debug.get("color_frames") or 0)
                 debug_samples = int(chromatic_debug.get("samples") or 0)
                 rgb_change = round(float(chromatic_debug.get("rgb_change") or 0.0))
                 hue_change = round(float(chromatic_debug.get("hue_change") or 0.0))
@@ -3753,11 +3786,10 @@ class JaneWindow(QMainWindow):
                 self.aura_result_label.setText(
                     "Chromatic not confirmed · "
                     f"{reason}\n"
-                    f"Template {template_score}% · matched {matched}/{debug_samples} · "
-                    f"star samples {color_frames} · RGB shift {rgb_change} · "
-                    f"color shift {color_shift} · color path {color_path} · "
-                    f"hue span {hue_span} HSV · sectors {hue_sectors} · "
-                    f"hue motion {hue_motion}\n"
+                    f"Center color samples {color_frames}/{debug_samples} · "
+                    f"RGB shift {rgb_change} · color shift {color_shift} · "
+                    f"color path {color_path} · hue span {hue_span} HSV · "
+                    f"sectors {hue_sectors} · hue motion {hue_motion}\n"
                     f"RGB trail: {rgb_trace_text or 'unavailable'}"
                 )
                 self.set_monitor_status("Chromatic check · " + reason)
@@ -3833,7 +3865,10 @@ class JaneWindow(QMainWindow):
                 f"{matrix_debug.get('red_samples', 0)}/{matrix_debug.get('samples', 0)} red samples · "
                 f"Matrix saturation delta {round(float(matrix_debug.get('saturation_delta') or 0.0))}"
             )
-        elif result.get("recognition_basis") == "chromatic_star_rgb":
+        elif result.get("recognition_basis") in (
+            "chromatic_center_color_sequence",
+            "chromatic_star_rgb",
+        ):
             rgb_change = round(float(result.get("rgb_change") or 0.0))
             hue_change = round(float(result.get("hue_change") or 0.0))
             color_shift = round(float(result.get("rgb_color_shift") or 0.0))
@@ -3843,8 +3878,13 @@ class JaneWindow(QMainWindow):
                 "(" + ", ".join(str(int(channel)) for channel in sample) + ")"
                 for sample in rgb_trace[:8]
             )
+            sample_label = (
+                "Center color samples"
+                if result.get("recognition_basis") == "chromatic_center_color_sequence"
+                else "Star color samples"
+            )
             detail = (
-                f"Star template {similarity}% · RGB shift {rgb_change} · "
+                f"{sample_label} · RGB shift {rgb_change} · "
                 f"color shift {color_shift} · color path {color_path} · "
                 f"hue shift {hue_change}° · {votes}/{samples} frames\n"
                 f"RGB trail: {rgb_trace_text or 'unavailable'}"
