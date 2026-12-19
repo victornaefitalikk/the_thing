@@ -12,6 +12,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from tools.session_detection import analyze_cutscene_obscuration_sequence
+
 
 # Minimum normalized edge-template correlation for accepting a star candidate.
 MINIMUM_STAR_TEMPLATE_SCORE = 0.42
@@ -1333,6 +1335,11 @@ def detect_chromatic_center_color(
 
     if not isinstance(frames, (list, tuple)) or len(frames) < 3:
         return failed("fewer than 3 reveal frames captured")
+
+    obscuration = analyze_cutscene_obscuration_sequence(frames)
+    diagnostics["cutscene_obscuration"] = obscuration
+    if not obscuration["detected"]:
+        return failed(obscuration["reason"])
 
     observations = []
     for frame_index, frame in enumerate(frames):
