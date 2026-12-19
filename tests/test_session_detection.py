@@ -826,7 +826,7 @@ class RevealTransitionTests(unittest.TestCase):
 
         self.assertTrue(result["detected"], result)
         self.assertGreaterEqual(result["blue_window_samples"], 2)
-        self.assertGreaterEqual(result["green_window_samples"], 2)
+        self.assertEqual(result["green_window_samples"], 0)
         self.assertGreaterEqual(result["red_window_samples"], 1)
         self.assertEqual(result["target_window_seconds"], [5.5, 8.5])
 
