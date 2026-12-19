@@ -4001,6 +4001,8 @@ class JaneWindow(QMainWindow):
         )
         self.set_monitor_status("Looking for the Roblox window…")
         if _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS:
+            self.star_scan_capture_timer.stop()
+            self.aura_capture_timer.stop()
             self.set_star_detection_status(
                 "MEMORY TEST ACTIVE · screen capture completely paused."
             )
@@ -4080,6 +4082,8 @@ class JaneWindow(QMainWindow):
 
     def _request_background_capture(self, mode, window_handle=None):
         """Submit a single capture; never queue stale timer ticks."""
+        if _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS:
+            return
         if self._frame_capture_in_flight:
             self._capture_dropped_ticks += 1
             return
