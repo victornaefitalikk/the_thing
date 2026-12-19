@@ -7,6 +7,15 @@ import cv2
 import numpy as np
 
 
+# Immutable segmentation parameters reused by every frame.
+_BRIGHT_LOWER = np.array([0, 0, 178], dtype=np.uint8)
+_BRIGHT_UPPER = np.array([179, 255, 255], dtype=np.uint8)
+_SATURATED_LOWER = np.array([0, 48, 90], dtype=np.uint8)
+_SATURATED_UPPER = np.array([179, 255, 255], dtype=np.uint8)
+_DARK_UPPER = 58
+_MORPHOLOGY_KERNEL = np.ones((3, 3), dtype=np.uint8)
+
+
 def radial_star_points(contour: np.ndarray, center: tuple[float, float]) -> int | None:
     """Estimate radial tips in a segmented silhouette."""
     points = contour.reshape(-1, 2).astype(np.float32)
@@ -83,11 +92,11 @@ def detect_star(frame: np.ndarray) -> dict | None:
     hsv = cv2.cvtColor(roi[:, :, :3], cv2.COLOR_BGR2HSV)
     gray = cv2.cvtColor(roi[:, :, :3], cv2.COLOR_BGR2GRAY)
     masks = [
-        cv2.inRange(hsv, np.array([0, 0, 178]), np.array([179, 255, 255])),
-        cv2.inRange(hsv, np.array([0, 48, 90]), np.array([179, 255, 255])),
-        cv2.inRange(gray, 0, 58),
+        cv2.inRange(hsv, _BRIGHT_LOWER, _BRIGHT_UPPER),
+        cv2.inRange(hsv, _SATURATED_LOWER, _SATURATED_UPPER),
+        cv2.inRange(gray, 0, _DARK_UPPER),
     ]
-    kernel = np.ones((3, 3), np.uint8)
+    kernel = _MORPHOLOGY_KERNEL
     candidates = []
     roi_area = float(roi.shape[0] * roi.shape[1])
     roi_center = (roi.shape[1] / 2.0, roi.shape[0] / 2.0)
@@ -95,6 +104,16 @@ def detect_star(frame: np.ndarray) -> dict | None:
     for mask_index, raw_mask in enumerate(masks):
         mask = cv2.morphologyEx(
             raw_mask, cv2.MORPH_CLOSE, kernel, iterations=1
+        )
+        # These color samples depend on the whole segmentation mask, not
+        # on an individual contour. Compute them once per mask instead of
+        # repeating full-frame boolean indexing for every candidate.
+        hue_values = hsv[:, :, 0][mask > 0]
+        saturation_values = hsv[:, :, 1][mask > 0]
+        hue = (
+            float(np.median(hue_values))
+            if hue_values.size and float(np.median(saturation_values)) > 35
+            else None
         )
         contours, _hierarchy = cv2.findContours(
             mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
@@ -161,14 +180,6 @@ def detect_star(frame: np.ndarray) -> dict | None:
             top = max(0, y - crop_margin)
             right = min(width, x + box_w + crop_margin)
             bottom = min(height, y + box_h + crop_margin)
-
-            hue_values = hsv[:, :, 0][mask > 0]
-            saturation_values = hsv[:, :, 1][mask > 0]
-            hue = (
-                float(np.median(hue_values))
-                if hue_values.size and float(np.median(saturation_values)) > 35
-                else None
-            )
 
             center_radius = max(2, int(max(box_w, box_h) * 0.16))
             center_x, center_y = int(round(cx)), int(round(cy))
