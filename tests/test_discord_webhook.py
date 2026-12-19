@@ -1,0 +1,111 @@
+"""Tests for Discord notification formatting, URL validation and image selection."""
+import unittest
+
+import cv2
+import numpy as np
+
+from tools.discord_webhook import (
+    build_aura_embed,
+    build_multipart_body,
+    normalize_discord_webhook_url,
+    parse_wiki_aura_page,
+    protect_webhook_secret,
+    select_best_star_preview,
+)
+
+
+class DiscordWebhookTests(unittest.TestCase):
+    def test_accepts_only_official_discord_webhook_urls(self):
+        url = "https://discord.com/api/webhooks/123456789012345678/" + "a" * 50
+        self.assertEqual(normalize_discord_webhook_url(url), url)
+
+        for invalid in (
+            "http://discord.com/api/webhooks/123456789012345678/" + "a" * 50,
+            "https://discord.com.evil.example/api/webhooks/123456789012345678/" + "a" * 50,
+            "https://example.com/api/webhooks/123456789012345678/" + "a" * 50,
+            "https://discord.com/api/webhooks/123456789012345678/" + "a" * 50 + "?x=1",
+            "https://user:pass@discord.com/api/webhooks/123456789012345678/" + "a" * 50,
+        ):
+            with self.subTest(url=invalid):
+                with self.assertRaises(ValueError):
+                    normalize_discord_webhook_url(invalid)
+
+    def test_embed_includes_name_tier_rarity_wiki_description_and_image(self):
+        embed = build_aura_embed(
+            {
+                "name": "Sirius",
+                "tier": "EXALTED",
+                "rarity": 14_000_000,
+            },
+            {
+                "url": "https://solsrngwiki.com/wiki/sirius/",
+                "image_url": "https://solsrngwiki.com/images/sirius.png",
+                "description": "A star-themed aura created for the game.",
+            },
+            star_attached=True,
+            session_count=2,
+        )
+
+        self.assertEqual(embed["title"], "✨ Sirius")
+        self.assertEqual(embed["url"], "https://solsrngwiki.com/wiki/sirius/")
+        self.assertEqual(embed["image"]["url"], "attachment://jane-star-preview.jpg")
+        self.assertEqual(embed["thumbnail"]["url"], "https://solsrngwiki.com/images/sirius.png")
+        fields = {item["name"]: item["value"] for item in embed["fields"]}
+        self.assertEqual(fields["Tier"], "EXALTED")
+        self.assertEqual(fields["Rarity"], "1 in 14,000,000")
+        self.assertEqual(fields["Session copies"], "x2")
+        self.assertIn("star-themed", embed["description"])
+
+    def test_wiki_parser_extracts_preview_description_and_rarity(self):
+        html = """
+        <html><head>
+          <meta property="og:image" content="/images/sirius.png">
+          <meta property="og:description" content="A star-themed aura.">
+        </head><body>
+          <p>Rarity: 1 in 14,000,000</p>
+        </body></html>
+        """
+        metadata = parse_wiki_aura_page(
+            "Sirius", "https://solsrngwiki.com/wiki/sirius/", html
+        )
+        self.assertEqual(metadata["image_url"], "https://solsrngwiki.com/images/sirius.png")
+        self.assertEqual(metadata["description"], "A star-themed aura.")
+        self.assertEqual(metadata["rarity"], 14_000_000)
+
+    def test_best_center_star_frame_is_attached_as_jpeg(self):
+        frames = []
+        for radius in (3, 18):
+            frame = np.full((360, 640, 3), 8, dtype=np.uint8)
+            cv2.circle(frame, (320, 180), radius, (245, 245, 245), -1)
+            frames.append(frame)
+
+        image_bytes, frame_index = select_best_star_preview(frames)
+        self.assertIsNotNone(image_bytes)
+        self.assertEqual(frame_index, 1)
+        decoded = cv2.imdecode(
+            np.frombuffer(image_bytes, dtype=np.uint8),
+            cv2.IMREAD_COLOR,
+        )
+        self.assertIsNotNone(decoded)
+        self.assertEqual(decoded.shape[0], decoded.shape[1])
+
+    def test_multipart_body_contains_embed_and_star_attachment(self):
+        body, content_type = build_multipart_body(
+            {"embeds": [{"title": "Sirius"}]},
+            b"jane-test-image",
+        )
+        self.assertIn("multipart/form-data; boundary=", content_type)
+        self.assertIn(b'"title":"Sirius"', body)
+        self.assertIn(b'filename="jane-star-preview.jpg"', body)
+        self.assertIn(b"jane-test-image", body)
+
+    @unittest.skipUnless(__import__("sys").platform == "win32", "Windows DPAPI only")
+    def test_webhook_secret_is_encrypted_before_storage(self):
+        url = "https://discord.com/api/webhooks/123456789012345678/" + "a" * 50
+        stored = protect_webhook_secret(url)
+        self.assertTrue(stored.startswith("dpapi:"))
+        self.assertNotIn(url, stored)
+
+
+if __name__ == "__main__":
+    unittest.main()
