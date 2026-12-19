@@ -256,6 +256,35 @@ def _center_color_similarity(
     return 0.60 * hue_score + 0.20 * saturation_score + 0.20 * value_score
 
 
+def _best_center_color_similarity(
+    observed_samples: list[list[int]],
+    reference_samples: np.ndarray,
+) -> float | None:
+    """Vectorized equivalent of the pairwise center-color comparison."""
+    if not observed_samples or reference_samples.size == 0:
+        return None
+    observed = np.asarray(observed_samples, dtype=np.float32).reshape(-1, 3)
+    references = reference_samples
+    hue_delta = np.abs(observed[:, None, 0] - references[None, :, 0])
+    hue_delta = np.minimum(hue_delta, 180.0 - hue_delta)
+    hue_score = np.maximum(0.0, 1.0 - hue_delta / 32.0)
+    saturation_delta = np.abs(
+        observed[:, None, 1] - references[None, :, 1]
+    )
+    value_delta = np.abs(observed[:, None, 2] - references[None, :, 2])
+    saturation_score = np.maximum(0.0, 1.0 - saturation_delta / 200.0)
+    value_score = np.maximum(0.0, 1.0 - value_delta / 200.0)
+    low_saturation = np.minimum(
+        observed[:, None, 1], references[None, :, 1]
+    ) < 30.0
+    scores = np.where(
+        low_saturation,
+        0.55 * value_score + 0.45 * saturation_score,
+        0.60 * hue_score + 0.20 * saturation_score + 0.20 * value_score,
+    )
+    return float(np.max(scores))
+
+
 def _center_color_samples_from_hsv(
     hsv: np.ndarray,
     fractions: tuple[float, ...] = (0.03, 0.05, 0.08, 0.12),
@@ -473,6 +502,8 @@ class AuraReferenceLibrary:
         self.auras: list[dict] = []
         self.reference_count = 0
         self.error: str | None = None
+        self._star_color_reference_arrays: dict[int, np.ndarray] = {}
+        self._aura_by_name: dict[str, dict] = {}
         self._load()
 
     @property
@@ -651,6 +682,34 @@ class AuraReferenceLibrary:
 
         if not self.ready:
             self.error = "Aura catalog has no readable reference images"
+        self._build_static_indexes()
+
+    def _build_static_indexes(self) -> None:
+        """Prepare immutable per-aura reference arrays once when the library loads."""
+        references_by_aura = {}
+        aura_by_name = {}
+        for aura_index, aura in enumerate(self.auras):
+            aura_by_name[str(aura.get("name") or "").casefold()] = aura
+            samples = []
+            for reference in aura.get("references", []):
+                kind = str(reference.get("kind") or "").casefold()
+                if "context" in kind or not (
+                    "star crop" in kind or "star reference" in kind
+                ):
+                    continue
+                for color in reference.get("center_color_samples") or []:
+                    if isinstance(color, (list, tuple)) and len(color) >= 3:
+                        samples.append([int(value) for value in color[:3]])
+            if samples:
+                values = np.asarray(samples, dtype=np.float32)
+                values.setflags(write=False)
+                references_by_aura[aura_index] = values
+        self._star_color_reference_arrays = references_by_aura
+        self._aura_by_name = aura_by_name
+
+    def get_aura(self, name: str) -> dict | None:
+        """Look up loaded aura metadata without repeatedly scanning the library."""
+        return self._aura_by_name.get(str(name or "").casefold())
 
     def _frame_signature(self, frame: np.ndarray) -> dict:
         crops = _center_crops(frame)
@@ -1046,20 +1105,7 @@ class AuraReferenceLibrary:
         if not self.ready or len(frames) < 4:
             return None
 
-        star_references: dict[int, list[list[int]]] = {}
-        for aura_index, aura in enumerate(self.auras):
-            samples = []
-            for reference in aura.get("references", []):
-                kind = str(reference.get("kind") or "").casefold()
-                if "context" in kind or not (
-                    "star crop" in kind or "star reference" in kind
-                ):
-                    continue
-                for color in reference.get("center_color_samples") or []:
-                    if isinstance(color, (list, tuple)) and len(color) >= 3:
-                        samples.append([int(value) for value in color[:3]])
-            if samples:
-                star_references[aura_index] = samples
+        star_references = self._star_color_reference_arrays
         if not star_references:
             return None
 
@@ -1083,13 +1129,11 @@ class AuraReferenceLibrary:
 
             scores = {}
             for aura_index, references in star_references.items():
-                similarities = [
-                    _center_color_similarity(observed, reference)
-                    for observed in visible_samples for reference in references
-                ]
-                valid = [float(score) for score in similarities if score is not None]
-                if valid:
-                    scores[aura_index] = max(valid)
+                score = _best_center_color_similarity(
+                    visible_samples, references
+                )
+                if score is not None:
+                    scores[aura_index] = score
             if not scores:
                 continue
 
