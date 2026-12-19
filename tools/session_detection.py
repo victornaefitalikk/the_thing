@@ -952,15 +952,35 @@ def detect_virtual_fatal_error_center_color(
         if elapsed < 0.0:
             continue
 
-        center_sample = detect_center_star_color(frame)
-        rgb = center_sample.get("rgb")
-        coverage = float(center_sample.get("coverage") or 0.0)
+        if frame.ndim != 3 or frame.shape[2] < 3:
+            continue
+        height, width = frame.shape[:2]
+        minimum_side = min(height, width)
+        if minimum_side < 24:
+            continue
+        side = min(49, max(7, int(round(minimum_side * 0.035))))
+        half = side // 2
+        center_x, center_y = width // 2, height // 2
+        patch = frame[
+            max(0, center_y - half):min(height, center_y + half + 1),
+            max(0, center_x - half):min(width, center_x + half + 1),
+            :3,
+        ]
+        if patch.size == 0:
+            continue
+        hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+        saturation = hsv[:, :, 1].astype(np.float32)
+        value = hsv[:, :, 2].astype(np.float32)
+        visible = (value >= 72.0) | ((saturation >= 65.0) & (value >= 48.0))
+        coverage = float(np.mean(visible))
         # The opening star can be tiny. Still reject single-pixel noise, but
         # allow a compact centered star to establish its initial white color.
-        if not isinstance(rgb, (list, tuple)) or len(rgb) < 3 or coverage < 0.06:
+        if int(np.count_nonzero(visible)) < 4 or coverage < 0.06:
             continue
-
-        color = np.asarray(rgb[:3], dtype=np.float32)
+        color = np.median(
+            patch[visible].astype(np.float32),
+            axis=0,
+        )
         if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
             label = "white"
         else:
