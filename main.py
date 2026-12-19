@@ -532,7 +532,7 @@ _DXCAM_LAST_FRAME_TIMESTAMP = None
 _DXCAM_MEMORY_DIAGNOSTIC_BYPASS = True
 
 # Temporary diagnostic: keep frame capture active but skip continuous star analysis.
-_STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS = True
+_STAR_ANALYSIS_MEMORY_DIAGNOSTIC_BYPASS = False
 
 # Temporary diagnostic: disable every recurring screen capture request.
 _FRAME_CAPTURE_MEMORY_DIAGNOSTIC_BYPASS = False
@@ -4678,6 +4678,8 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Waiting for the Roblox window…")
             return
 
+        # Process only a recent, bounded slice. The capture deque is bounded too,
+        # but walking all 36 frames every 150 ms multiplies native OpenCV work.
         buffered_records = [
             record for record in self._star_scan_frame_buffer
             if record["sequence"] > self._last_star_scan_processed_sequence
@@ -4692,8 +4694,14 @@ class JaneWindow(QMainWindow):
             self.aura_result_label.setText("Live scan: waiting for a fresh Roblox frame.")
             return
 
-        screenshot = buffered_records[-1]["gray"]
-        scale = buffered_records[-1]["display_scale"]
+        # At 30 FPS, twelve frames cover roughly 400 ms: enough temporal context
+        # for a reveal while putting a hard ceiling on per-scan image processing.
+        if len(buffered_records) > 12:
+            buffered_records = buffered_records[-12:]
+
+        latest_record = buffered_records[-1]
+        screenshot = latest_record["gray"]
+        scale = latest_record["display_scale"]
         signature = cv2.resize(
             screenshot,
             (160, 90),
@@ -4717,13 +4725,11 @@ class JaneWindow(QMainWindow):
         template = self.roll_template
         generation = self._scan_generation
         # Captured frames are immutable after insertion into the buffer.
-        # Keep a reference to the last stable star-free screen instead of
-        # copying a full screenshot on every scan.
         baseline_reference = (
             self._star_scan_baseline_frame
             if isinstance(self._star_scan_baseline_frame, np.ndarray) else None
         )
-        self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
+        self._last_star_scan_processed_sequence = latest_record["sequence"]
 
         def frame_rgb_for_analysis(record):
             return _star_scan_record_rgb(record)
@@ -4735,24 +4741,27 @@ class JaneWindow(QMainWindow):
                 matched, confidence = find_roll_button_match(
                     screenshot, template, display_scale=scale
                 )
+
             center_hits = []
             center_candidate_seen = False
             baseline_transition_seen = False
             cutscene_obscured_seen = False
             baseline_hold_started_at = None
-            # Do not require a recognized Roll button. Compare every buffered
-            # frame with the last stable, star-free gameplay reference. This
-            # also catches a star that appears a little after the first fade.
+
+            # The grayscale obscuration gate is intentionally first. In normal
+            # gameplay this avoids allocating a full RGB frame and HSV buffers
+            # just to reject the frame moments later.
             for index, record in enumerate(buffered_records):
-                record_rgb = frame_rgb_for_analysis(record)
-                center_color = detect_center_star_color(record_rgb)
                 obscuration = detect_cutscene_obscuration(record["gray"])
-                # A color patch alone is never enough: the reveal must also
-                # hide the surrounding gameplay and HUD in this same frame.
                 if not obscuration.get("detected"):
                     continue
 
                 cutscene_obscured_seen = True
+                record_rgb = frame_rgb_for_analysis(record)
+                if record_rgb is None or not record_rgb.size:
+                    continue
+                center_color = detect_center_star_color(record_rgb)
+
                 if center_color.get("detected"):
                     center_candidate_seen = True
                     if baseline_hold_started_at is None:
@@ -4812,18 +4821,18 @@ class JaneWindow(QMainWindow):
                     "batch_hits": len(center_hits),
                 }
                 star_capture_started_at = center_hits[0]["captured_at"]
-                star_capture_frames = [
-                    {
-                        "captured_at": record["captured_at"],
-                        "color": frame_rgb_for_analysis(record),
-                    }
-                    for record in buffered_records[first_index:]
-                ]
-                star_capture_frames = [
-                    item for item in star_capture_frames
-                    if isinstance(item.get("color"), np.ndarray)
-                    and item["color"].size
-                ]
+
+                # Only materialize RGB images once a real center-star candidate
+                # exists, and keep the reveal hand-off strictly bounded.
+                for record in buffered_records[first_index:]:
+                    record_rgb = frame_rgb_for_analysis(record)
+                    if isinstance(record_rgb, np.ndarray) and record_rgb.size:
+                        star_capture_frames.append({
+                            "captured_at": record["captured_at"],
+                            "color": record_rgb,
+                        })
+                if len(star_capture_frames) > 24:
+                    star_capture_frames = star_capture_frames[:24]
             else:
                 star_cutscene = {
                     "detected": False,
