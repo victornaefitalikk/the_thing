@@ -6475,7 +6475,7 @@ class JaneWindow(QMainWindow):
         )
         self.current_biome_label.setObjectName("AuraSessionMeta")
         self.current_biome_label.setToolTip(
-            "Current biome recognized from the lower-right Roblox label."
+            "Current biome recognized from the lower-left Roblox label."
         )
         header.addWidget(self.current_biome_label)
         self.biome_ocr_preview_button = MotionButton("View OCR")
