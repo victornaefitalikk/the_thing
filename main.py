@@ -3941,7 +3941,11 @@ class JaneWindow(QMainWindow):
         self._last_biome_detection_submitted = 0.0
         self._last_biome_read_at = None
         if hasattr(self, "current_biome_label"):
-            self.current_biome_label.setText("BIOME · Waiting for Roblox…")
+            self.current_biome_label.setText("BIOME · OCR paused for memory test")
+            self.current_biome_label.setToolTip(
+                "Automatic biome OCR is temporarily paused to isolate "
+                "the reported memory growth. Other detection remains active."
+            )
         self._roll_button_visible = False
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
@@ -4191,9 +4195,9 @@ class JaneWindow(QMainWindow):
                     payload.get("display_scale") or 1.0
                 ),
             })
-            self._maybe_queue_biome_detection(
-                self._star_scan_frame_buffer[-1]
-            )
+            # TEMPORARY MEMORY ISOLATION:
+            # Biome OCR is paused while checking the native RapidOCR /
+            # ONNX Runtime inference path for process-memory growth.
             return
 
         if mode == "aura_reveal":
