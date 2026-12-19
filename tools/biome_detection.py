@@ -312,7 +312,7 @@ def _ocr_engine_params(engine_type, model_type, ocr_version) -> dict:
     """Return a lightweight English OCR config using RapidOCR's enum values."""
     return {
         "Det.engine_type": engine_type.ONNXRUNTIME,
-        "Det.lang_type": "multi",
+        "Det.lang_type": "en",
         "Det.model_type": model_type.SMALL,
         "Det.ocr_version": ocr_version.PPOCRV6,
         "Det.thresh": 0.25,
