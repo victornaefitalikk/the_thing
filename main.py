@@ -2842,6 +2842,183 @@ class GradientPanel(QFrame):
         painter.drawRoundedRect(rect, 16, 16)
         painter.end()
 
+class BiomeOCRPreviewDialog(QDialog):
+    """Live view of the frame, crop, and processed images used by biome OCR."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Jane · Biome OCR Preview")
+        self.setMinimumSize(1040, 620)
+        self.resize(1180, 720)
+        self.setModal(False)
+
+        self._source_pixmaps = {}
+        self._image_labels = []
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        self.status_label = QLabel("Waiting for the first biome OCR capture…")
+        self.status_label.setObjectName("CardTitle")
+        layout.addWidget(self.status_label)
+
+        self.details_label = QLabel(
+            "Start monitoring to see the exact Roblox frame and OCR input."
+        )
+        self.details_label.setWordWrap(True)
+        layout.addWidget(self.details_label)
+
+        images_layout = QHBoxLayout()
+        images_layout.setSpacing(12)
+
+        frame_column = QVBoxLayout()
+        frame_title = QLabel("GAME CAPTURE · GREEN BOX = SAMPLED REGION")
+        frame_title.setObjectName("Muted")
+        frame_column.addWidget(frame_title)
+        self.frame_view = QLabel("No captured frame yet")
+        self.frame_view.setAlignment(Qt.AlignCenter)
+        self.frame_view.setMinimumSize(480, 300)
+        self.frame_view.setStyleSheet(
+            "background: #10131b; border: 1px solid #343b4d; border-radius: 8px;"
+        )
+        frame_column.addWidget(self.frame_view, 1)
+        images_layout.addLayout(frame_column, 3)
+
+        ocr_column = QVBoxLayout()
+        ocr_title = QLabel("ENLARGED IMAGE SENT TO OCR")
+        ocr_title.setObjectName("Muted")
+        ocr_column.addWidget(ocr_title)
+        self.ocr_view = QLabel("No OCR crop yet")
+        self.ocr_view.setAlignment(Qt.AlignCenter)
+        self.ocr_view.setMinimumSize(400, 190)
+        self.ocr_view.setStyleSheet(
+            "background: #10131b; border: 1px solid #343b4d; border-radius: 8px;"
+        )
+        ocr_column.addWidget(self.ocr_view, 1)
+
+        retry_title = QLabel("HIGH-CONTRAST RETRY IMAGE")
+        retry_title.setObjectName("Muted")
+        ocr_column.addWidget(retry_title)
+        self.binary_view = QLabel("No retry image yet")
+        self.binary_view.setAlignment(Qt.AlignCenter)
+        self.binary_view.setMinimumSize(400, 150)
+        self.binary_view.setStyleSheet(
+            "background: #10131b; border: 1px solid #343b4d; border-radius: 8px;"
+        )
+        ocr_column.addWidget(self.binary_view, 1)
+        images_layout.addLayout(ocr_column, 2)
+
+        layout.addLayout(images_layout, 1)
+
+        self._image_labels = [
+            self.frame_view,
+            self.ocr_view,
+            self.binary_view,
+        ]
+
+    @staticmethod
+    def _make_pixmap(image, *, bgr=False):
+        if not isinstance(image, np.ndarray) or image.size == 0:
+            return None
+        if image.ndim == 2:
+            rgb = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
+        elif image.ndim == 3 and image.shape[2] >= 3:
+            source = np.ascontiguousarray(image[:, :, :3])
+            rgb = (
+                cv2.cvtColor(source, cv2.COLOR_BGR2RGB)
+                if bgr else source
+            )
+        else:
+            return None
+        rgb = np.ascontiguousarray(rgb)
+        height, width = rgb.shape[:2]
+        qimage = QImage(
+            rgb.data,
+            width,
+            height,
+            int(rgb.strides[0]),
+            QImage.Format_RGB888,
+        ).copy()
+        return QPixmap.fromImage(qimage)
+
+    def _set_image(self, label, image, *, bgr=False, empty_text):
+        pixmap = self._make_pixmap(image, bgr=bgr)
+        if pixmap is None:
+            self._source_pixmaps.pop(label, None)
+            label.clear()
+            label.setText(empty_text)
+            return
+        self._source_pixmaps[label] = pixmap
+        self._refresh_image(label)
+
+    def _refresh_image(self, label):
+        pixmap = self._source_pixmaps.get(label)
+        if pixmap is None or label.width() < 2 or label.height() < 2:
+            return
+        label.setPixmap(
+            pixmap.scaled(
+                label.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+    def update_result(self, result):
+        result = result if isinstance(result, dict) else {}
+        self._last_biome_ocr_result = result
+        preview = self._biome_ocr_preview_dialog
+        if preview is not None and preview.isVisible():
+            preview.update_result(result)
+        biome = result.get("biome") or "NOT RECOGNIZED"
+        raw_text = " ".join(str(result.get("raw_text") or "").split())
+        confidence = float(result.get("confidence") or 0.0)
+        reason = str(result.get("reason") or "No diagnostic information.")
+        frame_size = result.get("frame_size") or []
+        roi_size = result.get("roi_size") or []
+        frame_text = (
+            f"{frame_size[0]}×{frame_size[1]}"
+            if len(frame_size) >= 2 else "unknown"
+        )
+        roi_text = (
+            f"{roi_size[0]}×{roi_size[1]}"
+            if len(roi_size) >= 2 else "unknown"
+        )
+
+        self.status_label.setText(
+            f"BIOME RESULT · {biome} · OCR confidence {confidence:.3f}"
+        )
+        self.details_label.setText(
+            f"Raw OCR text: {raw_text or '(nothing was read)'}\n"
+            f"Reason: {reason}\n"
+            f"Capture: {frame_text} · enlarged OCR crop: {roi_text}"
+        )
+        self._set_image(
+            self.frame_view,
+            result.get("frame_preview"),
+            empty_text="No captured frame available",
+        )
+        self._set_image(
+            self.ocr_view,
+            result.get("ocr_preview"),
+            bgr=True,
+            empty_text="No OCR crop available",
+        )
+        self._set_image(
+            self.binary_view,
+            result.get("binary_preview"),
+            bgr=True,
+            empty_text="No retry image available",
+        )
+        for label in self._image_labels:
+            self._refresh_image(label)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        for label in self._image_labels:
+            self._refresh_image(label)
+
+
 class JaneWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -2965,6 +3142,8 @@ class JaneWindow(QMainWindow):
         self._last_biome_read_at = None
         self._biome_detection_workers = set()
         self._biome_ocr_error_shown = False
+        self._last_biome_ocr_result = None
+        self._biome_ocr_preview_dialog = None
         self._aura_detail_workers = set()
         self._aura_detail_dialogs = set()
         self._aura_library_loading = False
@@ -4150,6 +4329,17 @@ class JaneWindow(QMainWindow):
             self.current_biome_label.setToolTip(
                 "Biome detector worker failed: " + str(message or "unknown error")
             )
+
+    def show_biome_ocr_preview(self):
+        """Open a live preview of exactly what Jane sends into biome OCR."""
+        if self._biome_ocr_preview_dialog is None:
+            self._biome_ocr_preview_dialog = BiomeOCRPreviewDialog(self)
+        self._biome_ocr_preview_dialog.update_result(
+            self._last_biome_ocr_result
+        )
+        self._biome_ocr_preview_dialog.show()
+        self._biome_ocr_preview_dialog.raise_()
+        self._biome_ocr_preview_dialog.activateWindow()
 
     def queue_discord_biome_notification(self, biome_name):
         """Queue a webhook only when a confirmed biome transition occurs."""
@@ -6288,6 +6478,16 @@ class JaneWindow(QMainWindow):
             "Current biome recognized from the lower-right Roblox label."
         )
         header.addWidget(self.current_biome_label)
+        self.biome_ocr_preview_button = MotionButton("View OCR")
+        self.biome_ocr_preview_button.setObjectName("SecondaryButton")
+        self.biome_ocr_preview_button.setFixedWidth(96)
+        self.biome_ocr_preview_button.setToolTip(
+            "Show the exact game crop and processed images Jane uses for biome OCR."
+        )
+        self.biome_ocr_preview_button.clicked.connect(
+            self.show_biome_ocr_preview
+        )
+        header.addWidget(self.biome_ocr_preview_button)
         clear_button = MotionButton("Clear session")
         clear_button.setObjectName("SecondaryButton")
         clear_button.setFixedWidth(132)
