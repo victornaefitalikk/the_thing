@@ -31,6 +31,7 @@ from PySide6.QtCore import (
     QPointF,
     QRectF,
     QPropertyAnimation,
+    QUrl,
     Qt,
     QSize,
     QTimer,
@@ -43,7 +44,7 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QGuiApplication, QIcon, QImage, QPixmap, QLinearGradient,
+    QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QImage, QPixmap, QLinearGradient,
     QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient, QRegion,
     QSurfaceFormat,
 )
@@ -97,6 +98,14 @@ from tools.discord_webhook import (
     unprotect_webhook_secret,
     send_test_notification,
     send_aura_notification,
+    send_biome_notification,
+    fetch_wiki_aura_details,
+)
+from tools.biome_detection import (
+    BIOME_NAMES,
+    BiomeStabilizer,
+    classify_breakthrough,
+    detect_biome_from_frame,
 )
 
 
@@ -117,6 +126,15 @@ class FunctionWorker(QRunnable):
             self.signals.finished.emit(self.function())
         except Exception as exc:
             self.signals.failed.emit(str(exc))
+
+
+class ClickableFrame(QFrame):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
 
 
 BASE_DIR = Path(__file__).resolve().parent
