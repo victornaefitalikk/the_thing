@@ -1176,6 +1176,8 @@ class AmbientBackground(QWidget):
 
         self._animation_elapsed = 0.0
         self._last_animation_tick = time.monotonic()
+        self._recent_update_ms = deque(maxlen=60)
+        self._recent_paint_ms = deque(maxlen=60)
         self._bubble_particles = []
         self._bubble_spawn_remaining = random.uniform(0.45, 1.1)
         self.setMouseTracking(True)
@@ -1441,6 +1443,7 @@ class AmbientBackground(QWidget):
         })
 
     def _advance_ambience(self):
+        update_started = time.perf_counter()
         now = time.monotonic()
         delta = max(0.0, min(0.08, now - self._last_animation_tick))
         self._last_animation_tick = now
@@ -1479,7 +1482,7 @@ class AmbientBackground(QWidget):
                 self._transition_started_at = None
 
         night_amount = 1.0 - self._daylight_level
-        if night_amount > 0.05 and not self._abyssal_source.isNull():
+        if self._daylight_level <= 0.05 and not self._abyssal_source.isNull():
             self._abyssal_afterimage_spawn_elapsed += delta
             if self._abyssal_afterimage_spawn_elapsed >= 0.20:
                 self._abyssal_afterimage_spawn_elapsed %= 0.20
@@ -1589,6 +1592,9 @@ class AmbientBackground(QWidget):
                 alive.append(bubble)
         self._bubble_particles = alive
         self.update()
+        self._recent_update_ms.append(
+            (time.perf_counter() - update_started) * 1000.0
+        )
 
     def mouseMoveEvent(self, event):
         self._pointer_position = event.position()
@@ -1883,6 +1889,7 @@ class AmbientBackground(QWidget):
         painter.restore()
 
     def paintEvent(self, event):
+        paint_started = time.perf_counter()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         bounds = self.rect()
@@ -1985,7 +1992,10 @@ class AmbientBackground(QWidget):
                 daylight,
                 warmth,
             )
-        if night_amount > 0.02:
+        # The Abyssal is a true night effect. Afternoon has a 94% daylight
+        # level, so a simple threshold avoids drawing almost-invisible shards
+        # and maintaining their afterimage trail during the warm theme.
+        if self._daylight_level <= 0.05:
             # The Abyssal is a three-shard assembly with one shared,
             # invisible center block. The block defines the pivot; all three
             # shards are pre-positioned around it before the whole assembly
@@ -2136,6 +2146,10 @@ class AmbientBackground(QWidget):
                             painter.restore()
                     painter.restore()
 
+
+        # Fish remain a separate, subtle night/twilight layer. They fade by
+        # their own day_opacity and do not require the Abyssal renderer.
+        if night_amount > 0.02:
             # A small school of fish drifts through the dark water.
             daylight_mix = max(0.0, min(1.0, self._daylight_level))
             painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
@@ -2172,8 +2186,10 @@ class AmbientBackground(QWidget):
                     )
                 painter.restore()
 
+        # Bubble pixmaps are pre-scaled to their exact draw size; filtering
+        # them again adds work without improving their appearance.
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
         # The repository's glossy bubble texture rises slowly through the water.
-        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         for bubble in self._bubble_particles:
             size = bubble["size"]
             x = bubble["base_x"] + math.sin(
@@ -2194,6 +2210,9 @@ class AmbientBackground(QWidget):
                 bubble["pixmap"],
             )
         painter.end()
+        self._recent_paint_ms.append(
+            (time.perf_counter() - paint_started) * 1000.0
+        )
 
 
 class GradientPanel(QFrame):
@@ -2658,10 +2677,30 @@ class JaneWindow(QMainWindow):
         else:
             capture_text = "no active captures"
 
+        ambient = self.ambient_background
+        update_ms = (
+            sum(ambient._recent_update_ms) / len(ambient._recent_update_ms)
+            if ambient is not None and ambient._recent_update_ms else 0.0
+        )
+        paint_values = (
+            sorted(ambient._recent_paint_ms)
+            if ambient is not None else []
+        )
+        paint_avg = (
+            sum(paint_values) / len(paint_values) if paint_values else 0.0
+        )
+        paint_p95 = (
+            paint_values[min(len(paint_values) - 1,
+                             int(len(paint_values) * 0.95))]
+            if paint_values else 0.0
+        )
+
         label.setText(
             f"Jane CPU: {self._performance_cpu_percent:.1f}%  ·  "
+            f"Ocean update: {update_ms:.2f} ms  ·  "
+            f"Paint: {paint_avg:.2f} ms avg / {paint_p95:.2f} ms p95  ·  "
             f"Capture: {capture_text}  ·  "
-            f"Skipped stale ticks: {self._capture_dropped_ticks}"
+            f"Skipped ticks: {self._capture_dropped_ticks}"
         )
 
     def register_intro_button(self, button):
@@ -5536,7 +5575,7 @@ class JaneWindow(QMainWindow):
         self.debugger_star_status_label.setObjectName("EyebrowAccent")
         self.debugger_star_status_label.setWordWrap(True)
         self.debugger_performance_label = QLabel(
-            "Jane CPU: measuring… · Capture: waiting"
+            "Jane CPU: measuring… · Ocean update / Paint: waiting"
         )
         self.debugger_performance_label.setObjectName("SmallMuted")
         self.debugger_performance_label.setWordWrap(True)
