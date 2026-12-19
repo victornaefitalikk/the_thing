@@ -153,7 +153,7 @@ def recognize_chromatic_or_library(
             "_virtual_fatal_error_reference": None,
         }
 
-    if final_check and virtual_fatal.get("white_start"):
+    if final_check:
         star_virtual = detect_virtual_fatal_error(
             frames,
             frame_timestamps_seconds=frame_times,
@@ -199,13 +199,6 @@ def recognize_chromatic_or_library(
                 "center color sequence matched, but no white star silhouette "
                 "was confirmed; VFE rejected"
             ),
-        }
-
-        return {
-            "name": None,
-            "_virtual_fatal_error_candidate": True,
-            "_virtual_fatal_error_diagnostics": virtual_debug,
-            "_virtual_fatal_error_reference": None,
         }
 
     chromatic = detect_chromatic_center_color(
@@ -940,7 +933,7 @@ def _capture_with_dxcam(
             if not getattr(camera, "is_capturing", False):
                 camera.start(
                     region=requested_region,
-                    target_fps=60,
+                    target_fps=30,
                     video_mode=False,
                 )
                 _DXCAM_REGION = requested_region
@@ -3113,7 +3106,7 @@ class JaneWindow(QMainWindow):
         self.star_scan_capture_timer.timeout.connect(self.capture_star_scan_frame)
 
         self._aura_capture_default_interval_ms = 210
-        self._virtual_fatal_error_capture_interval_ms = 25
+        self._virtual_fatal_error_capture_interval_ms = 33
         self.aura_capture_timer = QTimer(self)
         self.aura_capture_timer.setInterval(
             self._aura_capture_default_interval_ms
