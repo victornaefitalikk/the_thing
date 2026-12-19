@@ -86,6 +86,68 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
     }
 
 
+def detect_center_star_color(frame_rgb) -> dict:
+    """Read only the fixed center patch where the reveal star always appears."""
+    result = {
+        "detected": False, "reason": "No usable color frame", "rgb": None,
+        "hsv": None, "coverage": 0.0, "contrast": 0.0, "box": None,
+    }
+    if (
+        not isinstance(frame_rgb, np.ndarray) or frame_rgb.size == 0
+        or frame_rgb.ndim != 3 or frame_rgb.shape[2] < 3
+    ):
+        return result
+    height, width = frame_rgb.shape[:2]
+    minimum_side = min(height, width)
+    if minimum_side < 24:
+        result["reason"] = "Captured frame is too small"
+        return result
+    side = min(49, max(7, int(round(minimum_side * 0.035))))
+    half = side // 2
+    center_x, center_y = width // 2, height // 2
+    left, right = max(0, center_x - half), min(width, center_x + half + 1)
+    top, bottom = max(0, center_y - half), min(height, center_y + half + 1)
+    patch = frame_rgb[top:bottom, left:right, :3]
+    if patch.size == 0:
+        return result
+    hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+    saturation = hsv[:, :, 1].astype(np.float32)
+    value = hsv[:, :, 2].astype(np.float32)
+    visible = (value >= 72.0) | ((saturation >= 65.0) & (value >= 48.0))
+    coverage = float(np.mean(visible))
+    if np.count_nonzero(visible) < 4:
+        result["reason"] = "Center patch has no visible star color"
+        result["coverage"] = coverage
+        return result
+    selected_hsv = hsv[visible]
+    selected_rgb = patch[visible]
+    center_value = float(np.median(selected_hsv[:, 2]))
+    ring_side = min(minimum_side, side * 3)
+    ring_half = ring_side // 2
+    ring_left, ring_right = max(0, center_x - ring_half), min(width, center_x + ring_half + 1)
+    ring_top, ring_bottom = max(0, center_y - ring_half), min(height, center_y + ring_half + 1)
+    ring = frame_rgb[ring_top:ring_bottom, ring_left:ring_right, :3]
+    ring_hsv = cv2.cvtColor(ring, cv2.COLOR_RGB2HSV)
+    ring_mask = np.ones(ring_hsv.shape[:2], dtype=bool)
+    patch_y0, patch_x0 = max(0, top - ring_top), max(0, left - ring_left)
+    patch_y1 = min(ring_hsv.shape[0], patch_y0 + patch.shape[0])
+    patch_x1 = min(ring_hsv.shape[1], patch_x0 + patch.shape[1])
+    ring_mask[patch_y0:patch_y1, patch_x0:patch_x1] = False
+    ring_values = ring_hsv[:, :, 2][ring_mask]
+    background_value = float(np.median(ring_values)) if ring_values.size else 0.0
+    contrast = center_value - background_value
+    center_hsv = [int(round(float(v))) for v in np.median(selected_hsv.astype(np.float32), axis=0)]
+    center_rgb = [int(round(float(v))) for v in np.median(selected_rgb.astype(np.float32), axis=0)]
+    detected = coverage >= 0.22 and center_value >= 72.0 and contrast >= 14.0
+    result.update({
+        "detected": bool(detected),
+        "reason": "Center star color found" if detected else "Center color is not distinct enough from the background",
+        "rgb": center_rgb, "hsv": center_hsv, "coverage": coverage,
+        "contrast": float(contrast), "box": (left, top, right - left, bottom - top),
+    })
+    return result
+
+
 @lru_cache(maxsize=1)
 def _load_cutscene_star_templates():
     """Load and cache the star crops used by the low-cost cutscene trigger."""
