@@ -504,7 +504,7 @@ def _capture_with_printwindow(
     gdi32.BitBlt.restype = ctypes.c_int
     gdi32.GetDIBits.argtypes = [
         ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT, wintypes.UINT,
-        ctypes.c_void_p, ctypes.POINTER(BitmapInfo), wintypes.UINT
+        ctypes.c_void_p, ctypes.POINTER(_BitmapInfo), wintypes.UINT
     ]
     gdi32.GetDIBits.restype = ctypes.c_int
     gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
