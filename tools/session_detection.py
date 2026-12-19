@@ -928,7 +928,7 @@ def detect_virtual_fatal_error_center_color(
             "opening_white_window_seconds": [0.0, 1.75],
             "target_window_seconds": [7.0, 9.75],
             "minimum_blue_or_green_samples": 2,
-            "minimum_blue_or_green_ratio": 0.20,
+            "minimum_center_coverage": 0.06,
         },
     }
 
@@ -955,9 +955,9 @@ def detect_virtual_fatal_error_center_color(
         center_sample = detect_center_star_color(frame)
         rgb = center_sample.get("rgb")
         coverage = float(center_sample.get("coverage") or 0.0)
-        # Reject isolated center specks: the central patch must contain a
-        # meaningful portion of the visible reveal star.
-        if not isinstance(rgb, (list, tuple)) or len(rgb) < 3 or coverage < 0.22:
+        # The opening star can be tiny. Still reject single-pixel noise, but
+        # allow a compact centered star to establish its initial white color.
+        if not isinstance(rgb, (list, tuple)) or len(rgb) < 3 or coverage < 0.06:
             continue
 
         color = np.asarray(rgb[:3], dtype=np.float32)
@@ -1003,8 +1003,13 @@ def detect_virtual_fatal_error_center_color(
         len(opening_white) / len(opening)
         if opening else 0.0
     )
+    first_opening_samples_are_white = (
+        len(opening) >= minimum_white_samples
+        and all(item["color"] == "white" for item in opening[:2])
+    )
     white_start = (
         len(opening_white) >= minimum_white_samples
+        and first_opening_samples_are_white
         and white_ratio >= 0.35
     )
     result["white_start"] = bool(white_start)
@@ -1063,7 +1068,6 @@ def detect_virtual_fatal_error_center_color(
     confirmed = (
         white_start
         and len(target_colors) >= 2
-        and target_ratio >= 0.20
     )
     result["detected"] = bool(confirmed)
     result["candidate"] = bool(white_start and not confirmed and not final_check)
