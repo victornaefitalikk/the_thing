@@ -8,6 +8,7 @@ from tools.biome_detection import (
     BiomeStabilizer,
     classify_breakthrough,
     detect_biome_from_frame,
+    format_biome_description,
     match_biome_text,
 )
 
@@ -86,6 +87,22 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertIsNone(tracker.observe("SNOWY"))
         self.assertIsNone(tracker.observe(None))
         self.assertIsNone(tracker.observe("SNOWY"))
+
+    def test_biome_description_includes_only_known_spawn_and_multiplier_facts(self):
+        windy = format_biome_description("WINDY")
+        self.assertIn("1 in 500 per second", windy)
+        self.assertIn("2 minutes", windy)
+        self.assertIn("Breakthrough multiplier:** 3x", windy)
+
+        dreamspace = format_biome_description("DREAMSPACE")
+        self.assertIn("1 in 3,500,000", dreamspace)
+        self.assertIn("3 minutes 12 seconds", dreamspace)
+        self.assertNotIn("Breakthrough multiplier", dreamspace)
+
+        event = format_biome_description("AURORA")
+        self.assertIn("AURORA", event)
+        self.assertNotIn("Spawn:", event)
+        self.assertNotIn("Duration:", event)
 
     def test_breakthrough_requires_native_exclusive_aura_and_other_biome(self):
         self.assertTrue(
