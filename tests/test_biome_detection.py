@@ -33,6 +33,11 @@ class FakeOCREngine:
         return FakeOCROutput(self.texts)
 
 
+class BrokenOCREngine:
+    def __call__(self, image, **kwargs):
+        raise RuntimeError("synthetic model initialization failure")
+
+
 class BiomeDetectionTests(unittest.TestCase):
     def test_matches_all_known_biome_names(self):
         for biome in BIOME_NAMES:
@@ -59,7 +64,7 @@ class BiomeDetectionTests(unittest.TestCase):
     def test_ocr_is_configured_for_english_biome_labels(self):
         params = _ocr_engine_params()
         self.assertEqual(params["Rec.lang_type"], "en")
-        self.assertEqual(params["Det.lang_type"], "en")
+        self.assertEqual(params["Det.lang_type"], "multi")
         self.assertEqual(params["Rec.ocr_version"], "PP-OCRv6")
         self.assertLessEqual(params["EngineConfig.onnxruntime.intra_op_num_threads"], 1)
 
@@ -67,8 +72,8 @@ class BiomeDetectionTests(unittest.TestCase):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         roi = extract_biome_roi(frame)
         self.assertIsNotNone(roi)
-        self.assertGreaterEqual(roi.shape[0], 500)
-        self.assertGreaterEqual(roi.shape[1], 1500)
+        self.assertGreaterEqual(roi.shape[0], 600)
+        self.assertGreaterEqual(roi.shape[1], 1600)
         self.assertLess(roi.shape[0] * roi.shape[1], frame.shape[0] * frame.shape[1])
 
     def test_detect_biome_runs_ocr_on_an_enlarged_lower_right_crop(self):
@@ -84,6 +89,14 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertLess(engine.last_image_shape[0] * engine.last_image_shape[1],
                         frame.shape[0] * frame.shape[1])
         self.assertFalse(engine.last_options["use_cls"])
+
+    def test_ocr_errors_are_returned_for_ui_diagnostics(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        result = detect_biome_from_frame(frame, engine=BrokenOCREngine())
+        self.assertIsNone(result["biome"])
+        self.assertIn("synthetic model initialization failure", result["reason"])
+        self.assertEqual(result["frame_size"], [1920, 1080])
+        self.assertIsNotNone(result["roi_size"])
 
     def test_stabilizer_ignores_first_read_and_requires_repeat(self):
         tracker = BiomeStabilizer(confirmations=2)
