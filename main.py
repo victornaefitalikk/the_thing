@@ -91,6 +91,7 @@ from tools.chromatic_detection import (
     inspect_star_frame,
 )
 from tools.auto_updater import check_for_update, format_data_size
+from tools.memory_diagnostics import get_process_memory_info, format_memory_size
 from tools.discord_webhook import (
     normalize_discord_webhook_url,
     protect_webhook_secret,
@@ -202,13 +203,9 @@ def recognize_chromatic_or_library(
             },
         }
         if library is not None and library.ready:
-            metadata = next(
-                (
-                    aura for aura in library.auras
-                    if str(aura.get("name", "")).casefold()
-                    in ("virtual: fatal error", "virtual fatal error")
-                ),
-                None,
+            metadata = (
+                library.get_aura("Virtual: Fatal Error")
+                or library.get_aura("Virtual Fatal Error")
             )
             if metadata is not None:
                 result["tier"] = metadata.get("tier")
@@ -237,13 +234,7 @@ def recognize_chromatic_or_library(
     )
     if chromatic.get("detected"):
         if library is not None and library.ready:
-            metadata = next(
-                (
-                    aura for aura in library.auras
-                    if str(aura.get("name", "")).casefold() == "chromatic"
-                ),
-                None,
-            )
+            metadata = library.get_aura("Chromatic")
             if metadata is not None:
                 chromatic["tier"] = metadata.get("tier")
                 chromatic["rarity"] = metadata.get("rarity")
@@ -1355,7 +1346,9 @@ class StatusPulseIndicator(QWidget):
     def set_online(self, online, animate=False):
         changed = self._online != bool(online)
         self._online = bool(online)
-        if changed and animate:
+        if not changed:
+            return
+        if animate:
             self._wave_frame = 0
             self._wave_timer.start()
         self.update()
@@ -2748,7 +2741,21 @@ class GradientPanel(QFrame):
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(60_000)
         self._clock_timer.timeout.connect(self._refresh_time_of_day)
-        self._clock_timer.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._clock_timer.isActive():
+            self._clock_timer.start()
+        if (
+            self._transition_started_at is not None
+            and not self._transition_timer.isActive()
+        ):
+            self._transition_timer.start()
+
+    def hideEvent(self, event):
+        self._clock_timer.stop()
+        self._transition_timer.stop()
+        super().hideEvent(event)
 
     def set_time_mode(self, mode):
         if mode not in ("real_time", "day", "afternoon", "night"):
@@ -2772,6 +2779,12 @@ class GradientPanel(QFrame):
         self._target_daylight_level = daylight
         self._target_afternoon_level = warmth
         self._transition_started_at = time.monotonic()
+        if not self.isVisible():
+            self._daylight_level = daylight
+            self._afternoon_level = warmth
+            self._transition_started_at = None
+            self.update()
+            return
         if not self._transition_timer.isActive():
             self._transition_timer.start()
 
@@ -3169,7 +3182,6 @@ class JaneWindow(QMainWindow):
         self.performance_timer.timeout.connect(
             self.update_performance_metrics
         )
-        self.performance_timer.start()
 
         self.update_check_timer = QTimer(self)
         self.update_check_timer.setInterval(30 * 60 * 1000)
@@ -3193,7 +3205,7 @@ class JaneWindow(QMainWindow):
         )
 
         label = getattr(self, "debugger_performance_label", None)
-        if label is None:
+        if label is None or self.pages.currentIndex() != 4:
             return
 
         if self._capture_recent_durations_ms:
@@ -3230,7 +3242,7 @@ class JaneWindow(QMainWindow):
             if self.ambient_background._gpu_context_ready
             else "OpenGL starting"
         )
-        label.setText(
+        performance_text = (
             f"Jane CPU: {self._performance_cpu_percent:.1f}%  ·  "
             f"Renderer: {renderer}  ·  "
             f"Ocean update: {update_ms:.2f} ms  ·  "
@@ -3238,6 +3250,23 @@ class JaneWindow(QMainWindow):
             f"Capture: {capture_text}  ·  "
             f"Skipped ticks: {self._capture_dropped_ticks}"
         )
+        if label.text() != performance_text:
+            label.setText(performance_text)
+
+        memory_label = getattr(self, "debugger_memory_label", None)
+        if memory_label is not None:
+            memory = get_process_memory_info()
+            if memory is None:
+                memory_text = "Process memory: Windows counters unavailable"
+            else:
+                memory_text = (
+                    "Process memory: "
+                    f"{format_memory_size(memory['working_set_bytes'])} working set  ·  "
+                    f"{format_memory_size(memory['private_bytes'])} private commit  ·  "
+                    f"{format_memory_size(memory['peak_working_set_bytes'])} peak working set"
+                )
+            if memory_label.text() != memory_text:
+                memory_label.setText(memory_text)
 
     def register_intro_button(self, button):
         """Hide a control initially so it can expand smoothly during startup."""
@@ -3276,6 +3305,14 @@ class JaneWindow(QMainWindow):
 
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
+        if hasattr(self, "performance_timer"):
+            if index == 4:
+                self._performance_last_wall = time.monotonic()
+                self._performance_last_process = time.process_time()
+                if not self.performance_timer.isActive():
+                    self.performance_timer.start()
+            else:
+                self.performance_timer.stop()
         if index == 4 and hasattr(self, "debugger_timeline"):
             self._refresh_detection_debug_timeline()
         titles = [
@@ -3513,6 +3550,7 @@ class JaneWindow(QMainWindow):
 
         result = inspect_star_frame(color)
         dialog = QDialog(self)
+        dialog.setAttribute(Qt.WA_DeleteOnClose, True)
         dialog.setWindowTitle("Jane · Star inspector")
         dialog.resize(820, 690)
         layout = QVBoxLayout(dialog)
@@ -6368,6 +6406,11 @@ class JaneWindow(QMainWindow):
         )
         self.debugger_performance_label.setObjectName("SmallMuted")
         self.debugger_performance_label.setWordWrap(True)
+        self.debugger_memory_label = QLabel(
+            "Process memory: open Diagnostics to sample native process memory"
+        )
+        self.debugger_memory_label.setObjectName("SmallMuted")
+        self.debugger_memory_label.setWordWrap(True)
 
         counts = QHBoxLayout()
         self.debugger_capture_count = QLabel("0 captured frames")
@@ -6386,6 +6429,7 @@ class JaneWindow(QMainWindow):
         controls_layout.addWidget(self.debugger_status_label)
         controls_layout.addWidget(self.debugger_star_status_label)
         controls_layout.addWidget(self.debugger_performance_label)
+        controls_layout.addWidget(self.debugger_memory_label)
         controls_layout.addLayout(counts)
         layout.addWidget(controls)
 
