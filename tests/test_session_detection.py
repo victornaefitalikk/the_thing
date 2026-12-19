@@ -675,6 +675,31 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertEqual(result["target_window_seconds"], [7.0, 13.2])
 
 
+    def test_center_vfe_accepts_delayed_blue_even_without_green(self):
+        colors = []
+        for index in range(280):
+            elapsed = index * 0.05
+            if elapsed < 1.5:
+                colors.append("white")
+            elif 7.0 <= elapsed <= 12.5:
+                # A single red sample is noise; blue remains the dominant phase.
+                colors.append("red" if abs(elapsed - 8.6) < 0.001 else "blue")
+            else:
+                colors.append("dark")
+
+        frames, times = self._center_vfe_frames(colors)
+        result = detect_virtual_fatal_error_center_color(
+            frames,
+            frame_times=times,
+            final_check=True,
+        )
+
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["blue_window_samples"], 2)
+        self.assertEqual(result["green_window_samples"], 0)
+        self.assertGreaterEqual(result["red_window_samples"], 1)
+
+
     def test_center_vfe_accepts_a_brief_initial_white_phase(self):
         colors = ["white", "white"]
         for index in range(2, 210):
