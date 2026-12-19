@@ -1341,9 +1341,14 @@ def detect_chromatic_center_color(
     if not obscuration["detected"]:
         return failed(obscuration["reason"])
 
+    obscured_indices = set(obscuration.get("obscured_frame_indices", []))
     observations = []
     for frame_index, frame in enumerate(frames):
-        if not isinstance(frame, np.ndarray) or frame.size == 0:
+        if (
+            frame_index not in obscured_indices
+            or not isinstance(frame, np.ndarray)
+            or frame.size == 0
+        ):
             continue
 
         elapsed = None
