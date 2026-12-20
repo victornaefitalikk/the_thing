@@ -3298,11 +3298,11 @@ class JaneWindow(QMainWindow):
             capture_busy = bool(getattr(self, "_frame_capture_in_flight", False))
             scan_busy = self._roll_scan_worker is not None
             memory_text += (
-                f"\\nStar-scan retained arrays: {len(retained_arrays)} · "
+                f"\nStar-scan retained arrays: {len(retained_arrays)} · "
                 f"{format_memory_size(retained_bytes)} · "
                 f"pre-roll {len(self._star_scan_frame_buffer)}/"
                 f"{self._star_scan_frame_buffer.maxlen} frames"
-                f"\\nCapture worker: {'busy' if capture_busy else 'idle'} · "
+                f"\nCapture worker: {'busy' if capture_busy else 'idle'} · "
                 f"roll-scan worker: {'busy' if scan_busy else 'idle'} · "
                 f"{dxcam_text}"
             )
@@ -3577,7 +3577,7 @@ class JaneWindow(QMainWindow):
         if color is None:
             QMessageBox.warning(
                 self, "Capture failed",
-                f"Jane could not capture the Roblox window.\\n{capture_source}",
+                f"Jane could not capture the Roblox window.\n{capture_source}",
             )
             return
 
