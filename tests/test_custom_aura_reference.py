@@ -81,6 +81,97 @@ class CustomAuraReferenceTests(unittest.TestCase):
             )
             self.assertEqual(names["auras"][0]["rarity"], 45000000)
 
+    def test_custom_reference_saves_native_biome_and_exclusivity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((120, 120, 3), dtype=np.uint8)
+            cv2.circle(image, (60, 60), 35, (230, 100, 190), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+            library_dir = root / "library"
+
+            result = add_reference(
+                source,
+                "Biome Aura",
+                1234567,
+                library_dir,
+                native_biome="HELL",
+                biome_exclusive=True,
+            )
+            names = json.loads(
+                (library_dir / "aura_names.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(result["native_biome"], "HELL")
+        self.assertTrue(result["biome_exclusive"])
+        self.assertEqual(names["auras"][0]["native_biome"], "HELL")
+        self.assertTrue(names["auras"][0]["biome_exclusive"])
+
+    def test_recognizer_exposes_native_biome_and_exclusivity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((120, 120, 3), dtype=np.uint8)
+            cv2.circle(image, (60, 60), 35, (230, 100, 190), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+            library_dir = root / "library"
+            add_reference(
+                source,
+                "Biome Metadata Aura",
+                1234567,
+                library_dir,
+                native_biome="HELL",
+                biome_exclusive=True,
+            )
+            library = AuraReferenceLibrary(library_dir)
+
+        self.assertTrue(library.ready)
+        self.assertEqual(library.auras[0]["native_biome"], "HELL")
+        self.assertTrue(library.auras[0]["biome_exclusive"])
+
+    def test_custom_reference_can_leave_exclusivity_unknown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((80, 80, 3), dtype=np.uint8)
+            cv2.circle(image, (40, 40), 20, (255, 255, 255), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+
+            result = add_reference(
+                source,
+                "Unknown Exclusivity Aura",
+                1000,
+                root / "library",
+                native_biome="HELL",
+                biome_exclusive=None,
+            )
+            names = json.loads(
+                (root / "library" / "aura_names.json").read_text(encoding="utf-8")
+            )
+            library = AuraReferenceLibrary(root / "library")
+
+        self.assertIsNone(result["biome_exclusive"])
+        self.assertIsNone(names["auras"][0]["biome_exclusive"])
+        self.assertIsNone(library.auras[0]["biome_exclusive"])
+
+    def test_invalid_native_biome_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((80, 80, 3), dtype=np.uint8)
+            cv2.circle(image, (40, 40), 20, (255, 255, 255), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+
+            with self.assertRaises(ValueError):
+                add_reference(
+                    source,
+                    "Invalid Biome Aura",
+                    1000,
+                    root / "library",
+                    native_biome="NOT A BIOME",
+                    biome_exclusive=True,
+                )
+
     def test_saved_custom_reference_loads_into_recognizer(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
