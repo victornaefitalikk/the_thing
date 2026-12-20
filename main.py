@@ -3678,10 +3678,14 @@ class JaneWindow(QMainWindow):
             "STAR SCAN ACTIVE · building a stable gameplay baseline, then watching the center."
         )
         self.set_monitor_status("Looking for the Roblox window…")
+        # Temporary memory-isolation mode: keep capture and the bounded
+        # pre-roll buffer active, but skip the periodic Roll/star analysis
+        # worker. This separates capture/GDI allocations from scan allocations.
+        self.set_star_detection_status(
+            "MEMORY ISOLATION · capture-only test; star analysis is paused."
+        )
         self.star_scan_capture_timer.start()
         self.capture_star_scan_frame()
-        self.roll_detection_timer.start()
-        self.scan_for_roll_button()
 
     def stop_monitoring(self):
         self._scan_generation += 1
