@@ -1649,6 +1649,16 @@ class AmbientBackground(QOpenGLWidget):
         )
         self._pointer_position = QPointF(-10000.0, -10000.0)
 
+        self._depth_streaks = [
+            {
+                "x": random.uniform(0.04, 0.96),
+                "phase": random.random(),
+                "speed": random.uniform(24.0, 48.0),
+                "length": random.uniform(12.0, 29.0),
+                "lean": random.uniform(-3.0, 3.0),
+            }
+            for _ in range(8)
+        ]
         self._bubble_source = QPixmap(str(BASE_DIR / "bubbleas.png"))
         self._bubble_scaled_cache = {}
         if not self._bubble_source.isNull():
@@ -2016,6 +2026,26 @@ class AmbientBackground(QOpenGLWidget):
                 padding=2,
             )
 
+        # Afternoon-only depth streaks use small dirty rectangles, so their
+        # movement never forces a full-window repaint.
+        if self._afternoon_level > 0.02 and self.height() > 0:
+            old_elapsed = max(0.0, self._animation_elapsed - delta)
+            travel_height = float(self.height())
+            for streak in self._depth_streaks:
+                x = streak["x"] * self.width()
+                length = streak["length"]
+                for elapsed in (old_elapsed, self._animation_elapsed):
+                    travel = (
+                        elapsed * streak["speed"]
+                        + streak["phase"] * travel_height
+                    ) % (travel_height + length)
+                    y = travel_height - travel
+                    dirty_region = self._include_dirty_rect(
+                        dirty_region,
+                        QRectF(x - 4.0, y - length - 3.0, 12.0, length + 8.0),
+                        padding=2,
+                    )
+
         self._bubble_spawn_remaining -= delta
         if self._bubble_spawn_remaining <= 0.0:
             self._spawn_bubble()
@@ -2222,15 +2252,16 @@ class AmbientBackground(QOpenGLWidget):
                 base_painter.fillRect(bounds, lower)
 
                 if warmth > 0.01:
+                    warm_glow = warmth * (1.0 - 0.72 * warmth)
                     sunset_glow = QRadialGradient(
                         QPointF(width * 0.78, height * 0.12),
                         max(width, height) * 1.02,
                     )
                     sunset_glow.setColorAt(
-                        0.0, QColor(244, 151, 91, round(82 * warmth))
+                        0.0, QColor(244, 151, 91, round(82 * warm_glow))
                     )
                     sunset_glow.setColorAt(
-                        0.65, QColor(201, 112, 67, round(42 * warmth))
+                        0.65, QColor(201, 112, 67, round(42 * warm_glow))
                     )
                     sunset_glow.setColorAt(1.0, QColor(150, 82, 54, 0))
                     base_painter.fillRect(bounds, sunset_glow)
@@ -2240,15 +2271,32 @@ class AmbientBackground(QOpenGLWidget):
                         max(width, height) * 0.82,
                     )
                     warm_water_bounce.setColorAt(
-                        0.0, QColor(226, 139, 86, round(34 * warmth))
+                        0.0, QColor(226, 139, 86, round(34 * warm_glow))
                     )
                     warm_water_bounce.setColorAt(
-                        0.58, QColor(180, 99, 62, round(15 * warmth))
+                        0.58, QColor(180, 99, 62, round(15 * warm_glow))
                     )
                     warm_water_bounce.setColorAt(
                         1.0, QColor(150, 82, 54, 0)
                     )
                     base_painter.fillRect(bounds, warm_water_bounce)
+
+                # Keep a trace of surface light above while lower water cools
+                # and darkens progressively as afternoon moves toward night.
+                if warmth > 0.01:
+                    depth_gradient = QLinearGradient(
+                        QPointF(0.0, 0.0), QPointF(0.0, float(height))
+                    )
+                    depth_gradient.setColorAt(
+                        0.0, QColor(2, 20, 39, round(24 * warmth))
+                    )
+                    depth_gradient.setColorAt(
+                        0.48, QColor(2, 17, 36, round(66 * warmth))
+                    )
+                    depth_gradient.setColorAt(
+                        1.0, QColor(1, 10, 27, round(112 * warmth))
+                    )
+                    base_painter.fillRect(bounds, depth_gradient)
             else:
                 base_painter.fillRect(bounds, QColor("#020d18"))
                 glow = QRadialGradient(
@@ -2292,6 +2340,7 @@ class AmbientBackground(QOpenGLWidget):
         warmth_bucket = round(max(0.0, min(1.0, warmth)) * 5)
         daylight_level = daylight_bucket / 5.0
         warmth_level = warmth_bucket / 5.0
+        surface_light_fade = 1.0 - 0.78 * warmth_level
         cache_key = (
             width,
             height,
@@ -2343,7 +2392,7 @@ class AmbientBackground(QOpenGLWidget):
                     QPointF(top_center, top_y),
                     bottom_point,
                 )
-                beam_alpha = int(alpha * daylight_level * 0.94)
+                beam_alpha = int(alpha * daylight_level * 0.94 * surface_light_fade)
                 beam_top = _mix_color(
                     QColor(178, 244, 250),
                     QColor(255, 202, 149),
@@ -2381,13 +2430,13 @@ class AmbientBackground(QOpenGLWidget):
                     warmth_level,
                 )
                 pool_core.setAlpha(
-                    round((58 + 14 * warmth_level) * daylight_level)
+                    round((58 + 14 * warmth_level) * daylight_level * surface_light_fade)
                 )
                 pool_mid.setAlpha(
-                    round((34 + 9 * warmth_level) * daylight_level)
+                    round((34 + 9 * warmth_level) * daylight_level * surface_light_fade)
                 )
                 pool_edge.setAlpha(
-                    round((12 + 6 * warmth_level) * daylight_level)
+                    round((12 + 6 * warmth_level) * daylight_level * surface_light_fade)
                 )
                 pool.setColorAt(0.0, pool_core)
                 pool.setColorAt(0.28, pool_mid)
@@ -2459,7 +2508,10 @@ class AmbientBackground(QOpenGLWidget):
                 QColor(255, 190, 133, 76),
                 warmth,
             )
-            line_color.setAlpha(round(line_color.alpha() * daylight))
+            surface_visibility = daylight * (1.0 - 0.90 * warmth)
+            line_color.setAlpha(
+                round(line_color.alpha() * surface_visibility)
+            )
             glints = (
                 (0.11, 0.018, 0.15),
                 (0.37, 0.014, 1.05),
@@ -2493,7 +2545,7 @@ class AmbientBackground(QOpenGLWidget):
                 warmth,
             )
             reflection_color.setAlpha(
-                round(reflection_color.alpha() * daylight)
+                round(reflection_color.alpha() * surface_visibility)
             )
             for index, position in enumerate((0.23, 0.77)):
                 drift = math.sin(
@@ -2521,6 +2573,45 @@ class AmbientBackground(QOpenGLWidget):
                 daylight,
                 warmth,
             )
+
+            # Fine, translucent streaks drift upward through the water.
+            # They fade in with depth and stay confined to small dirty regions.
+            if warmth > 0.02 and height > 0:
+                painter.setRenderHint(QPainter.Antialiasing, True)
+                streak_alpha = round(12 + 24 * warmth)
+                for streak in self._depth_streaks:
+                    travel = (
+                        self._animation_elapsed * streak["speed"]
+                        + streak["phase"] * height
+                    ) % (height + streak["length"])
+                    y = height - travel
+                    x = streak["x"] * width
+                    streak_bounds = QRectF(
+                        x - 4.0, y - streak["length"] - 3.0,
+                        12.0, streak["length"] + 8.0,
+                    )
+                    if not paint_region.intersects(streak_bounds.toAlignedRect()):
+                        continue
+                    alpha = round(
+                        streak_alpha * (0.72 + 0.28 * math.sin(
+                            self._animation_elapsed * 0.55
+                            + streak["phase"] * math.tau
+                        ))
+                    )
+                    painter.setPen(QPen(
+                        QColor(139, 207, 230, alpha),
+                        1.0, Qt.SolidLine, Qt.RoundCap,
+                    ))
+                    drift = math.sin(
+                        self._animation_elapsed * 0.24
+                        + streak["phase"] * math.tau
+                    ) * 2.0
+                    painter.drawLine(
+                        QPointF(x + drift, y),
+                        QPointF(x + drift + streak["lean"], y - streak["length"]),
+                    )
+                painter.setRenderHint(QPainter.Antialiasing, False)
+
             painter.setRenderHint(QPainter.Antialiasing, False)
         # The Abyssal is a true night effect. Afternoon has a 94% daylight
         # level, so a simple threshold avoids drawing almost-invisible shards
