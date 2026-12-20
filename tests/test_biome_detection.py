@@ -75,6 +75,10 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertTrue(is_biome_ocr_engine_error(
             "OCR inference failed: Unsupported det.lang_type='multi'"
         ))
+        self.assertTrue(is_biome_ocr_engine_error(
+            "Could not load RapidOCR in Jane's Python environment. "
+            "Missing module: onnxruntime."
+        ))
         self.assertFalse(is_biome_ocr_engine_error(
             "OCR ran successfully but found no text in the biome area."
         ))
