@@ -3838,6 +3838,13 @@ class JaneWindow(QMainWindow):
         self._capture_recent_durations_ms.append(
             self._capture_last_duration_ms
         )
+
+        # Isolation experiment: capture and preprocess frames normally, but
+        # discard each completed star-scan payload instead of retaining it.
+        # This distinguishes per-capture allocations from pre-roll retention.
+        if mode == "star_scan":
+            return
+
         self._consume_background_capture(mode, payload)
 
     def _on_background_capture_failed(self, mode, generation, message):
