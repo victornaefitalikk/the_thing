@@ -52,6 +52,8 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
+    QFormLayout,
     QFrame,
     QFileDialog,
     QGridLayout,
@@ -75,10 +77,7 @@ from PySide6.QtWidgets import (
 )
 
 from aura_recognition import AuraReferenceLibrary
-from tools.add_custom_aura_reference import (
-    add_reference as save_custom_aura_reference,
-    parse_rarity_denominator,
-)
+from tools.aura_data_collection import add_record as save_aura_data_record
 from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
@@ -4938,133 +4937,137 @@ class JaneWindow(QMainWindow):
         self._set_aura_library_status(f"Could not load aura library: {message}")
 
     def add_custom_aura_reference(self):
-        """Save one personal star image with its aura name and base rarity."""
-        if self._aura_library_loading:
-            self._set_aura_library_status(
-                "Wait until the aura library finishes loading, then add your reference."
+        """Collect temporary aura data without changing recognition references."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Collect aura data")
+        dialog.setMinimumWidth(560)
+        layout = QVBoxLayout(dialog)
+        layout.setSpacing(12)
+
+        intro = QLabel(
+            "Add the star crop and a full reveal screenshot, plus the aura's "
+            "known details. This is stored in a separate collection folder and "
+            "does not affect Jane's recognition until you deliberately import it."
+        )
+        intro.setObjectName("Muted")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        form = QFormLayout()
+        form.setSpacing(9)
+        name_input = QLineEdit()
+        name_input.setPlaceholderText("Aura name")
+        rarity_input = QLineEdit()
+        rarity_input.setPlaceholderText("e.g. 45000000 or 1 in 45,000,000")
+
+        star_path_input = QLineEdit()
+        star_path_input.setReadOnly(True)
+        star_path_input.setPlaceholderText("Choose the cropped star image…")
+        context_path_input = QLineEdit()
+        context_path_input.setReadOnly(True)
+        context_path_input.setPlaceholderText("Choose the full reveal screenshot…")
+
+        def add_image_picker(path_input, title):
+            row = QHBoxLayout()
+            row.addWidget(path_input, 1)
+            browse = QPushButton("Browse…")
+            browse.clicked.connect(
+                lambda: self._choose_aura_collection_image(path_input, title)
             )
+            row.addWidget(browse)
+            return row
+
+        form.addRow("Aura name", name_input)
+        form.addRow("Base rarity", rarity_input)
+        form.addRow(
+            "Star crop",
+            add_image_picker(star_path_input, "Choose the aura star crop"),
+        )
+        form.addRow(
+            "Full context",
+            add_image_picker(context_path_input, "Choose the full reveal screenshot"),
+        )
+
+        biome_input = QComboBox()
+        biome_input.addItem("Not biome-specific", "")
+        for biome_name in BIOME_NAMES:
+            biome_input.addItem(biome_name, biome_name)
+        form.addRow("Native biome", biome_input)
+
+        exclusive_input = QComboBox()
+        exclusive_input.addItem("Unknown / not checked", None)
+        exclusive_input.addItem("Yes — biome-exclusive", True)
+        exclusive_input.addItem("No — not exclusive", False)
+        form.addRow("Biome-exclusive", exclusive_input)
+
+        notes_input = QLineEdit()
+        notes_input.setPlaceholderText(
+            "Optional: roll context, breakthrough, source, other details…"
+        )
+        form.addRow("Notes", notes_input)
+        layout.addLayout(form)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel_button = QPushButton("Cancel")
+        save_button = QPushButton("Save collected data")
+        save_button.setObjectName("PrimaryButton")
+        cancel_button.clicked.connect(dialog.reject)
+        save_button.clicked.connect(dialog.accept)
+        buttons.addWidget(cancel_button)
+        buttons.addWidget(save_button)
+        layout.addLayout(buttons)
+
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        if (
-            self.cutscene_import_process is not None
-            and self.cutscene_import_process.state()
-            != QProcess.ProcessState.NotRunning
-        ):
-            self._set_aura_library_status(
-                "Finish the current library task before adding a custom aura."
+
+        aura_name = name_input.text().strip()
+        star_path = star_path_input.text().strip()
+        context_path = context_path_input.text().strip()
+        rarity_text = rarity_input.text().strip()
+        if not aura_name or not rarity_text or not star_path or not context_path:
+            QMessageBox.warning(
+                self,
+                "Missing aura data",
+                "Enter the aura name and rarity, and choose both the star crop "
+                "and full-context screenshot.",
             )
             return
 
+        try:
+            result = save_aura_data_record(
+                star_path,
+                context_path,
+                aura_name,
+                rarity_text,
+                BASE_DIR / "assets" / "aura_data_collection",
+                native_biome=biome_input.currentData() or None,
+                biome_exclusive=exclusive_input.currentData(),
+                notes=notes_input.text(),
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, "Could not save aura data", str(exc))
+            return
+
+        self._custom_aura_summary = (
+            f"Collected {result['name']} · 1 in {result['rarity']:,} "
+            f"· star + full context saved · {result['record_count']} records"
+        )
+        self._set_aura_library_status(self._custom_aura_summary)
+
+    def _choose_aura_collection_image(self, path_input, title):
         image_path, _selected_filter = QFileDialog.getOpenFileName(
             self,
-            "Choose the aura star image",
+            title,
             str(
                 Path.home() / "Pictures"
                 if (Path.home() / "Pictures").is_dir()
                 else Path.home()
             ),
-            (
-                "Images (*.png *.jpg *.jpeg *.webp *.bmp);;"
-                "All files (*)"
-            ),
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*)",
         )
-        if not image_path:
-            return
-
-        aura_name, accepted = QInputDialog.getText(
-            self,
-            "Add personal aura reference",
-            "Aura name:",
-        )
-        if not accepted:
-            return
-        aura_name = aura_name.strip()
-        if not aura_name:
-            QMessageBox.warning(
-                self,
-                "Aura name required",
-                "Enter the aura's name before saving the image.",
-            )
-            return
-
-        rarity_text, accepted = QInputDialog.getText(
-            self,
-            "Aura rarity",
-            "Base rarity denominator (example: 45000000 for 1 in 45,000,000):",
-        )
-        if not accepted:
-            return
-        native_biome_choice, accepted = QInputDialog.getItem(
-            self,
-            "Aura's native biome",
-            "Choose the biome this aura is native to:",
-            ["Not biome-specific", *BIOME_NAMES],
-            0,
-            False,
-        )
-        if not accepted:
-            return
-        native_biome = (
-            None
-            if native_biome_choice == "Not biome-specific"
-            else native_biome_choice
-        )
-        biome_exclusive = False
-        if native_biome:
-            answer = QMessageBox.question(
-                self,
-                "Biome-exclusive aura",
-                (
-                    "Is this aura biome-exclusive?\n\n"
-                    "Yes: it is native to this biome and can only be rolled "
-                    "outside it through Breakthrough.\n"
-                    "No: it can also be obtained normally outside this biome.\n"
-                    "Cancel: you are not sure yet; leave Breakthrough unknown."
-                ),
-                QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
-                QMessageBox.Cancel,
-            )
-            biome_exclusive = (
-                True if answer == QMessageBox.Yes
-                else False if answer == QMessageBox.No
-                else None
-            )
-
-        try:
-            rarity = parse_rarity_denominator(rarity_text)
-            result = save_custom_aura_reference(
-                image_path,
-                aura_name,
-                rarity,
-                BASE_DIR / "assets" / "aura_library",
-                native_biome=native_biome,
-                biome_exclusive=biome_exclusive,
-            )
-        except (OSError, RuntimeError, ValueError) as exc:
-            QMessageBox.warning(
-                self,
-                "Could not add aura reference",
-                str(exc),
-            )
-            return
-
-        biome_summary = (
-            f" · native biome: {result['native_biome']}"
-            if result.get("native_biome") else " · not biome-specific"
-        )
-        if result.get("biome_exclusive") is True:
-            biome_summary += " · Breakthrough eligible outside native biome"
-        elif result.get("biome_exclusive") is False and result.get("native_biome"):
-            biome_summary += " · obtainable outside native biome (not exclusive)"
-        elif result.get("native_biome"):
-            biome_summary += " · exclusivity not configured"
-        self._custom_aura_summary = (
-            f"Saved {result['name']} · 1 in {result['rarity']:,}"
-            + biome_summary
-        )
-        self._set_aura_library_status(
-            f"{self._custom_aura_summary} · reloading references…"
-        )
-        self.load_aura_library_async()
+        if image_path:
+            path_input.setText(image_path)
 
     def start_cutscene_import(self):
         """Let the user import local cutscene videos as visual references."""
@@ -7975,15 +7978,15 @@ class JaneWindow(QMainWindow):
         self.aura_library_status_label.setObjectName("SmallMuted")
         self.aura_library_status_label.setWordWrap(True)
 
-        add_aura_button = MotionButton("Add aura reference")
+        add_aura_button = MotionButton("Collect aura data")
         add_aura_button.setObjectName("PrimaryButton")
         add_aura_button.set_motion_icon_size(16)
         add_aura_button.setFixedWidth(250)
         add_aura_button.clicked.connect(self.add_custom_aura_reference)
 
         add_aura_note = QLabel(
-            "Add your own star image, aura name and base rarity. "
-            "The reference stays in this Jane folder."
+            "Collect the star crop, full reveal context, rarity and biome details "
+            "in a separate temporary dataset. It does not affect recognition."
         )
         add_aura_note.setObjectName("SmallMuted")
         add_aura_note.setWordWrap(True)
