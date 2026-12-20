@@ -36,14 +36,17 @@ def _process_memory_api():
     try:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
         kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        user32.GetGuiResources.argtypes = (ctypes.c_void_p, wintypes.DWORD)
+        user32.GetGuiResources.restype = wintypes.DWORD
         psapi.GetProcessMemoryInfo.argtypes = (
             ctypes.c_void_p,
             ctypes.POINTER(_ProcessMemoryCountersEx),
             wintypes.DWORD,
         )
         psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
-        return kernel32, psapi
+        return kernel32, psapi, user32
     except (AttributeError, OSError):
         return None
 
@@ -58,7 +61,7 @@ def get_process_memory_info() -> dict[str, int] | None:
     if api is None:
         return None
 
-    kernel32, psapi = api
+    kernel32, psapi, user32 = api
     counters = _ProcessMemoryCountersEx()
     counters.cb = ctypes.sizeof(counters)
     process = kernel32.GetCurrentProcess()
@@ -72,6 +75,8 @@ def get_process_memory_info() -> dict[str, int] | None:
         "private_bytes": int(counters.PrivateUsage),
         "peak_working_set_bytes": int(counters.PeakWorkingSetSize),
         "page_faults": int(counters.PageFaultCount),
+        "gdi_objects": int(user32.GetGuiResources(process, 0)),
+        "user_objects": int(user32.GetGuiResources(process, 1)),
     }
 
 
