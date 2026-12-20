@@ -3336,7 +3336,7 @@ class JaneWindow(QMainWindow):
             python_memory = get_python_memory_info()
             if python_memory is not None:
                 memory_text += (
-                    f"\\nTraced Python allocations: "
+                    f"\nTraced Python allocations: "
                     f"{format_memory_size(python_memory['current_bytes'])} current · "
                     f"{format_memory_size(python_memory['peak_bytes'])} peak"
                 )
