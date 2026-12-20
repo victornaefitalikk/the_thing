@@ -3983,6 +3983,27 @@ class JaneWindow(QMainWindow):
         self._capture_recent_durations_ms.append(
             self._capture_last_duration_ms
         )
+
+        # Match the capture request cadence to the actual backend speed. A
+        # 33 ms timer cannot produce 30 FPS when PrintWindow itself takes
+        # ~100 ms; it only generates dropped timer ticks while the single
+        # capture worker is busy. Keep DXcam at its 30 FPS floor when fast,
+        # but back off for slower GDI/PrintWindow captures.
+        if mode == "star_scan" and self.star_scan_capture_timer.isActive():
+            recent_capture_ms = list(self._capture_recent_durations_ms)[-5:]
+            average_capture_ms = (
+                sum(recent_capture_ms) / len(recent_capture_ms)
+                if recent_capture_ms else self._capture_last_duration_ms
+            )
+            target_interval_ms = max(
+                33,
+                min(200, int(math.ceil(average_capture_ms * 1.10))),
+            )
+            if abs(
+                self.star_scan_capture_timer.interval() - target_interval_ms
+            ) >= 8:
+                self.star_scan_capture_timer.setInterval(target_interval_ms)
+
         self._consume_background_capture(mode, payload)
 
     def _on_background_capture_failed(self, mode, generation, message):
