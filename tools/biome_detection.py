@@ -547,6 +547,13 @@ class BiomeStabilizer:
             self.reset_pending()
             return None
 
+        # A fresh reading that matches the confirmed biome is not a new
+        # transition. Clear any provisional state so roll-time snapshots can
+        # safely use the already-confirmed current biome.
+        if candidate == self.current_biome:
+            self.reset_pending()
+            return None
+
         if candidate == self.pending_biome:
             self.pending_count += 1
         else:
@@ -554,9 +561,6 @@ class BiomeStabilizer:
             self.pending_count = 1
 
         if self.pending_count < self.confirmations:
-            return None
-
-        if candidate == self.current_biome:
             return None
 
         previous = self.current_biome
