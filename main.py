@@ -91,7 +91,12 @@ from tools.chromatic_detection import (
     inspect_star_frame,
 )
 from tools.auto_updater import check_for_update, format_data_size
-from tools.memory_diagnostics import get_process_memory_info, format_memory_size
+from tools.memory_diagnostics import (
+    get_process_memory_info,
+    format_memory_size,
+    get_python_memory_info,
+    start_python_memory_tracking,
+)
 from tools.discord_webhook import (
     normalize_discord_webhook_url,
     protect_webhook_secret,
@@ -2907,6 +2912,9 @@ class GradientPanel(QFrame):
 class JaneWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        # Trace Python-managed allocations from startup so Diagnostics can
+        # distinguish Python/NumPy memory growth from native-only growth.
+        start_python_memory_tracking()
         self.setWindowTitle("Jane")
         self.setWindowIcon(load_app_icon())
         self.resize(1180, 760)
@@ -3323,6 +3331,14 @@ class JaneWindow(QMainWindow):
                     f"{format_memory_size(memory['peak_working_set_bytes'])} peak working set"
                     f"\nGDI objects: {memory['gdi_objects']} · "
                     f"USER objects: {memory['user_objects']}"
+                )
+
+            python_memory = get_python_memory_info()
+            if python_memory is not None:
+                memory_text += (
+                    f"\\nTraced Python allocations: "
+                    f"{format_memory_size(python_memory['current_bytes'])} current · "
+                    f"{format_memory_size(python_memory['peak_bytes'])} peak"
                 )
 
             gdi_stats = get_gdi_capture_session_stats()
