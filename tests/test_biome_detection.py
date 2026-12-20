@@ -271,6 +271,22 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertNotIn("Spawn:", event)
         self.assertNotIn("Duration:", event)
 
+
+    def test_matching_confirmed_biome_clears_pending_state(self):
+        tracker = BiomeStabilizer(confirmations=2)
+        self.assertIsNone(tracker.observe("NORMAL"))
+        self.assertIsNotNone(tracker.observe("NORMAL"))
+        self.assertEqual(tracker.current_biome, "NORMAL")
+        self.assertIsNone(tracker.observe("NORMAL"))
+        self.assertIsNone(tracker.pending_biome)
+        self.assertEqual(tracker.pending_count, 0)
+
+        self.assertIsNone(tracker.observe("SNOWY"))
+        self.assertEqual(tracker.pending_biome, "SNOWY")
+        self.assertIsNone(tracker.observe("NORMAL"))
+        self.assertIsNone(tracker.pending_biome)
+        self.assertEqual(tracker.pending_count, 0)
+
     def test_breakthrough_requires_native_exclusive_aura_and_other_biome(self):
         self.assertTrue(
             classify_breakthrough("HELL", True, "RAINY")
