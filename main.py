@@ -3806,11 +3806,10 @@ class JaneWindow(QMainWindow):
             worker = LatestFrameCaptureWorker(
                 capture_frame_worker_task,
                 release_capture_thread_resources,
-                self,
             )
             self._monitor_capture_worker = worker
 
-        if not worker.isRunning():
+        if not worker.is_alive():
             worker.start()
 
         if not worker.submit(mode, window_handle, generation):
