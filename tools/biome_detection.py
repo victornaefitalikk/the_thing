@@ -8,7 +8,6 @@ from __future__ import annotations
 import re
 import sys
 import threading
-from difflib import SequenceMatcher
 
 import cv2
 import numpy as np
@@ -226,55 +225,26 @@ def _compact(value: str) -> str:
 
 
 def match_biome_text(text: str) -> str | None:
-    """Resolve the bracketed biome label from OCR text, allowing minor OCR noise."""
+    """Resolve a biome only from text enclosed in square brackets."""
     raw = str(text or "").upper()
     if not raw.strip():
         return None
 
-    # GLITCHED replaces/corrupts the normal biome label. The distinctive
-    # SERVER INFO alert shown by the user is a secondary signal for this biome.
-    if "SERVER INFO" in raw:
-        return "GLITCHED"
+    # The HUD also contains daytime and game-clock text. Ignore all of it:
+    # only a bracketed label such as [NORMAL] or [RAINY] can identify a biome.
+    bracketed_labels = re.findall(r"\\[\\s*([^\\[\\]]{1,48}?)\\s*\\]", raw)
+    for label in bracketed_labels:
+        candidate = _compact(label)
 
-    compact_text = _compact(raw)
-    canonical = sorted(BIOME_NAMES, key=len, reverse=True)
-    aliases = sorted(_ALIASES, key=len, reverse=True)
+        for alias, canonical in _ALIASES.items():
+            if candidate == _compact(alias):
+                return canonical
 
-    for alias in aliases:
-        if _compact(alias) in compact_text:
-            return _ALIASES[alias]
+        for name in BIOME_NAMES:
+            if candidate == _compact(name):
+                return name
 
-    for name in canonical:
-        if _compact(name) in compact_text:
-            return name
-
-    # OCR occasionally drops the brackets or inserts one space into a
-    # stylized word. Compare compact tokens, but demand a conservative score.
-    candidates = re.findall(r"[A-Z0-9]{3,}", raw)
-    candidates.extend(
-        re.findall(r"\[[^\]]{3,32}\]", raw)
-    )
-    best_name = None
-    best_score = 0.0
-    second_score = 0.0
-    for candidate in candidates:
-        candidate_compact = _compact(candidate)
-        if not candidate_compact:
-            continue
-        for name in canonical:
-            target = _compact(name)
-            score = SequenceMatcher(None, candidate_compact, target).ratio()
-            if score > best_score:
-                second_score = best_score
-                best_score = score
-                best_name = name
-            elif score > second_score:
-                second_score = score
-
-    if best_name and best_score >= 0.84 and best_score - second_score >= 0.06:
-        return best_name
     return None
-
 
 def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     """Crop and enlarge the lower-left biome label for reliable small-text OCR."""
