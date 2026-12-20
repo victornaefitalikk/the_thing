@@ -58,10 +58,23 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertEqual(match_biome_text("[CYBER SPACE]"), "CYBERSPACE")
         self.assertEqual(match_biome_text("[PUMPKINMOON]"), "PUMPKIN MOON")
 
-    def test_server_info_alert_is_a_glitched_biome_signal(self):
+    def test_only_bracketed_biome_label_is_used(self):
         self.assertEqual(
-            match_biome_text("<< SERVER INFO >> [CODE 404]"),
-            "GLITCHED",
+            match_biome_text("DAYTIME 12:30 GAME TIME 08:15 [NORMAL]"),
+            "NORMAL",
+        )
+        self.assertEqual(
+            match_biome_text("[RAINY] DAYTIME 18:00 GAME TIME 03:45"),
+            "RAINY",
+        )
+        self.assertEqual(match_biome_text("[NORMAL] [RAINY]"), "NORMAL")
+        self.assertIsNone(
+            match_biome_text("NORMAL DAYTIME 12:30 GAME TIME 08:15 RAINY")
+        )
+
+    def test_unbracketed_server_info_does_not_override_biome_label(self):
+        self.assertIsNone(
+            match_biome_text("<< SERVER INFO >> [CODE 404]")
         )
 
     def test_unrecognized_text_does_not_become_a_biome(self):
