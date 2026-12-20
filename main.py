@@ -5049,11 +5049,11 @@ class JaneWindow(QMainWindow):
             QMessageBox.warning(self, "Could not save aura data", str(exc))
             return
 
-        self._custom_aura_summary = (
+        self._set_aura_library_status(
             f"Collected {result['name']} · 1 in {result['rarity']:,} "
-            f"· star + full context saved · {result['record_count']} records"
+            f"· star + full context saved · {result['record_count']} records. "
+            "Stored separately; recognition references were not changed."
         )
-        self._set_aura_library_status(self._custom_aura_summary)
 
     def _choose_aura_collection_image(self, path_input, title):
         image_path, _selected_filter = QFileDialog.getOpenFileName(
