@@ -4384,11 +4384,15 @@ class JaneWindow(QMainWindow):
                 f"OCR text: {result.get('raw_text') or 'unavailable'}"
             )
 
-        if transition and transition.get("changed"):
+        # The first confirmed reading is also useful: when Jane starts
+        # monitoring mid-biome, report the biome that is already active.
+        # Subsequent notifications happen only after a confirmed transition.
+        if transition:
             self.queue_discord_biome_notification(transition["biome"])
             if self.tray_icon is not None:
                 self.tray_icon.showMessage(
-                    "New biome detected",
+                    "Biome detected" if transition.get("first_observation")
+                    else "New biome detected",
                     str(transition["biome"]),
                     QSystemTrayIcon.MessageIcon.Information,
                     5500,
@@ -4437,10 +4441,18 @@ class JaneWindow(QMainWindow):
 
     def queue_discord_biome_notification(self, biome_name):
         """Queue a webhook only when a confirmed biome transition occurs."""
-        if (
-            not hasattr(self, "biome_notifications_checkbox")
-            or not self.biome_notifications_checkbox.isChecked()
-        ):
+        biome_enabled = (
+            hasattr(self, "biome_notifications_checkbox")
+            and self.biome_notifications_checkbox.isChecked()
+        )
+        # Backward compatibility: users who already enabled Jane's Discord
+        # notifications for auras are opted in to biome alerts on that same
+        # saved webhook. The dedicated biome toggle can enable them separately.
+        aura_notifications_enabled = (
+            hasattr(self, "discord_notifications_checkbox")
+            and self.discord_notifications_checkbox.isChecked()
+        )
+        if not (biome_enabled or aura_notifications_enabled):
             return
         webhook_url = self._discord_webhook_url
         if not webhook_url:
@@ -6084,8 +6096,8 @@ class JaneWindow(QMainWindow):
         if self._discord_webhook_url and (enabled or biome_enabled):
             enabled_items = []
             if enabled:
-                enabled_items.append("aura")
-            if biome_enabled:
+                enabled_items.extend(("aura", "biome"))
+            elif biome_enabled:
                 enabled_items.append("biome")
             status = (
                 "Webhook saved securely · "
@@ -7994,10 +8006,10 @@ class JaneWindow(QMainWindow):
         discord_title = QLabel("Discord aura notifications")
         discord_title.setObjectName("CardTitle")
         discord_note = QLabel(
-            "Send recognized auras to a Discord channel with the name, tier, "
-            "rarity, the clearest captured star frame, and optional Sol's RNG "
-            "Wiki preview and collection description. The webhook URL is "
-            "encrypted for this Windows account."
+            "Send recognized auras and biome detections to a Discord channel "
+            "using the same saved webhook. Existing aura notifications also "
+            "enable biome alerts; the biome option can enable them separately. "
+            "The webhook URL is encrypted for this Windows account."
         )
         discord_note.setObjectName("Muted")
         discord_note.setWordWrap(True)
