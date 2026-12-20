@@ -1,0 +1,299 @@
+"""Tests for Sol's RNG biome label recognition and breakthrough metadata."""
+import sys
+import types
+import unittest
+from enum import Enum
+from unittest.mock import patch
+
+import numpy as np
+
+import tools.biome_detection as biome_module
+
+from tools.biome_detection import (
+    BIOME_NAMES,
+    BiomeStabilizer,
+    classify_breakthrough,
+    detect_biome_from_frame,
+    format_biome_description,
+    match_biome_text,
+    extract_biome_roi,
+    _ocr_engine_params,
+    is_biome_ocr_engine_error,
+)
+
+
+class FakeOCROutput:
+    def __init__(self, texts, scores=None):
+        self.txts = tuple(texts)
+        self.scores = tuple(scores or [0.95] * len(self.txts))
+
+
+class FakeOCREngine:
+    def __init__(self, texts):
+        self.texts = texts
+        self.last_image_shape = None
+        self.last_options = None
+
+    def __call__(self, image, **kwargs):
+        self.last_image_shape = image.shape
+        self.last_options = kwargs
+        return FakeOCROutput(self.texts)
+
+
+class BrokenOCREngine:
+    def __call__(self, image, **kwargs):
+        raise RuntimeError("synthetic model initialization failure")
+
+
+class BiomeDetectionTests(unittest.TestCase):
+    def test_matches_all_known_biome_names(self):
+        for biome in BIOME_NAMES:
+            with self.subTest(biome=biome):
+                self.assertEqual(match_biome_text(f"[{biome}]"), biome)
+
+    def test_accepts_ocr_spacing_and_known_label_aliases(self):
+        self.assertEqual(match_biome_text("[WINDY]"), "WINDY")
+        self.assertEqual(match_biome_text("[LOST FLOREST]"), "LOST FOREST")
+        self.assertEqual(match_biome_text("[RADIANT FOREST]"), "THE RADIANT FOREST")
+        self.assertEqual(match_biome_text("[CYBER SPACE]"), "CYBERSPACE")
+        self.assertEqual(match_biome_text("[PUMPKINMOON]"), "PUMPKIN MOON")
+
+    def test_server_info_alert_is_a_glitched_biome_signal(self):
+        self.assertEqual(
+            match_biome_text("<< SERVER INFO >> [CODE 404]"),
+            "GLITCHED",
+        )
+
+    def test_unrecognized_text_does_not_become_a_biome(self):
+        self.assertIsNone(match_biome_text("ROLL SPEED 1.2x"))
+        self.assertIsNone(match_biome_text(""))
+
+    def test_ocr_engine_failures_are_latched_but_empty_reads_are_not(self):
+        self.assertTrue(is_biome_ocr_engine_error(
+            "OCR initialization failed: Biome OCR is not installed"
+        ))
+        self.assertTrue(is_biome_ocr_engine_error(
+            "OCR inference failed: Unsupported det.lang_type='multi'"
+        ))
+        self.assertFalse(is_biome_ocr_engine_error(
+            "OCR ran successfully but found no text in the biome area."
+        ))
+
+    def test_ocr_is_configured_with_rapidocr_enum_values(self):
+        class EngineType(Enum):
+            ONNXRUNTIME = "onnxruntime"
+
+        class ModelType(Enum):
+            SMALL = "small"
+
+        class OCRVersion(Enum):
+            PPOCRV6 = "PP-OCRv6"
+
+        params = _ocr_engine_params(EngineType, ModelType, OCRVersion)
+        self.assertIs(params["Det.engine_type"], EngineType.ONNXRUNTIME)
+        self.assertIs(params["Rec.engine_type"], EngineType.ONNXRUNTIME)
+        self.assertIs(params["Det.model_type"], ModelType.SMALL)
+        self.assertIs(params["Rec.model_type"], ModelType.SMALL)
+        self.assertIs(params["Det.ocr_version"], OCRVersion.PPOCRV6)
+        self.assertIs(params["Rec.ocr_version"], OCRVersion.PPOCRV6)
+        self.assertEqual(params["Rec.lang_type"], "en")
+        self.assertEqual(params["Det.lang_type"], "en")
+        self.assertLessEqual(params["EngineConfig.onnxruntime.intra_op_num_threads"], 1)
+
+    def test_crop_is_a_compact_bottom_left_label_region(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        roi = extract_biome_roi(frame)
+        self.assertIsNotNone(roi)
+        # A narrow bottom-left crop replaces the previous oversized quarter-screen region.
+        self.assertLess(roi.shape[0] * roi.shape[1], frame.shape[0] * frame.shape[1] * 0.50)
+        self.assertGreaterEqual(roi.shape[0], 300)
+        self.assertLessEqual(roi.shape[0], 400)
+        self.assertGreater(roi.shape[1], 2000)
+
+    def test_detect_biome_runs_ocr_on_a_compact_lower_left_crop(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        engine = FakeOCREngine(["[SNOWY]"])
+        result = detect_biome_from_frame(
+            frame, engine=engine, include_preview=True
+        )
+
+        self.assertEqual(result["biome"], "SNOWY")
+        self.assertEqual(result["raw_text"], "[SNOWY]")
+        self.assertTrue(result["confidence"] > 0.9)
+        self.assertIsInstance(result["frame_preview"], np.ndarray)
+        self.assertIsInstance(result["ocr_preview"], np.ndarray)
+        self.assertIsInstance(result["binary_preview"], np.ndarray)
+        self.assertEqual(result["frame_preview"].shape, frame.shape)
+        # The green preview outline must be at the lower-left edge.
+        self.assertEqual(
+            tuple(result["frame_preview"][int(round(frame.shape[0] * 0.78)), 0]),
+            (40, 255, 70),
+        )
+        self.assertNotEqual(
+            tuple(result["frame_preview"][int(round(frame.shape[0] * 0.78)) - 4, 0]),
+            (40, 255, 70),
+        )
+        self.assertNotEqual(
+            tuple(result["frame_preview"][int(round(frame.shape[0] * 0.78)), -1]),
+            (40, 255, 70),
+        )
+        bottom_y = int(round(frame.shape[0] * 0.8883333333))
+        self.assertEqual(
+            tuple(result["frame_preview"][bottom_y - 1, 0]),
+            (40, 255, 70),
+        )
+        self.assertNotEqual(
+            tuple(result["frame_preview"][bottom_y + 3, 0]),
+            (40, 255, 70),
+        )
+        right_x = int(round(frame.shape[1] * (853.0 / 1920.0)))
+        self.assertEqual(
+            tuple(result["frame_preview"][bottom_y - 1, right_x - 1]),
+            (40, 255, 70),
+        )
+        self.assertGreaterEqual(engine.last_image_shape[0], 300)
+        self.assertGreaterEqual(engine.last_image_shape[1], 1500)
+        self.assertLess(engine.last_image_shape[0] * engine.last_image_shape[1],
+                        frame.shape[0] * frame.shape[1])
+        self.assertFalse(engine.last_options["use_cls"])
+
+    def test_normal_detection_does_not_allocate_preview_images(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        result = detect_biome_from_frame(
+            frame, engine=FakeOCREngine(["[SNOWY]"])
+        )
+        self.assertEqual(result["biome"], "SNOWY")
+        self.assertIsNone(result["frame_preview"])
+        self.assertIsNone(result["ocr_preview"])
+        self.assertIsNone(result["binary_preview"])
+
+    def test_inference_exception_does_not_retry_same_engine_twice(self):
+        class CountingBrokenEngine:
+            def __init__(self):
+                self.calls = 0
+
+            def __call__(self, image, **kwargs):
+                self.calls += 1
+                raise RuntimeError("broken inference engine")
+
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        engine = CountingBrokenEngine()
+        result = detect_biome_from_frame(frame, engine=engine)
+        self.assertIn("OCR inference failed", result["reason"])
+        self.assertEqual(engine.calls, 1)
+
+    def test_ocr_engine_initialization_failure_is_cached_once_per_process(self):
+        class EngineType(Enum):
+            ONNXRUNTIME = "onnxruntime"
+
+        class ModelType(Enum):
+            SMALL = "small"
+
+        class OCRVersion(Enum):
+            PPOCRV6 = "PP-OCRv6"
+
+        class FailingRapidOCR:
+            calls = 0
+
+            def __init__(self, params):
+                type(self).calls += 1
+                raise RuntimeError("synthetic ONNX initialization failure")
+
+        fake_module = types.ModuleType("rapidocr")
+        fake_module.EngineType = EngineType
+        fake_module.ModelType = ModelType
+        fake_module.OCRVersion = OCRVersion
+        fake_module.RapidOCR = FailingRapidOCR
+
+        old_engine = biome_module._OCR_ENGINE
+        old_error = biome_module._OCR_ENGINE_ERROR
+        old_attempted = biome_module._OCR_ENGINE_INITIALIZATION_ATTEMPTED
+        try:
+            biome_module._OCR_ENGINE = None
+            biome_module._OCR_ENGINE_ERROR = None
+            biome_module._OCR_ENGINE_INITIALIZATION_ATTEMPTED = False
+            with patch.dict(sys.modules, {"rapidocr": fake_module}):
+                for _ in range(2):
+                    with self.assertRaisesRegex(
+                        RuntimeError, "initialization failed once"
+                    ):
+                        biome_module._get_ocr_engine()
+            self.assertEqual(FailingRapidOCR.calls, 1)
+        finally:
+            biome_module._OCR_ENGINE = old_engine
+            biome_module._OCR_ENGINE_ERROR = old_error
+            biome_module._OCR_ENGINE_INITIALIZATION_ATTEMPTED = old_attempted
+
+    def test_ocr_errors_are_returned_for_ui_diagnostics(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        result = detect_biome_from_frame(frame, engine=BrokenOCREngine())
+        self.assertIsNone(result["biome"])
+        self.assertIn("synthetic model initialization failure", result["reason"])
+        self.assertEqual(result["frame_size"], [1920, 1080])
+        self.assertIsNotNone(result["roi_size"])
+
+    def test_stabilizer_ignores_first_read_and_requires_repeat(self):
+        tracker = BiomeStabilizer(confirmations=2)
+        self.assertIsNone(tracker.observe("NORMAL"))
+        first = tracker.observe("NORMAL")
+        self.assertEqual(first["biome"], "NORMAL")
+        self.assertFalse(first["changed"])
+        self.assertTrue(first["first_observation"])
+
+        self.assertIsNone(tracker.observe("SNOWY"))
+        change = tracker.observe("SNOWY")
+        self.assertEqual(change["previous_biome"], "NORMAL")
+        self.assertEqual(change["biome"], "SNOWY")
+        self.assertTrue(change["changed"])
+        self.assertIsNone(tracker.observe("SNOWY"))
+
+    def test_stabilizer_drops_unrecognized_intermediate_observation(self):
+        tracker = BiomeStabilizer(confirmations=2)
+        tracker.observe("NORMAL")
+        tracker.observe("NORMAL")
+        self.assertIsNone(tracker.observe("SNOWY"))
+        self.assertIsNone(tracker.observe(None))
+        self.assertIsNone(tracker.observe("SNOWY"))
+
+    def test_biome_description_includes_only_known_spawn_and_multiplier_facts(self):
+        windy = format_biome_description("WINDY")
+        self.assertIn("1 in 500 per second", windy)
+        self.assertIn("2 minutes", windy)
+        self.assertIn("Breakthrough multiplier:** 3x", windy)
+
+        dreamspace = format_biome_description("DREAMSPACE")
+        self.assertIn("1 in 3,500,000", dreamspace)
+        self.assertIn("3 minutes 12 seconds", dreamspace)
+        self.assertNotIn("Breakthrough multiplier", dreamspace)
+
+        event = format_biome_description("AURORA")
+        self.assertIn("aurora", event.casefold())
+        self.assertNotIn("Spawn:", event)
+        self.assertNotIn("Duration:", event)
+
+    def test_breakthrough_requires_native_exclusive_aura_and_other_biome(self):
+        self.assertTrue(
+            classify_breakthrough("HELL", True, "RAINY")
+        )
+        self.assertFalse(
+            classify_breakthrough("HELL", True, "HELL")
+        )
+        self.assertFalse(
+            classify_breakthrough("HELL", False, "RAINY")
+        )
+        self.assertFalse(
+            classify_breakthrough("HELL", False, None)
+        )
+        self.assertIsNone(
+            classify_breakthrough("HELL", None, "RAINY")
+        )
+        self.assertIsNone(
+            classify_breakthrough(None, True, "RAINY")
+        )
+        self.assertIsNone(
+            classify_breakthrough("HELL", True, None)
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
