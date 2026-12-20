@@ -6,6 +6,7 @@ OCR is lazy-loaded and called by Jane's background worker, not the Qt UI thread.
 from __future__ import annotations
 
 import re
+import sys
 import threading
 from difflib import SequenceMatcher
 
@@ -212,6 +213,7 @@ def is_biome_ocr_engine_error(reason: str | None) -> bool:
         marker in message
         for marker in (
             "ocr is not installed",
+            "could not load rapidocr",
             "initialization failed",
             "inference failed",
             "unsupported det.lang_type",
@@ -376,9 +378,24 @@ def _get_ocr_engine():
                 params=_ocr_engine_params(EngineType, ModelType, OCRVersion)
             )
         except ImportError as exc:
+            missing_module = getattr(exc, "name", None)
+            missing_detail = (
+                f"Missing module: {missing_module}. "
+                if missing_module else ""
+            )
+            interpreter = sys.executable
+            # A GUI launch may use pythonw.exe; use its matching console
+            # interpreter in the copyable pip command.
+            if interpreter.casefold().endswith("pythonw.exe"):
+                interpreter = interpreter[:-len("pythonw.exe")] + "python.exe"
             _OCR_ENGINE_ERROR = (
-                "Biome OCR is not installed or a dependency is missing "
-                f"({exc}). Run: py -3.14 -m pip install -r requirements.txt"
+                "Could not load RapidOCR in Jane's Python environment. "
+                f"Python: {sys.version.split()[0]}. "
+                f"Executable: {sys.executable}. "
+                f"{missing_detail}"
+                f"ImportError: {exc}. "
+                "Install requirements for this exact interpreter with: "
+                f'"{interpreter}" -m pip install -r requirements.txt'
             )
             raise RuntimeError(_OCR_ENGINE_ERROR) from exc
         except Exception as exc:
