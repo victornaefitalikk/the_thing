@@ -89,6 +89,7 @@ def format_memory_size(byte_count: int) -> str:
         return f"{mib / 1024.0:.2f} GB"
     return f"{mib:.0f} MB"
 
+
 def start_python_memory_tracking() -> None:
     """Start low-overhead Python allocation tracing once for this process."""
     if not tracemalloc.is_tracing():
