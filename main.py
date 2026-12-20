@@ -91,6 +91,7 @@ from tools.chromatic_detection import (
     inspect_star_frame,
 )
 from tools.auto_updater import check_for_update, format_data_size
+from tools.monitor_capture import LatestFrameCaptureWorker
 from tools.discord_webhook import (
     normalize_discord_webhook_url,
     protect_webhook_secret,
@@ -472,9 +473,26 @@ def _stop_dxcam_stream(release=False):
             _DXCAM_LAST_FRAME_TIMESTAMP = None
 
 
-def release_dxcam_camera_worker_task():
-    """Release DXcam from a background worker, never from the Qt UI thread."""
+def release_capture_thread_resources():
+    """Release GDI and DXGI objects owned by the dedicated capture thread."""
+    session = getattr(_CAPTURE_THREAD_STATE, "gdi_session", None)
+    if session is not None:
+        try:
+            session.close()
+        except Exception:
+            pass
+        finally:
+            try:
+                delattr(_CAPTURE_THREAD_STATE, "gdi_session")
+            except AttributeError:
+                pass
+
     _stop_dxcam_stream(release=True)
+
+
+def release_dxcam_camera_worker_task():
+    """Backward-compatible helper for releasing the shared DXcam stream."""
+    release_capture_thread_resources()
 
 
 class _WindowsGdiCaptureSession:
@@ -2965,15 +2983,10 @@ class JaneWindow(QMainWindow):
         self.thread_pool.setMaxThreadCount(2)
         self.thread_pool.setExpiryTimeout(1000)
         self._discord_notification_workers = set()
-        # Capture gets its own single-worker pool: recognition can never queue
-        # in front of the next frame, and the UI never accumulates old frames.
-        self.capture_thread_pool = QThreadPool(self)
-        self.capture_thread_pool.setMaxThreadCount(1)
-        self.capture_thread_pool.setExpiryTimeout(1000)
+        # One long-lived thread owns GDI/DXGI resources. Its request and result
+        # mailboxes are each limited to one item; no frame signals are queued.
+        self._monitor_capture_worker = None
         self._frame_capture_in_flight = False
-        self._frame_capture_worker = None
-        self._frame_capture_mode = None
-        self._frame_capture_generation = 0
         self._capture_dropped_ticks = 0
         self._capture_last_duration_ms = 0.0
         self._capture_last_source = "not started"
@@ -3151,6 +3164,12 @@ class JaneWindow(QMainWindow):
         # star without putting the UI thread under a constant 40 FPS workload.
         self.star_scan_capture_timer.setInterval(33)
         self.star_scan_capture_timer.timeout.connect(self.capture_star_scan_frame)
+
+        self.capture_result_timer = QTimer(self)
+        self.capture_result_timer.setInterval(20)
+        self.capture_result_timer.timeout.connect(
+            self._poll_background_capture_result
+        )
 
         self._aura_capture_default_interval_ms = 210
         self._virtual_fatal_error_capture_interval_ms = 33
@@ -3678,6 +3697,7 @@ class JaneWindow(QMainWindow):
             "STAR SCAN ACTIVE · building a stable gameplay baseline, then watching the center."
         )
         self.set_monitor_status("Looking for the Roblox window…")
+        self.capture_result_timer.start()
         self.star_scan_capture_timer.start()
         self.capture_star_scan_frame()
         self.roll_detection_timer.start()
@@ -3688,11 +3708,14 @@ class JaneWindow(QMainWindow):
         self.roll_detection_timer.stop()
         self.star_scan_capture_timer.stop()
         self._star_scan_frame_buffer.clear()
-        # Release DXGI after any active capture task finishes, off the UI thread.
-        self._dxcam_release_worker = FunctionWorker(
-            release_dxcam_camera_worker_task
-        )
-        self.capture_thread_pool.start(self._dxcam_release_worker)
+        # The capture thread releases its own GDI/DXGI resources once any
+        # completed result has been taken by the GUI thread.
+        if self._monitor_capture_worker is not None:
+            self._monitor_capture_worker.request_cleanup()
+        if self._frame_capture_in_flight:
+            self.capture_result_timer.start()
+        else:
+            self.capture_result_timer.stop()
         self.aura_capture_timer.stop()
         self.aura_capture_timer.setInterval(
             self._aura_capture_default_interval_ms
@@ -3750,7 +3773,7 @@ class JaneWindow(QMainWindow):
             )
 
     def _request_background_capture(self, mode, window_handle=None):
-        """Submit a single capture; never queue stale timer ticks."""
+        """Submit one request to the persistent capture thread."""
         if self._frame_capture_in_flight:
             self._capture_dropped_ticks += 1
             return
@@ -3778,48 +3801,57 @@ class JaneWindow(QMainWindow):
             self._consume_background_capture(mode, payload)
             return
 
-        self._frame_capture_in_flight = True
-        include_gray = mode == "star_scan"
-        worker = FunctionWorker(
-            lambda: capture_frame_worker_task(
-                window_handle,
-                include_gray=include_gray,
-                capture_mode=mode,
+        worker = self._monitor_capture_worker
+        if worker is None:
+            worker = LatestFrameCaptureWorker(
+                capture_frame_worker_task,
+                release_capture_thread_resources,
+                self,
             )
-        )
-        self._frame_capture_worker = worker
-        self._frame_capture_mode = mode
-        self._frame_capture_generation = generation
-        worker.signals.finished.connect(
-            self._on_background_capture_worker_finished
-        )
-        worker.signals.failed.connect(
-            self._on_background_capture_worker_failed
-        )
-        self.capture_thread_pool.start(worker)
+            self._monitor_capture_worker = worker
 
-    def _on_background_capture_worker_finished(self, result):
-        mode = self._frame_capture_mode
-        generation = self._frame_capture_generation
-        self._frame_capture_mode = None
-        if mode is None:
-            self._frame_capture_worker = None
-            self._frame_capture_in_flight = False
-            return
-        self._on_background_capture_finished(mode, generation, result)
+        if not worker.isRunning():
+            worker.start()
 
-    def _on_background_capture_worker_failed(self, message):
-        mode = self._frame_capture_mode
-        generation = self._frame_capture_generation
-        self._frame_capture_mode = None
-        if mode is None:
-            self._frame_capture_worker = None
-            self._frame_capture_in_flight = False
+        if not worker.submit(mode, window_handle, generation):
+            self._capture_dropped_ticks += 1
             return
-        self._on_background_capture_failed(mode, generation, message)
+
+        self._frame_capture_in_flight = True
+        if not self.capture_result_timer.isActive():
+            self.capture_result_timer.start()
+
+    def _poll_background_capture_result(self):
+        """Take the worker's single result without queuing image-bearing signals."""
+        worker = self._monitor_capture_worker
+        if worker is None:
+            if not self.monitoring_active and not self._frame_capture_in_flight:
+                self.capture_result_timer.stop()
+            return
+
+        result = worker.take_result()
+        if result is None:
+            if not self.monitoring_active and not self._frame_capture_in_flight:
+                self.capture_result_timer.stop()
+            return
+
+        mode = result.get("mode")
+        generation = result.get("generation", -1)
+        error = result.get("error")
+        if error:
+            self._on_background_capture_failed(mode, generation, error)
+        else:
+            self._on_background_capture_finished(
+                mode, generation, result.get("payload")
+            )
+
+        # The GUI callback now owns any accepted arrays. Do not retain the
+        # worker envelope after dispatching it.
+        result = None
+        if not self.monitoring_active and not self._frame_capture_in_flight:
+            self.capture_result_timer.stop()
 
     def _on_background_capture_finished(self, mode, generation, result):
-        self._frame_capture_worker = None
         self._frame_capture_in_flight = False
         if generation != self._scan_generation:
             return
@@ -3837,7 +3869,6 @@ class JaneWindow(QMainWindow):
         self._consume_background_capture(mode, payload)
 
     def _on_background_capture_failed(self, mode, generation, message):
-        self._frame_capture_worker = None
         self._frame_capture_in_flight = False
         if generation != self._scan_generation:
             return
@@ -7182,6 +7213,7 @@ class JaneWindow(QMainWindow):
                 getattr(self, "roll_detection_timer", None),
                 getattr(self, "star_scan_capture_timer", None),
                 getattr(self, "aura_capture_timer", None),
+                getattr(self, "capture_result_timer", None),
                 getattr(self, "hotkey_poll_timer", None),
             )
             for timer in self.findChildren(QTimer):
@@ -7210,7 +7242,6 @@ class JaneWindow(QMainWindow):
                 for hotkey_id in self._registered_hotkeys:
                     self._hotkey_user32.UnregisterHotKey(None, hotkey_id)
             self._registered_hotkeys.clear()
-            self.capture_thread_pool.clear()
             self._performance_last_wall = time.monotonic()
             self._performance_last_process = time.process_time()
             return
@@ -7247,6 +7278,13 @@ class JaneWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.stop_monitoring()
+        capture_worker = self._monitor_capture_worker
+        if capture_worker is not None:
+            if not capture_worker.shutdown(5000):
+                event.ignore()
+                QTimer.singleShot(250, self.close)
+                return
+            self._monitor_capture_worker = None
         if self.cutscene_import_process is not None:
             if (
                 self.cutscene_import_process.state()
