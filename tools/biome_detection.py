@@ -232,7 +232,7 @@ def match_biome_text(text: str) -> str | None:
 
     # The HUD also contains daytime and game-clock text. Ignore all of it:
     # only a bracketed label such as [NORMAL] or [RAINY] can identify a biome.
-    bracketed_labels = re.findall(r"\\[\\s*([^\\[\\]]{1,48}?)\\s*\\]", raw)
+    bracketed_labels = re.findall(r"\[\s*([^\[\]]{1,48}?)\s*\]", raw)
     for label in bracketed_labels:
         candidate = _compact(label)
 
