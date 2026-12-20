@@ -3321,7 +3321,7 @@ class JaneWindow(QMainWindow):
                     f"{format_memory_size(memory['working_set_bytes'])} working set  ·  "
                     f"{format_memory_size(memory['private_bytes'])} private commit  ·  "
                     f"{format_memory_size(memory['peak_working_set_bytes'])} peak working set"
-                    f"\\nGDI objects: {memory['gdi_objects']} · "
+                    f"\nGDI objects: {memory['gdi_objects']} · "
                     f"USER objects: {memory['user_objects']}"
                 )
 
@@ -3332,7 +3332,7 @@ class JaneWindow(QMainWindow):
                 for item in gdi_stats["sessions"]
             ) or "none"
             memory_text += (
-                f"\\nGDI capture sessions: {gdi_stats['session_count']} · "
+                f"\nGDI capture sessions: {gdi_stats['session_count']} · "
                 f"pixel buffers {gdi_memory} · {session_sizes}"
             )
 
