@@ -31,6 +31,7 @@ from PySide6.QtCore import (
     QPointF,
     QRectF,
     QPropertyAnimation,
+    QUrl,
     Qt,
     QSize,
     QTimer,
@@ -43,7 +44,7 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import (
-    QColor, QFont, QGuiApplication, QIcon, QImage, QPixmap, QLinearGradient,
+    QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QImage, QPixmap, QLinearGradient,
     QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient, QRegion,
     QSurfaceFormat,
 )
@@ -98,6 +99,15 @@ from tools.discord_webhook import (
     unprotect_webhook_secret,
     send_test_notification,
     send_aura_notification,
+    send_biome_notification,
+    fetch_wiki_aura_details,
+)
+from tools.biome_detection import (
+    BIOME_NAMES,
+    BiomeStabilizer,
+    classify_breakthrough,
+    detect_biome_from_frame,
+    is_biome_ocr_engine_error,
 )
 
 
@@ -130,6 +140,14 @@ class FunctionWorker(QRunnable):
             result = None
             self.function = None
 
+
+class ClickableFrame(QFrame):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
 
 BASE_DIR = Path(__file__).resolve().parent
 ICON_DIR = BASE_DIR / "assets" / "icons"
@@ -2852,6 +2870,187 @@ class GradientPanel(QFrame):
         painter.drawRoundedRect(rect, 16, 16)
         painter.end()
 
+class BiomeOCRPreviewDialog(QDialog):
+    """Live view of the frame, crop, and processed images used by biome OCR."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Jane · Biome OCR Preview")
+        self.setMinimumSize(1040, 620)
+        self.resize(1180, 720)
+        self.setModal(False)
+
+        self._source_pixmaps = {}
+        self._image_labels = []
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        self.status_label = QLabel("Waiting for the first biome OCR capture…")
+        self.status_label.setObjectName("CardTitle")
+        layout.addWidget(self.status_label)
+
+        self.details_label = QLabel(
+            "Start monitoring to see the exact Roblox frame and OCR input."
+        )
+        self.details_label.setWordWrap(True)
+        layout.addWidget(self.details_label)
+
+        images_layout = QHBoxLayout()
+        images_layout.setSpacing(12)
+
+        frame_column = QVBoxLayout()
+        frame_title = QLabel("GAME CAPTURE · GREEN BOX = SAMPLED REGION")
+        frame_title.setObjectName("Muted")
+        frame_column.addWidget(frame_title)
+        self.frame_view = QLabel("No captured frame yet")
+        self.frame_view.setAlignment(Qt.AlignCenter)
+        self.frame_view.setMinimumSize(480, 300)
+        self.frame_view.setStyleSheet(
+            "background: #10131b; border: 1px solid #343b4d; border-radius: 8px;"
+        )
+        frame_column.addWidget(self.frame_view, 1)
+        images_layout.addLayout(frame_column, 3)
+
+        ocr_column = QVBoxLayout()
+        ocr_title = QLabel("ENLARGED IMAGE SENT TO OCR")
+        ocr_title.setObjectName("Muted")
+        ocr_column.addWidget(ocr_title)
+        self.ocr_view = QLabel("No OCR crop yet")
+        self.ocr_view.setAlignment(Qt.AlignCenter)
+        self.ocr_view.setMinimumSize(400, 190)
+        self.ocr_view.setStyleSheet(
+            "background: #10131b; border: 1px solid #343b4d; border-radius: 8px;"
+        )
+        ocr_column.addWidget(self.ocr_view, 1)
+
+        retry_title = QLabel("HIGH-CONTRAST RETRY IMAGE")
+        retry_title.setObjectName("Muted")
+        ocr_column.addWidget(retry_title)
+        self.binary_view = QLabel("No retry image yet")
+        self.binary_view.setAlignment(Qt.AlignCenter)
+        self.binary_view.setMinimumSize(400, 150)
+        self.binary_view.setStyleSheet(
+            "background: #10131b; border: 1px solid #343b4d; border-radius: 8px;"
+        )
+        ocr_column.addWidget(self.binary_view, 1)
+        images_layout.addLayout(ocr_column, 2)
+
+        layout.addLayout(images_layout, 1)
+
+        self._image_labels = [
+            self.frame_view,
+            self.ocr_view,
+            self.binary_view,
+        ]
+
+    @staticmethod
+    def _make_pixmap(image, *, bgr=False):
+        if not isinstance(image, np.ndarray) or image.size == 0:
+            return None
+        if image.ndim == 2:
+            rgb = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
+        elif image.ndim == 3 and image.shape[2] >= 3:
+            source = np.ascontiguousarray(image[:, :, :3])
+            rgb = (
+                cv2.cvtColor(source, cv2.COLOR_BGR2RGB)
+                if bgr else source
+            )
+        else:
+            return None
+        rgb = np.ascontiguousarray(rgb)
+        height, width = rgb.shape[:2]
+        qimage = QImage(
+            rgb.data,
+            width,
+            height,
+            int(rgb.strides[0]),
+            QImage.Format_RGB888,
+        ).copy()
+        return QPixmap.fromImage(qimage)
+
+    def _set_image(self, label, image, *, bgr=False, empty_text):
+        pixmap = self._make_pixmap(image, bgr=bgr)
+        if pixmap is None:
+            self._source_pixmaps.pop(label, None)
+            label.clear()
+            label.setText(empty_text)
+            return
+        self._source_pixmaps[label] = pixmap
+        self._refresh_image(label)
+
+    def _refresh_image(self, label):
+        pixmap = self._source_pixmaps.get(label)
+        if pixmap is None or label.width() < 2 or label.height() < 2:
+            return
+        label.setPixmap(
+            pixmap.scaled(
+                label.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+    def update_result(self, result):
+        result = result if isinstance(result, dict) else {}
+        biome = result.get("biome") or "NOT RECOGNIZED"
+        raw_text = " ".join(str(result.get("raw_text") or "").split())
+        confidence = float(result.get("confidence") or 0.0)
+        reason = str(result.get("reason") or "No diagnostic information.")
+        frame_size = result.get("frame_size") or []
+        roi_size = result.get("roi_size") or []
+        frame_text = (
+            f"{frame_size[0]}×{frame_size[1]}"
+            if len(frame_size) >= 2 else "unknown"
+        )
+        roi_text = (
+            f"{roi_size[0]}×{roi_size[1]}"
+            if len(roi_size) >= 2 else "unknown"
+        )
+
+        self.status_label.setText(
+            f"BIOME RESULT · {biome} · OCR confidence {confidence:.3f}"
+        )
+        self.details_label.setText(
+            f"Raw OCR text: {raw_text or '(nothing was read)'}\n"
+            f"Reason: {reason}\n"
+            f"Capture: {frame_text} · enlarged OCR crop: {roi_text}"
+        )
+        self._set_image(
+            self.frame_view,
+            result.get("frame_preview"),
+            empty_text="No captured frame available",
+        )
+        self._set_image(
+            self.ocr_view,
+            result.get("ocr_preview"),
+            bgr=True,
+            empty_text="No OCR crop available",
+        )
+        self._set_image(
+            self.binary_view,
+            result.get("binary_preview"),
+            bgr=True,
+            empty_text="No retry image available",
+        )
+        for label in self._image_labels:
+            self._refresh_image(label)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        for label in self._image_labels:
+            self._refresh_image(label)
+
+    def closeEvent(self, event):
+        # The preview is optional; discard its three source pixmaps as soon as
+        # it closes rather than holding another copy of recent game frames.
+        self._source_pixmaps.clear()
+        for label in self._image_labels:
+            label.clear()
+        super().closeEvent(event)
+
+
 class JaneWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -2969,6 +3168,17 @@ class JaneWindow(QMainWindow):
         self._matrix_overdrive_deadline = 0.0
         self._aura_session_counts = {}
         self._aura_session_total = 0
+        self._aura_reveal_biome = None
+        self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._biome_detection_in_flight = False
+        self._biome_detection_worker = None
+        self._last_biome_detection_submitted = 0.0
+        self._last_biome_read_at = None
+        self._biome_ocr_error_shown = False
+        self._last_biome_ocr_result = None
+        self._biome_ocr_preview_dialog = None
+        self._aura_detail_workers = {}
+        self._aura_detail_dialogs = {}
         self._aura_library_loading = False
         self.aura_library = None
         self._aura_library_worker = None
@@ -2983,6 +3193,11 @@ class JaneWindow(QMainWindow):
         self.thread_pool.setMaxThreadCount(2)
         self.thread_pool.setExpiryTimeout(1000)
         self._discord_notification_workers = set()
+        # OCR is isolated from frame capture and recognition. Only one request
+        # can be active, and the pool keeps its single thread alive for reuse.
+        self.biome_thread_pool = QThreadPool(self)
+        self.biome_thread_pool.setMaxThreadCount(1)
+        self.biome_thread_pool.setExpiryTimeout(-1)
         # One long-lived thread owns GDI/DXGI resources. Its request and result
         # mailboxes are each limited to one item; no frame signals are queued.
         self._monitor_capture_worker = None
@@ -3657,6 +3872,19 @@ class JaneWindow(QMainWindow):
             return
         self._scan_generation += 1
         self.monitoring_active = True
+        self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._biome_ocr_error_shown = False
+        self._last_biome_detection_submitted = 0.0
+        self._last_biome_read_at = None
+        self._last_biome_ocr_result = None
+        # Do not enqueue a second OCR task if a previous session is still
+        # finishing its one outstanding request.
+        self._biome_detection_in_flight = (
+            self._biome_detection_worker is not None
+        )
+        if hasattr(self, "current_biome_label"):
+            self.current_biome_label.setText("BIOME · Waiting for Roblox…")
+        self._aura_reveal_biome = None
         self._roll_button_visible = False
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
@@ -3919,6 +4147,9 @@ class JaneWindow(QMainWindow):
                     payload.get("display_scale") or 1.0
                 ),
             })
+            self._maybe_queue_biome_detection(
+                self._star_scan_frame_buffer[-1]
+            )
             return
 
         if mode == "aura_reveal":
@@ -4020,6 +4251,206 @@ class JaneWindow(QMainWindow):
             return
 
         self._request_background_capture("star_scan", window_handle)
+
+    def _maybe_queue_biome_detection(self, record):
+        """Sample the fixed lower-left biome label at low frequency."""
+        if (
+            not self.monitoring_active
+            or self._app_minimized
+            or self._biome_detection_in_flight
+            or self._biome_detection_worker is not None
+            or self._biome_ocr_error_shown
+        ):
+            return
+        now = time.monotonic()
+        if now - self._last_biome_detection_submitted < 2.0:
+            return
+        frame = _star_scan_record_rgb(record)
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            return
+
+        self._last_biome_detection_submitted = now
+        self._biome_detection_in_flight = True
+        # Reuse the immutable capture pixels. No second full-frame snapshot is
+        # made unless the user explicitly opens the OCR preview.
+        snapshot = np.ascontiguousarray(frame[:, :, :3])
+        preview = self._biome_ocr_preview_dialog
+        include_preview = bool(preview is not None and preview.isVisible())
+        generation = self._scan_generation
+        worker = FunctionWorker(
+            lambda: detect_biome_from_frame(
+                snapshot,
+                include_preview=include_preview,
+            )
+        )
+        self._biome_detection_worker = worker
+        worker.signals.finished.connect(
+            lambda result, scan_generation=generation:
+                self._on_biome_detection_finished(scan_generation, result)
+        )
+        worker.signals.failed.connect(
+            lambda message, scan_generation=generation:
+                self._on_biome_detection_failed(scan_generation, message)
+        )
+        self.biome_thread_pool.start(worker)
+
+    def _on_biome_detection_finished(self, generation, result):
+        self._biome_detection_worker = None
+        self._biome_detection_in_flight = False
+        if (
+            generation != self._scan_generation
+            or not self.monitoring_active
+            or self._app_minimized
+        ):
+            return
+
+        result = result if isinstance(result, dict) else {}
+        preview = self._biome_ocr_preview_dialog
+        if preview is not None and preview.isVisible():
+            self._last_biome_ocr_result = result
+            preview.update_result(result)
+        else:
+            # A preview may have closed while inference was running. Never
+            # retain its diagnostic full-frame/crop images in that case.
+            self._last_biome_ocr_result = {
+                key: value
+                for key, value in result.items()
+                if key not in ("frame_preview", "ocr_preview", "binary_preview")
+            }
+
+        biome = result.get("biome")
+        if biome not in BIOME_NAMES:
+            self._biome_tracker.reset_pending()
+            reason = str(result.get("reason") or "Unknown OCR result")
+            if is_biome_ocr_engine_error(reason):
+                # Native/model failures are latched for this monitoring
+                # session; don't repeatedly reinitialize ONNX every two seconds.
+                self._biome_ocr_error_shown = True
+            raw_text = " ".join(str(result.get("raw_text") or "").split())
+            confidence = float(result.get("confidence") or 0.0)
+            frame_size = result.get("frame_size") or []
+            roi_size = result.get("roi_size") or []
+            frame_text = (
+                f"{frame_size[0]}×{frame_size[1]}"
+                if len(frame_size) >= 2 else "unknown"
+            )
+            roi_text = (
+                f"{roi_size[0]}×{roi_size[1]}"
+                if len(roi_size) >= 2 else "unknown"
+            )
+
+            if "OCR is not installed" in reason:
+                display_text = "BIOME · OCR missing · install requirements"
+            elif "initialization failed" in reason.casefold():
+                display_text = "BIOME · OCR initialization error"
+            elif "inference failed" in reason.casefold():
+                display_text = "BIOME · OCR inference error"
+            elif raw_text:
+                display_text = f"BIOME · unread label: {raw_text[:32]}"
+            else:
+                display_text = "BIOME · no label text detected"
+
+            if hasattr(self, "current_biome_label"):
+                if self._biome_tracker.current_biome:
+                    display_text = (
+                        f"BIOME · {self._biome_tracker.current_biome} "
+                        f"· latest read failed"
+                    )
+                self.current_biome_label.setText(display_text)
+                self.current_biome_label.setToolTip(
+                    f"Biome OCR diagnostics\n"
+                    f"Reason: {reason}\n"
+                    f"Raw OCR: {raw_text or 'no text'}\n"
+                    f"Confidence: {confidence:.3f}\n"
+                    f"Frame: {frame_text}\n"
+                    f"OCR crop: {roi_text}\n"
+                    + (
+                        "Automatic OCR retries paused after this engine error. "
+                        "Stop and restart monitoring after fixing dependencies."
+                        if self._biome_ocr_error_shown else ""
+                    )
+                )
+            return
+
+        self._last_biome_read_at = time.monotonic()
+        transition = self._biome_tracker.observe(biome)
+        current = self._biome_tracker.current_biome
+        if current and hasattr(self, "current_biome_label"):
+            self.current_biome_label.setText(f"BIOME · {current}")
+            self.current_biome_label.setToolTip(
+                "Recognized from the persistent Roblox biome label. "
+                f"OCR text: {result.get('raw_text') or 'unavailable'}"
+            )
+
+        if transition and transition.get("changed"):
+            self.queue_discord_biome_notification(transition["biome"])
+            if self.tray_icon is not None:
+                self.tray_icon.showMessage(
+                    "New biome detected",
+                    str(transition["biome"]),
+                    QSystemTrayIcon.MessageIcon.Information,
+                    5500,
+                )
+
+    def _on_biome_detection_failed(self, generation, message):
+        self._biome_detection_worker = None
+        self._biome_detection_in_flight = False
+        if (
+            generation != self._scan_generation
+            or not self.monitoring_active
+            or self._app_minimized
+        ):
+            return
+        self._biome_ocr_error_shown = True
+        if hasattr(self, "current_biome_label"):
+            current = self._biome_tracker.current_biome
+            prefix = f"BIOME · {current} · " if current else "BIOME · "
+            self.current_biome_label.setText(prefix + "detector worker error")
+            self.current_biome_label.setToolTip(
+                "Biome detector worker failed: " + str(message or "unknown error")
+            )
+
+    def show_biome_ocr_preview(self):
+        """Open a live preview of exactly what Jane sends into biome OCR."""
+        if self._biome_ocr_preview_dialog is None:
+            self._biome_ocr_preview_dialog = BiomeOCRPreviewDialog(self)
+            self._biome_ocr_preview_dialog.finished.connect(
+                self._on_biome_ocr_preview_closed
+            )
+        self._biome_ocr_preview_dialog.update_result(
+            self._last_biome_ocr_result
+        )
+        self._biome_ocr_preview_dialog.show()
+        self._biome_ocr_preview_dialog.raise_()
+        self._biome_ocr_preview_dialog.activateWindow()
+
+    def _on_biome_ocr_preview_closed(self, _result):
+        """Drop diagnostic image arrays as soon as the optional preview closes."""
+        if isinstance(self._last_biome_ocr_result, dict):
+            self._last_biome_ocr_result = {
+                key: value
+                for key, value in self._last_biome_ocr_result.items()
+                if key not in ("frame_preview", "ocr_preview", "binary_preview")
+            }
+
+    def queue_discord_biome_notification(self, biome_name):
+        """Queue a webhook only when a confirmed biome transition occurs."""
+        if (
+            not hasattr(self, "biome_notifications_checkbox")
+            or not self.biome_notifications_checkbox.isChecked()
+        ):
+            return
+        webhook_url = self._discord_webhook_url
+        if not webhook_url:
+            if hasattr(self, "discord_webhook_status_label"):
+                self.discord_webhook_status_label.setText(
+                    "Biome notifications are enabled, but no webhook URL is saved."
+                )
+            return
+        self._start_discord_background_task(
+            "biome",
+            lambda: send_biome_notification(webhook_url, biome_name),
+        )
 
     def scan_for_roll_button(self):
         """Compare the fixed center against a rolling pre-star gameplay baseline."""
@@ -4548,6 +4979,42 @@ class JaneWindow(QMainWindow):
         )
         if not accepted:
             return
+        native_biome_choice, accepted = QInputDialog.getItem(
+            self,
+            "Aura's native biome",
+            "Choose the biome this aura is native to:",
+            ["Not biome-specific", *BIOME_NAMES],
+            0,
+            False,
+        )
+        if not accepted:
+            return
+        native_biome = (
+            None
+            if native_biome_choice == "Not biome-specific"
+            else native_biome_choice
+        )
+        biome_exclusive = False
+        if native_biome:
+            answer = QMessageBox.question(
+                self,
+                "Biome-exclusive aura",
+                (
+                    "Is this aura biome-exclusive?\n\n"
+                    "Yes: it is native to this biome and can only be rolled "
+                    "outside it through Breakthrough.\n"
+                    "No: it can also be obtained normally outside this biome.\n"
+                    "Cancel: you are not sure yet; leave Breakthrough unknown."
+                ),
+                QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
+                QMessageBox.Cancel,
+            )
+            biome_exclusive = (
+                True if answer == QMessageBox.Yes
+                else False if answer == QMessageBox.No
+                else None
+            )
+
         try:
             rarity = parse_rarity_denominator(rarity_text)
             result = save_custom_aura_reference(
@@ -4555,6 +5022,8 @@ class JaneWindow(QMainWindow):
                 aura_name,
                 rarity,
                 BASE_DIR / "assets" / "aura_library",
+                native_biome=native_biome,
+                biome_exclusive=biome_exclusive,
             )
         except (OSError, RuntimeError, ValueError) as exc:
             QMessageBox.warning(
@@ -4564,8 +5033,19 @@ class JaneWindow(QMainWindow):
             )
             return
 
+        biome_summary = (
+            f" · native biome: {result['native_biome']}"
+            if result.get("native_biome") else " · not biome-specific"
+        )
+        if result.get("biome_exclusive") is True:
+            biome_summary += " · Breakthrough eligible outside native biome"
+        elif result.get("biome_exclusive") is False and result.get("native_biome"):
+            biome_summary += " · obtainable outside native biome (not exclusive)"
+        elif result.get("native_biome"):
+            biome_summary += " · exclusivity not configured"
         self._custom_aura_summary = (
             f"Saved {result['name']} · 1 in {result['rarity']:,}"
+            + biome_summary
         )
         self._set_aura_library_status(
             f"{self._custom_aura_summary} · reloading references…"
@@ -4668,6 +5148,20 @@ class JaneWindow(QMainWindow):
         if self._aura_reveal_pending:
             return
         self._aura_reveal_pending = True
+        last_biome_read = self._last_biome_read_at
+        biome_read_is_fresh = (
+            isinstance(last_biome_read, (int, float))
+            and time.monotonic() - float(last_biome_read) <= 4.5
+        )
+        self._aura_reveal_biome = (
+            self._biome_tracker.current_biome
+            if (
+                self._biome_tracker is not None
+                and biome_read_is_fresh
+                and not self._biome_tracker.pending_biome
+            )
+            else None
+        )
         pre_roll_frames = list(pre_roll_frames or [])
         self._aura_reveal_frames = [
             item["color"]
@@ -5212,8 +5706,16 @@ class JaneWindow(QMainWindow):
             )
             return
 
-        count = self.record_aura_found(result)
+        # Keep the biome from the reveal's first frame; never classify with a
+        # later OCR reading that may belong to the next biome.
+        result["biome_at_roll"] = self._aura_reveal_biome
+        first_capture = self._first_aura_capture_bytes()
+        count = self.record_aura_found(
+            result,
+            first_capture=first_capture,
+        )
         self.queue_discord_aura_notification(result, count)
+        self._aura_reveal_biome = None
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
         if result.get("recognition_basis") in (
@@ -5568,13 +6070,26 @@ class JaneWindow(QMainWindow):
             self._discord_webhook_url = ""
 
         enabled = self.discord_notifications_checkbox.isChecked()
+        biome_enabled = self.biome_notifications_checkbox.isChecked()
         self.user_settings.setValue(
             "discord/notifications_enabled", enabled
         )
+        self.user_settings.setValue(
+            "discord/biome_notifications_enabled", biome_enabled
+        )
         self.user_settings.sync()
 
-        if self._discord_webhook_url and enabled:
-            status = "Webhook saved securely · aura notifications enabled."
+        if self._discord_webhook_url and (enabled or biome_enabled):
+            enabled_items = []
+            if enabled:
+                enabled_items.append("aura")
+            if biome_enabled:
+                enabled_items.append("biome")
+            status = (
+                "Webhook saved securely · "
+                + " and ".join(enabled_items)
+                + " notifications enabled."
+            )
         elif self._discord_webhook_url:
             status = "Webhook saved securely · notifications are currently off."
         else:
@@ -5604,6 +6119,19 @@ class JaneWindow(QMainWindow):
             return
 
         result = result if isinstance(result, dict) else {}
+        if kind == "biome":
+            parts = [
+                f"Biome notification sent · {result.get('biome', 'unknown')}"
+            ]
+            if result.get("wiki_preview_attached"):
+                parts.append("biome preview included")
+            if result.get("biome_icon_attached"):
+                parts.append("biome icon attached")
+            self.discord_webhook_status_label.setText(
+                " · ".join(parts) + "."
+            )
+            return
+
         parts = ["Discord notification sent"]
         if result.get("wiki_found"):
             parts.append("wiki details included")
@@ -5622,7 +6150,12 @@ class JaneWindow(QMainWindow):
         safe_message = str(message or "Unknown Discord error")
         # Webhook request errors are deliberately sanitized in the worker;
         # never place the secret URL/token in the UI or logs.
-        prefix = "Discord test failed" if kind == "test" else "Discord notification failed"
+        if kind == "biome":
+            prefix = "Biome notification failed"
+        elif kind == "aura":
+            prefix = "Aura notification failed"
+        else:
+            prefix = "Discord test failed"
         self.discord_webhook_status_label.setText(
             f"{prefix}: {safe_message}"
         )
@@ -6026,6 +6559,24 @@ class JaneWindow(QMainWindow):
         title.setObjectName("CardTitle")
         header.addWidget(title)
         header.addStretch()
+        self.current_biome_label = QLabel(
+            f"BIOME · {self._biome_tracker.current_biome or 'Waiting for Roblox…'}"
+        )
+        self.current_biome_label.setObjectName("AuraSessionMeta")
+        self.current_biome_label.setToolTip(
+            "Current biome recognized from the lower-left Roblox label."
+        )
+        header.addWidget(self.current_biome_label)
+        self.biome_ocr_preview_button = MotionButton("View OCR")
+        self.biome_ocr_preview_button.setObjectName("SecondaryButton")
+        self.biome_ocr_preview_button.setFixedWidth(96)
+        self.biome_ocr_preview_button.setToolTip(
+            "Show the exact game crop and processed images Jane uses for biome OCR."
+        )
+        self.biome_ocr_preview_button.clicked.connect(
+            self.show_biome_ocr_preview
+        )
+        header.addWidget(self.biome_ocr_preview_button)
         clear_button = MotionButton("Clear session")
         clear_button.setObjectName("SecondaryButton")
         clear_button.setFixedWidth(132)
@@ -6064,50 +6615,213 @@ class JaneWindow(QMainWindow):
         layout.addWidget(card, 1)
         return page
 
-    def record_aura_found(self, result):
+    def _aura_reference_metadata(self, aura_name):
+        """Return the locally saved biome/rareness metadata for one aura."""
+        library = getattr(self, "aura_library", None)
+        if library is None:
+            return {}
+        wanted = str(aura_name or "").strip().casefold()
+        for item in getattr(library, "auras", []):
+            if str(item.get("name") or "").strip().casefold() == wanted:
+                return item
+        return {}
+
+    def _first_aura_capture_bytes(self):
+        """Encode the first captured frame that contains the reveal star."""
+        frames = [
+            frame for frame in self._aura_reveal_frames
+            if isinstance(frame, np.ndarray) and frame.size
+        ]
+        if not frames:
+            frames = [
+                item["image"]
+                for item in self._detection_debug_frames
+                if isinstance(item, dict)
+                and isinstance(item.get("image"), np.ndarray)
+                and item["image"].size
+            ]
+        if not frames:
+            return None
+
+        selected = frames[0]
+        # Search only the opening portion so building a session thumbnail
+        # cannot add a long full-frame color-analysis pass to the UI callback.
+        for frame in frames[:40]:
+            try:
+                if detect_center_star_color(frame).get("detected"):
+                    selected = frame
+                    break
+            except (cv2.error, TypeError, ValueError):
+                continue
+
+        rgb = np.ascontiguousarray(selected[:, :, :3])
+        height, width = rgb.shape[:2]
+        scale = min(1.0, 1280.0 / max(width, height))
+        if scale < 1.0:
+            rgb = cv2.resize(
+                rgb,
+                (max(1, round(width * scale)), max(1, round(height * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+        ok, encoded = cv2.imencode(
+            ".jpg",
+            cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR),
+            [cv2.IMWRITE_JPEG_QUALITY, 82],
+        )
+        return encoded.tobytes() if ok else None
+
+    @staticmethod
+    def _set_session_preview(label, image_bytes):
+        """Display a small local capture without repeatedly decoding it."""
+        if image_bytes:
+            pixmap = QPixmap()
+            if pixmap.loadFromData(image_bytes):
+                label.setPixmap(
+                    pixmap.scaled(
+                        92, 58,
+                        Qt.KeepAspectRatio,
+                        Qt.SmoothTransformation,
+                    )
+                )
+                label.setText("")
+                return
+        label.setPixmap(QPixmap())
+        label.setText("NO PRINT")
+
+    def _format_aura_session_metadata(self, entry):
+        result = entry.get("result") or {}
+        parts = []
+        if result.get("tier"):
+            parts.append(str(result["tier"]))
+        rarity = result.get("rarity")
+        if rarity:
+            try:
+                parts.append(f"1 in {int(rarity):,}")
+            except (TypeError, ValueError, OverflowError):
+                pass
+        native_biome = result.get("native_biome")
+        if native_biome:
+            parts.append(f"Native · {native_biome}")
+        breakdown = entry.get("breakthrough_counts") or {}
+        if breakdown.get("breakthrough"):
+            parts.append(f"Breakthrough ×{breakdown['breakthrough']}")
+        if breakdown.get("regular"):
+            parts.append(f"Non-breakthrough ×{breakdown['regular']}")
+        if native_biome and not (
+            breakdown.get("breakthrough") or breakdown.get("regular")
+        ):
+            if result.get("biome_exclusive") is None:
+                parts.append("Breakthrough · unconfigured")
+            elif not result.get("biome_at_roll"):
+                parts.append("Breakthrough · biome unknown")
+        if not parts:
+            parts.append("Click to view Sol's RNG Wiki details")
+        return " · ".join(parts)
+
+    def record_aura_found(self, result, first_capture=None):
         name = str(result.get("name") or "Unknown aura").strip()
         key = name.casefold()
-        entry = self._aura_session_counts.get(key)
+        reference = self._aura_reference_metadata(name)
+        result = dict(result or {})
+        native_biome = (
+            result.get("native_biome")
+            or reference.get("native_biome")
+        )
+        biome_exclusive = (
+            result.get("biome_exclusive")
+            if "biome_exclusive" in result
+            else reference.get("biome_exclusive")
+        )
+        biome_at_roll = result.get("biome_at_roll")
+        result["native_biome"] = native_biome
+        result["biome_exclusive"] = biome_exclusive
+        result["biome_at_roll"] = biome_at_roll
+        result["breakthrough"] = classify_breakthrough(
+            native_biome,
+            biome_exclusive,
+            biome_at_roll,
+        )
 
+        entry = self._aura_session_counts.get(key)
         if entry is None:
             if self.aura_session_rows.indexOf(self.aura_session_empty) >= 0:
                 self.aura_session_rows.removeWidget(self.aura_session_empty)
                 self.aura_session_empty.hide()
 
-            row = QFrame()
+            row = ClickableFrame()
             row.setObjectName("AuraSessionRow")
+            row.setCursor(Qt.PointingHandCursor)
+            row.setToolTip("Click to view this aura's Sol's RNG Wiki details.")
+            row.clicked.connect(
+                lambda current_key=key:
+                    self.open_aura_session_details(current_key)
+            )
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(14, 10, 14, 10)
+            row_layout.setContentsMargins(12, 9, 12, 9)
             row_layout.setSpacing(12)
+
+            preview_label = QLabel()
+            preview_label.setObjectName("AuraSessionPreview")
+            preview_label.setFixedSize(92, 58)
+            preview_label.setAlignment(Qt.AlignCenter)
+            preview_label.setStyleSheet(
+                "background:#061521; border:1px solid #1b465c; "
+                "border-radius:7px; color:#7893a4; font-size:8pt;"
+            )
+            preview_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            self._set_session_preview(preview_label, first_capture)
 
             name_label = QLabel(name)
             name_label.setObjectName("AuraSessionName")
-            metadata_parts = []
-            if result.get("tier"):
-                metadata_parts.append(str(result["tier"]))
-            if result.get("rarity"):
-                metadata_parts.append(f"1 in {int(result['rarity']):,}")
-            metadata_label = QLabel(" · ".join(metadata_parts) or "Local match")
+            name_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            metadata_label = QLabel()
             metadata_label.setObjectName("AuraSessionMeta")
+            metadata_label.setWordWrap(True)
+            metadata_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             count_label = QLabel("x1")
             count_label.setObjectName("AuraSessionCount")
             count_label.setAlignment(Qt.AlignCenter)
+            count_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
             text_column = QVBoxLayout()
             text_column.setSpacing(3)
             text_column.addWidget(name_label)
             text_column.addWidget(metadata_label)
+            row_layout.addWidget(preview_label)
             row_layout.addLayout(text_column, 1)
             row_layout.addWidget(count_label)
 
             insert_at = max(0, self.aura_session_rows.count() - 1)
             self.aura_session_rows.insertWidget(insert_at, row)
             self._refresh_ambience_styles()
-            entry = {"count": 0, "row": row, "count_label": count_label}
+            entry = {
+                "count": 0,
+                "row": row,
+                "count_label": count_label,
+                "preview_label": preview_label,
+                "metadata_label": metadata_label,
+                "result": dict(result),
+                "first_capture": first_capture,
+                "breakthrough_counts": {
+                    "breakthrough": 0,
+                    "regular": 0,
+                },
+            }
             self._aura_session_counts[key] = entry
+        elif not entry.get("first_capture") and first_capture:
+            # Keep the first usable print for this aura in the session.
+            entry["first_capture"] = first_capture
+            self._set_session_preview(entry["preview_label"], first_capture)
 
         entry["count"] += 1
         self._aura_session_total += 1
+        if result.get("breakthrough") is True:
+            entry["breakthrough_counts"]["breakthrough"] += 1
+        elif result.get("breakthrough") is False and result.get("native_biome"):
+            entry["breakthrough_counts"]["regular"] += 1
+        entry["metadata_label"].setText(
+            self._format_aura_session_metadata(entry)
+        )
         entry["count_label"].setText(f"x{entry['count']}")
 
         unique_count = len(self._aura_session_counts)
@@ -6120,6 +6834,219 @@ class JaneWindow(QMainWindow):
             f"{self._aura_session_total} total aura rolls this session"
         )
         return entry["count"]
+
+    def open_aura_session_details(self, key):
+        """Open a non-blocking details dialog and load its Wiki content off-thread."""
+        entry = self._aura_session_counts.get(str(key))
+        if not entry:
+            return
+
+        result = entry.get("result") or {}
+        name = str(result.get("name") or "Unknown aura")
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"{name} · Aura details")
+        dialog.resize(820, 620)
+        dialog.setMinimumSize(680, 500)
+        dialog_layout = QVBoxLayout(dialog)
+        dialog_layout.setContentsMargins(18, 16, 18, 16)
+        dialog_layout.setSpacing(10)
+
+        heading = QLabel(name)
+        heading.setObjectName("CardTitle")
+        heading.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        dialog_layout.addWidget(heading)
+
+        facts = []
+        if result.get("tier"):
+            facts.append(str(result["tier"]))
+        rarity = result.get("rarity")
+        if rarity:
+            try:
+                facts.append(f"1 in {int(rarity):,}")
+            except (TypeError, ValueError, OverflowError):
+                pass
+        if result.get("biome_at_roll"):
+            facts.append(f"Biome · {result['biome_at_roll']}")
+        if result.get("native_biome"):
+            facts.append(f"Native biome · {result['native_biome']}")
+        if result.get("breakthrough") is True:
+            facts.append("BREAKTHROUGH")
+        elif result.get("breakthrough") is False and result.get("native_biome"):
+            facts.append("NON-BREAKTHROUGH")
+        else:
+            if result.get("native_biome") and not result.get("biome_at_roll"):
+                facts.append("Breakthrough status · biome unavailable")
+            else:
+                facts.append("Breakthrough status · not configured")
+        counts = entry.get("breakthrough_counts") or {}
+        if counts.get("breakthrough") or counts.get("regular"):
+            facts.append(
+                f"Session outcomes · BT {counts.get('breakthrough', 0)}"
+                f" / non-BT {counts.get('regular', 0)}"
+            )
+        facts_label = QLabel(" · ".join(facts) or "Local aura match")
+        facts_label.setObjectName("Muted")
+        facts_label.setWordWrap(True)
+        dialog_layout.addWidget(facts_label)
+
+        image_row = QHBoxLayout()
+        image_row.setSpacing(12)
+        first_print = QLabel()
+        first_print.setAlignment(Qt.AlignCenter)
+        first_print.setMinimumSize(300, 190)
+        first_print.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
+            "color:#7893a4; padding:5px;"
+        )
+        first_pixmap = QPixmap()
+        if entry.get("first_capture") and first_pixmap.loadFromData(
+            entry["first_capture"]
+        ):
+            first_print.setPixmap(
+                first_pixmap.scaled(
+                    410, 260,
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+            )
+        else:
+            first_print.setText("First aura print unavailable")
+        first_column = QVBoxLayout()
+        first_title = QLabel("First captured aura print")
+        first_title.setObjectName("SmallMuted")
+        first_column.addWidget(first_title)
+        first_column.addWidget(first_print, 1)
+        image_row.addLayout(first_column, 3)
+
+        wiki_preview = QLabel("Loading Wiki preview…")
+        wiki_preview.setAlignment(Qt.AlignCenter)
+        wiki_preview.setMinimumSize(180, 190)
+        wiki_preview.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
+            "color:#7893a4; padding:5px;"
+        )
+        wiki_column = QVBoxLayout()
+        wiki_title = QLabel("Sol's RNG Wiki preview")
+        wiki_title.setObjectName("SmallMuted")
+        wiki_column.addWidget(wiki_title)
+        wiki_column.addWidget(wiki_preview, 1)
+        image_row.addLayout(wiki_column, 2)
+        dialog_layout.addLayout(image_row, 1)
+
+        description_title = QLabel("Wiki information")
+        description_title.setObjectName("CardTitle")
+        description_label = QLabel("Loading aura information from the Wiki…")
+        description_label.setObjectName("Muted")
+        description_label.setWordWrap(True)
+        description_label.setTextInteractionFlags(
+            Qt.TextSelectableByMouse
+        )
+        dialog_layout.addWidget(description_title)
+        dialog_layout.addWidget(description_label)
+
+        bottom_row = QHBoxLayout()
+        bottom_row.addStretch()
+        wiki_button = MotionButton("Open Sol's RNG Wiki")
+        wiki_button.setObjectName("SecondaryButton")
+        wiki_button.setEnabled(False)
+        close_button = MotionButton("Close")
+        close_button.setObjectName("SecondaryButton")
+        close_button.clicked.connect(dialog.close)
+        bottom_row.addWidget(wiki_button)
+        bottom_row.addWidget(close_button)
+        dialog_layout.addLayout(bottom_row)
+
+        dialog_token = id(dialog)
+        self._aura_detail_dialogs[dialog_token] = {
+            "dialog": dialog,
+            "description": description_label,
+            "preview": wiki_preview,
+            "wiki_button": wiki_button,
+            "facts": facts_label,
+        }
+        dialog.finished.connect(
+            lambda _result, token=dialog_token:
+                self._aura_detail_dialogs.pop(token, None)
+        )
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+        worker = FunctionWorker(
+            lambda: fetch_wiki_aura_details(name)
+        )
+        worker_token = id(worker)
+        self._aura_detail_workers[worker_token] = worker
+        worker.signals.finished.connect(
+            lambda metadata, token=worker_token, target=dialog_token:
+                self._on_aura_wiki_details_loaded(token, target, metadata)
+        )
+        worker.signals.failed.connect(
+            lambda message, token=worker_token, target=dialog_token:
+                self._on_aura_wiki_details_failed(token, target, message)
+        )
+        self.thread_pool.start(worker)
+
+    def _on_aura_wiki_details_loaded(self, worker_token, dialog_token, metadata):
+        self._aura_detail_workers.pop(worker_token, None)
+        context = self._aura_detail_dialogs.get(dialog_token)
+        if context is None:
+            return
+        dialog = context["dialog"]
+        description_label = context["description"]
+        preview_label = context["preview"]
+        wiki_button = context["wiki_button"]
+        facts_label = context["facts"]
+        metadata = metadata if isinstance(metadata, dict) else {}
+        description_label.setText(
+            str(metadata.get("description") or
+                "No description was available on the Sol's RNG Wiki.")
+        )
+        if metadata.get("rarity"):
+            existing_facts = facts_label.text()
+            try:
+                rarity_text = f"1 in {int(metadata['rarity']):,}"
+            except (TypeError, ValueError, OverflowError):
+                rarity_text = ""
+            if rarity_text and rarity_text not in existing_facts:
+                facts_label.setText(
+                    (existing_facts + " · " if existing_facts else "")
+                    + "Wiki rarity · " + rarity_text
+                )
+        image_bytes = metadata.get("image_bytes")
+        if image_bytes:
+            pixmap = QPixmap()
+            if pixmap.loadFromData(image_bytes):
+                preview_label.setPixmap(
+                    pixmap.scaled(
+                        320, 260,
+                        Qt.KeepAspectRatio,
+                        Qt.SmoothTransformation,
+                    )
+                )
+                preview_label.setText("")
+            else:
+                preview_label.setText("Wiki preview unavailable")
+        else:
+            preview_label.setText("Wiki preview unavailable")
+        wiki_url = str(metadata.get("url") or "")
+        if wiki_url.startswith("https://"):
+            wiki_button.setEnabled(True)
+            wiki_button.clicked.connect(
+                lambda _checked=False, target=wiki_url:
+                    QDesktopServices.openUrl(QUrl(target))
+            )
+
+    def _on_aura_wiki_details_failed(
+        self, worker_token, dialog_token, message,
+    ):
+        self._aura_detail_workers.pop(worker_token, None)
+        context = self._aura_detail_dialogs.get(dialog_token)
+        if context is not None:
+            context["description"].setText(
+                "Jane could not load the Wiki details. "
+                + str(message or "Unknown error")[:200]
+            )
 
     def clear_aura_session(self):
         while self.aura_session_rows.count():
@@ -7090,6 +8017,14 @@ class JaneWindow(QMainWindow):
                 "discord/notifications_enabled", False, type=bool
             )
         )
+        self.biome_notifications_checkbox = QCheckBox(
+            "Send a Discord message whenever a new biome appears"
+        )
+        self.biome_notifications_checkbox.setChecked(
+            self.user_settings.value(
+                "discord/biome_notifications_enabled", False, type=bool
+            )
+        )
 
         discord_buttons = QHBoxLayout()
         discord_buttons.setSpacing(8)
@@ -7178,6 +8113,7 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(discord_note)
         card_layout.addWidget(self.discord_webhook_input)
         card_layout.addWidget(self.discord_notifications_checkbox)
+        card_layout.addWidget(self.biome_notifications_checkbox)
         card_layout.addLayout(discord_buttons)
         card_layout.addWidget(self.discord_webhook_status_label)
         card_layout.addSpacing(4)
@@ -7277,6 +8213,12 @@ class JaneWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.stop_monitoring()
+        if self._biome_ocr_preview_dialog is not None:
+            self._biome_ocr_preview_dialog.close()
+        if not self.biome_thread_pool.waitForDone(3000):
+            event.ignore()
+            QTimer.singleShot(250, self.close)
+            return
         capture_worker = self._monitor_capture_worker
         if capture_worker is not None:
             if not capture_worker.shutdown(5000):
