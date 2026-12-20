@@ -1,25 +1,23 @@
 """Bounded, persistent worker for Roblox frame capture.
 
 The GUI submits at most one request at a time and polls one result slot. No
-per-frame QRunnable objects or queued frame signals are created.
+per-frame worker objects or queued frame signals are created.
 """
 from __future__ import annotations
 
 import threading
 from typing import Any, Callable
 
-from PySide6.QtCore import QThread
-
 
 CaptureFunction = Callable[..., dict[str, Any]]
 CleanupFunction = Callable[[], None]
 
 
-class LatestFrameCaptureWorker(QThread):
+class LatestFrameCaptureWorker(threading.Thread):
     """A single capture thread with one request slot and one result slot.
 
     Frames are delivered by polling :meth:`take_result`, not by emitting a
-    Qt signal for every frame. This bounds retained capture payloads even when
+    signal for every frame. This bounds retained capture payloads even when
     the GUI thread is temporarily busy.
     """
 
@@ -27,9 +25,8 @@ class LatestFrameCaptureWorker(QThread):
         self,
         capture_function: CaptureFunction,
         cleanup_function: CleanupFunction,
-        parent=None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(name="JaneMonitorCapture", daemon=True)
         self._capture_function = capture_function
         self._cleanup_function = cleanup_function
         self._condition = threading.Condition()
@@ -46,7 +43,7 @@ class LatestFrameCaptureWorker(QThread):
         window_handle: int,
         generation: int,
     ) -> bool:
-        """Queue one request, rejecting it while any work/result is outstanding."""
+        """Accept one request, rejecting it while work/result is outstanding."""
         with self._condition:
             if (
                 self._closing
@@ -76,7 +73,7 @@ class LatestFrameCaptureWorker(QThread):
             return result
 
     def request_cleanup(self) -> None:
-        """Release thread-owned capture resources after outstanding data is read."""
+        """Release thread-owned resources after outstanding data is consumed."""
         with self._condition:
             if self._closing:
                 return
@@ -92,9 +89,9 @@ class LatestFrameCaptureWorker(QThread):
             self._cleanup_requested = False
             self._condition.notify_all()
 
-        if self.isRunning():
-            return bool(self.wait(max(0, int(timeout_ms))))
-        return True
+        if self.is_alive():
+            self.join(max(0, int(timeout_ms)) / 1000.0)
+        return not self.is_alive()
 
     def _run_cleanup(self) -> None:
         try:
@@ -156,12 +153,11 @@ class LatestFrameCaptureWorker(QThread):
                 with self._condition:
                     self._busy = False
                     if not self._closing:
-                        # submit() cannot accept another request until this slot
-                        # has been taken, so this assignment cannot grow a queue.
+                        # submit() is locked out until this result is taken.
                         self._result = result
                     self._condition.notify_all()
 
-                # The result slot is now the sole owner of the frame arrays.
+                # The result slot is now the sole owner of any frame arrays.
                 payload = None
                 result = None
                 request = None
