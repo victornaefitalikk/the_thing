@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import tracemalloc
 from ctypes import wintypes
 from functools import lru_cache
 
@@ -87,3 +88,20 @@ def format_memory_size(byte_count: int) -> str:
     if mib >= 1024.0:
         return f"{mib / 1024.0:.2f} GB"
     return f"{mib:.0f} MB"
+
+def start_python_memory_tracking() -> None:
+    """Start low-overhead Python allocation tracing once for this process."""
+    if not tracemalloc.is_tracing():
+        tracemalloc.start(1)
+
+
+def get_python_memory_info() -> dict[str, int] | None:
+    """Return traced Python allocation bytes, excluding untracked native heaps."""
+    if not tracemalloc.is_tracing():
+        return None
+    current_bytes, peak_bytes = tracemalloc.get_traced_memory()
+    return {
+        "current_bytes": int(current_bytes),
+        "peak_bytes": int(peak_bytes),
+    }
+
