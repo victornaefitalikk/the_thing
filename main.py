@@ -4339,7 +4339,9 @@ class JaneWindow(QMainWindow):
                 if len(roi_size) >= 2 else "unknown"
             )
 
-            if "OCR is not installed" in reason:
+            if "could not load rapidocr" in reason.casefold():
+                display_text = "BIOME · OCR import error · see tooltip"
+            elif "OCR is not installed" in reason:
                 display_text = "BIOME · OCR missing · install requirements"
             elif "initialization failed" in reason.casefold():
                 display_text = "BIOME · OCR initialization error"
