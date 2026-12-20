@@ -3265,6 +3265,47 @@ class JaneWindow(QMainWindow):
                     f"{format_memory_size(memory['private_bytes'])} private commit  ·  "
                     f"{format_memory_size(memory['peak_working_set_bytes'])} peak working set"
                 )
+
+            # Account for the NumPy images that the always-on monitoring path
+            # deliberately retains. Deduplicate shared references (for example,
+            # the baseline may also still be present in the pre-roll deque).
+            retained_arrays = {}
+            def add_retained_array(value):
+                if isinstance(value, np.ndarray) and value.size:
+                    retained_arrays.setdefault(id(value), int(value.nbytes))
+
+            for record in self._star_scan_frame_buffer:
+                if isinstance(record, dict):
+                    for key in ("gray", "color", "bgra"):
+                        add_retained_array(record.get(key))
+            for value in (
+                self._star_scan_baseline_frame,
+                self._last_roll_ui_frame,
+                self._roll_last_match_signature,
+            ):
+                add_retained_array(value)
+
+            retained_bytes = sum(retained_arrays.values())
+            camera = _DXCAM_CAMERA
+            if camera is None:
+                dxcam_text = "DXcam: not created"
+            else:
+                dxcam_text = (
+                    "DXcam: "
+                    + ("capturing" if getattr(camera, "is_capturing", False) else "idle")
+                    + f" · ring {getattr(camera, 'max_buffer_len', '?')}"
+                )
+            capture_busy = bool(getattr(self, "_frame_capture_in_flight", False))
+            scan_busy = self._roll_scan_worker is not None
+            memory_text += (
+                f"\\nStar-scan retained arrays: {len(retained_arrays)} · "
+                f"{format_memory_size(retained_bytes)} · "
+                f"pre-roll {len(self._star_scan_frame_buffer)}/"
+                f"{self._star_scan_frame_buffer.maxlen} frames"
+                f"\\nCapture worker: {'busy' if capture_busy else 'idle'} · "
+                f"roll-scan worker: {'busy' if scan_busy else 'idle'} · "
+                f"{dxcam_text}"
+            )
             if memory_label.text() != memory_text:
                 memory_label.setText(memory_text)
 
