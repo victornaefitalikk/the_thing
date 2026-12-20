@@ -468,6 +468,52 @@ def release_dxcam_camera_worker_task():
     _stop_dxcam_stream(release=True)
 
 
+# Keep lightweight metadata for every currently live GDI capture session.
+# This lets Diagnostics reveal whether PrintWindow is silently creating a new
+# desktop DC/bitmap for each frame on Qt's worker threads.
+_GDI_CAPTURE_STATS_LOCK = threading.RLock()
+_GDI_CAPTURE_SESSION_STATS = {}
+
+
+def _register_gdi_capture_session(session):
+    with _GDI_CAPTURE_STATS_LOCK:
+        _GDI_CAPTURE_SESSION_STATS[id(session)] = {
+            "thread_id": threading.get_ident(),
+            "width": 0,
+            "height": 0,
+            "pixel_buffer_bytes": 0,
+        }
+
+
+def _update_gdi_capture_session_stats(session):
+    with _GDI_CAPTURE_STATS_LOCK:
+        stats = _GDI_CAPTURE_SESSION_STATS.get(id(session))
+        if stats is not None:
+            stats.update({
+                "width": int(session.width),
+                "height": int(session.height),
+                "pixel_buffer_bytes": int(session.pixel_buffer_size),
+            })
+
+
+def _unregister_gdi_capture_session(session):
+    with _GDI_CAPTURE_STATS_LOCK:
+        _GDI_CAPTURE_SESSION_STATS.pop(id(session), None)
+
+
+def get_gdi_capture_session_stats():
+    """Summarize live GDI sessions without retaining the session objects."""
+    with _GDI_CAPTURE_STATS_LOCK:
+        sessions = tuple(dict(item) for item in _GDI_CAPTURE_SESSION_STATS.values())
+    return {
+        "session_count": len(sessions),
+        "pixel_buffer_bytes": sum(
+            item["pixel_buffer_bytes"] for item in sessions
+        ),
+        "sessions": sessions,
+    }
+
+
 class _WindowsGdiCaptureSession:
     """Reusable GDI resources owned by one capture thread."""
 
@@ -481,12 +527,16 @@ class _WindowsGdiCaptureSession:
         self.height = 0
         self.pixel_buffer = None
         self.pixel_buffer_size = 0
+        self._stats_registered = False
 
         if self.screen_dc:
             self.memory_dc = self.gdi32.CreateCompatibleDC(self.screen_dc)
         if not self.screen_dc or not self.memory_dc:
             self.close()
             raise OSError("Could not create a reusable Windows capture context.")
+
+        _register_gdi_capture_session(self)
+        self._stats_registered = True
 
     def _ensure_surface(self, width, height):
         if (
@@ -523,6 +573,7 @@ class _WindowsGdiCaptureSession:
         self.pixel_buffer = (
             ctypes.c_ubyte * self.pixel_buffer_size
         )()
+        _update_gdi_capture_session_stats(self)
         return True
 
     def capture(
@@ -635,6 +686,12 @@ class _WindowsGdiCaptureSession:
             self.memory_dc = None
             self.screen_dc = None
             self.pixel_buffer = None
+            self.pixel_buffer_size = 0
+            self.width = 0
+            self.height = 0
+            if getattr(self, "_stats_registered", False):
+                _unregister_gdi_capture_session(self)
+                self._stats_registered = False
 
     def __del__(self):
         self.close()
@@ -3264,7 +3321,20 @@ class JaneWindow(QMainWindow):
                     f"{format_memory_size(memory['working_set_bytes'])} working set  ·  "
                     f"{format_memory_size(memory['private_bytes'])} private commit  ·  "
                     f"{format_memory_size(memory['peak_working_set_bytes'])} peak working set"
+                    f"\\nGDI objects: {memory['gdi_objects']} · "
+                    f"USER objects: {memory['user_objects']}"
                 )
+
+            gdi_stats = get_gdi_capture_session_stats()
+            gdi_memory = format_memory_size(gdi_stats["pixel_buffer_bytes"])
+            session_sizes = ", ".join(
+                f"{item['width']}x{item['height']}@{item['thread_id']}"
+                for item in gdi_stats["sessions"]
+            ) or "none"
+            memory_text += (
+                f"\\nGDI capture sessions: {gdi_stats['session_count']} · "
+                f"pixel buffers {gdi_memory} · {session_sizes}"
+            )
 
             # Account for the NumPy images that the always-on monitoring path
             # deliberately retains. Deduplicate shared references (for example,
