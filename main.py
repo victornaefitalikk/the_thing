@@ -1753,8 +1753,8 @@ class AmbientBackground(QOpenGLWidget):
 
     def _spawn_fish(self):
         night = self._daylight_level <= 0.05
-        maximum_fish = 7 if night else (
-            2 if self._afternoon_level > 0.12 else 1
+        maximum_fish = 16 if night else (
+            6 if self._afternoon_level > 0.12 else 1
         )
         if (
             self._fish_source.isNull()
@@ -1785,7 +1785,7 @@ class AmbientBackground(QOpenGLWidget):
         direction = random.choice((-1, 1))
         # The first few nighttime fish should already be visible when the
         # lights go down; later arrivals swim in from the window edges.
-        if night and len(self._fish_particles) < 3:
+        if night and len(self._fish_particles) < 6:
             fish_x = random.uniform(
                 self.width() * 0.10,
                 self.width() * 0.90,
@@ -1808,9 +1808,9 @@ class AmbientBackground(QOpenGLWidget):
             "amplitude": random.uniform(2.5, 8.0),
             "phase": random.uniform(0.0, math.tau),
             "age": 0.0,
-            "night_opacity": 0.16 + depth * 0.30,
+            "night_opacity": 0.20 + depth * 0.34,
             "day_opacity": (
-                random.uniform(0.045, 0.095)
+                random.uniform(0.085, 0.15)
                 if self._afternoon_level > 0.12
                 else random.uniform(0.025, 0.065)
             ),
@@ -1873,9 +1873,11 @@ class AmbientBackground(QOpenGLWidget):
         if not self._clock_timer.isActive():
             self._clock_timer.start()
         if self._daylight_level <= 0.05 and not self._fish_particles:
-            self._spawn_fish()
-            self._spawn_fish()
-            self._spawn_fish()
+            for _ in range(6):
+                self._spawn_fish()
+        elif self._afternoon_level > 0.12 and not self._fish_particles:
+            for _ in range(3):
+                self._spawn_fish()
         self._update_animation_schedule()
         if not self._animation_timer.isActive():
             self._animation_timer.start()
@@ -1961,6 +1963,7 @@ class AmbientBackground(QOpenGLWidget):
             eased = _smoothstep(progress)
             start_daylight, start_warmth = self._transition_start_levels
             was_daytime = self._daytime
+            was_afternoon = self._afternoon_level > 0.12
             self._daylight_level = (
                 start_daylight
                 + (self._target_daylight_level - start_daylight) * eased
@@ -1973,11 +1976,17 @@ class AmbientBackground(QOpenGLWidget):
             if self._daytime:
                 if not was_daytime:
                     self._abyssal_afterimages.clear()
+                if (
+                    self._afternoon_level > 0.12
+                    and not was_afternoon
+                ):
+                    self._fish_spawn_remaining = random.uniform(1.0, 2.0)
+                    for _ in range(3):
+                        self._spawn_fish()
             elif was_daytime:
                 self._fish_spawn_remaining = random.uniform(0.25, 0.55)
-                self._spawn_fish()
-                self._spawn_fish()
-                self._spawn_fish()
+                for _ in range(6):
+                    self._spawn_fish()
 
             if progress >= 1.0:
                 self._daylight_level = self._target_daylight_level
@@ -2052,17 +2061,17 @@ class AmbientBackground(QOpenGLWidget):
             self._bubble_spawn_remaining = random.uniform(1.15, 2.35)
 
         night_amount = 1.0 - self._daylight_level
-        maximum_fish = 7 if night_amount > 0.95 else (
-            2 if self._afternoon_level > 0.12 else 1
+        maximum_fish = 16 if night_amount > 0.95 else (
+            6 if self._afternoon_level > 0.12 else 1
         )
         if len(self._fish_particles) < maximum_fish:
             self._fish_spawn_remaining -= delta
             if self._fish_spawn_remaining <= 0.0:
                 self._spawn_fish()
                 if night_amount > 0.95:
-                    self._fish_spawn_remaining = random.uniform(1.8, 3.0)
+                    self._fish_spawn_remaining = random.uniform(0.65, 1.2)
                 elif self._afternoon_level > 0.12:
-                    self._fish_spawn_remaining = random.uniform(30.0, 45.0)
+                    self._fish_spawn_remaining = random.uniform(5.0, 9.0)
                 else:
                     self._fish_spawn_remaining = random.uniform(48.0, 68.0)
         else:
