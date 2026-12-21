@@ -599,22 +599,77 @@ class BiomeStabilizer:
         }
 
 
+def normalize_time_periods(value, *, strict: bool = False) -> list[str]:
+    """Normalize optional in-game Day/Night availability metadata."""
+    if value is None:
+        values = []
+    elif isinstance(value, str):
+        values = [value]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        values = sorted(value) if isinstance(value, (set, frozenset)) else list(value)
+    else:
+        if strict:
+            raise ValueError("Native time periods must be Day or Night.")
+        return []
+
+    normalized = []
+    invalid = []
+    aliases = {
+        "DAY": "DAY",
+        "DAYTIME": "DAY",
+        "NIGHT": "NIGHT",
+        "NIGHTTIME": "NIGHT",
+    }
+    for raw in values:
+        if not isinstance(raw, str):
+            invalid.append(str(raw))
+            continue
+        candidate = raw.strip().upper()
+        if not candidate:
+            continue
+        canonical = aliases.get(candidate)
+        if canonical is None:
+            invalid.append(candidate)
+            continue
+        if canonical not in normalized:
+            normalized.append(canonical)
+
+    if strict and invalid:
+        raise ValueError(
+            "Choose Day and/or Night. Invalid values: " + ", ".join(invalid[:5])
+        )
+    return normalized
+
+
 def classify_breakthrough(
     native_biome: str | list[str] | tuple[str, ...] | None,
     biome_exclusive: bool | None,
     current_biome: str | None,
+    native_periods: str | list[str] | tuple[str, ...] | None = None,
+    current_period: str | None = None,
 ) -> bool | None:
-    """Classify a biome-exclusive aura against one or more native biomes."""
+    """Classify exclusive aura rolls against biome and optional time conditions.
+
+    When a current in-game period is unavailable, Day-only/Night-only native
+    conditions remain unclassified instead of being guessed. Older records
+    without period metadata remain time-unrestricted.
+    """
     native_biomes = normalize_native_biomes(native_biome)
     current = str(current_biome or "").strip().upper()
+    allowed_periods = normalize_time_periods(native_periods)
     if not native_biomes:
         return None
     if biome_exclusive is None:
         return None
     if biome_exclusive is False:
-        # The aura can drop outside its native biome normally, so it can
-        # never be classified as a Breakthrough, even without a biome reading.
         return False
     if current not in BIOME_NAMES:
         return None
-    return current not in native_biomes
+    if current not in native_biomes:
+        return True
+    if not allowed_periods or len(allowed_periods) == 2:
+        return False
+    observed_periods = normalize_time_periods(current_period)
+    if not observed_periods:
+        return None
+    return observed_periods[0] not in allowed_periods

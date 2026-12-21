@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from tools.biome_detection import normalize_native_biomes
+from tools.biome_detection import normalize_native_biomes, normalize_time_periods
 
 
 def should_flag_unknown_aura(frames, recognition_result) -> bool:
@@ -655,6 +655,7 @@ class AuraReferenceLibrary:
                 if native_biome_value is None:
                     native_biome_value = metadata.get("native_biome")
                 native_biomes = normalize_native_biomes(native_biome_value)
+                native_periods = normalize_time_periods(metadata.get("native_periods"))
                 self.auras.append({
                     "name": metadata.get("name") or aura_name,
                     "slug": entry.get("slug", ""),
@@ -664,6 +665,7 @@ class AuraReferenceLibrary:
                         native_biomes[0] if len(native_biomes) == 1 else None
                     ),
                     "native_biomes": native_biomes,
+                    "native_periods": native_periods,
                     "biome_exclusive": (
                         metadata.get("biome_exclusive")
                         if isinstance(metadata.get("biome_exclusive"), bool)

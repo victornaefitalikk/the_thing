@@ -14,6 +14,7 @@ from tools.biome_detection import (
     BiomeStabilizer,
     classify_breakthrough,
     normalize_native_biomes,
+    normalize_time_periods,
     detect_biome_from_frame,
     format_biome_description,
     match_biome_text,
@@ -358,6 +359,37 @@ class BiomeDetectionTests(unittest.TestCase):
     def test_invalid_native_biomes_can_be_rejected_for_new_data(self):
         with self.assertRaises(ValueError):
             normalize_native_biomes(["HELL", "NOT A BIOME"], strict=True)
+
+    def test_time_restricted_native_biomes_need_a_known_game_period(self):
+        native = ["HELL", "RAINY", "SNOWY"]
+        self.assertIsNone(
+            classify_breakthrough(
+                native, True, "HELL", native_periods=["DAY"], current_period=None
+            )
+        )
+        self.assertFalse(
+            classify_breakthrough(
+                native, True, "HELL", native_periods=["DAY"], current_period="DAY"
+            )
+        )
+        self.assertTrue(
+            classify_breakthrough(
+                native, True, "HELL", native_periods=["DAY"], current_period="NIGHT"
+            )
+        )
+        self.assertFalse(
+            classify_breakthrough(
+                native, True, "RAINY", native_periods=["DAY", "NIGHT"], current_period=None
+            )
+        )
+
+    def test_normalize_day_and_night_availability(self):
+        self.assertEqual(
+            normalize_time_periods(["daytime", "NIGHT", "day"]),
+            ["DAY", "NIGHT"],
+        )
+        with self.assertRaises(ValueError):
+            normalize_time_periods(["DUSK"], strict=True)
 
 
 if __name__ == "__main__":

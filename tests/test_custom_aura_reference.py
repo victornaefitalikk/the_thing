@@ -163,6 +163,30 @@ class CustomAuraReferenceTests(unittest.TestCase):
             library.auras[0]["native_biomes"], ["HELL", "RAINY", "SNOWY"]
         )
 
+    def test_custom_reference_saves_day_and_night_periods(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((80, 80, 3), dtype=np.uint8)
+            cv2.circle(image, (40, 40), 20, (255, 255, 255), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+            result = add_reference(
+                source,
+                "Day Night Custom Aura",
+                1000,
+                root / "library",
+                native_biomes=["HELL", "RAINY", "SNOWY"],
+                native_periods=["DAY", "NIGHT"],
+                biome_exclusive=True,
+            )
+            names = json.loads(
+                (root / "library" / "aura_names.json").read_text(encoding="utf-8")
+            )
+            library = AuraReferenceLibrary(root / "library")
+        self.assertEqual(result["native_periods"], ["DAY", "NIGHT"])
+        self.assertEqual(names["auras"][0]["native_periods"], ["DAY", "NIGHT"])
+        self.assertEqual(library.auras[0]["native_periods"], ["DAY", "NIGHT"])
+
     def test_custom_reference_can_leave_exclusivity_unknown(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

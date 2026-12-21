@@ -119,6 +119,7 @@ from tools.biome_detection import (
     BiomeStabilizer,
     classify_breakthrough,
     normalize_native_biomes,
+    normalize_time_periods,
     detect_biome_from_frame,
     is_biome_ocr_engine_error,
 )
@@ -5223,6 +5224,16 @@ class JaneWindow(QMainWindow):
             native_biomes_input.addItem(item)
         form.addRow("Native biomes (select all that apply)", native_biomes_input)
 
+        period_row = QHBoxLayout()
+        day_period_input = QCheckBox("☀ Day")
+        night_period_input = QCheckBox("☾ Night")
+        day_period_input.setToolTip("Aura can be obtained during in-game daytime.")
+        night_period_input.setToolTip("Aura can be obtained during in-game nighttime.")
+        period_row.addWidget(day_period_input)
+        period_row.addWidget(night_period_input)
+        period_row.addStretch(1)
+        form.addRow("Available time (select all that apply)", period_row)
+
         exclusive_input = QComboBox()
         exclusive_input.addItem("Unknown / not checked", None)
         exclusive_input.addItem("Yes — biome-exclusive", True)
@@ -5269,6 +5280,14 @@ class JaneWindow(QMainWindow):
             if native_biomes_input.item(index).checkState()
             == Qt.CheckState.Checked
         ]
+        selected_native_periods = [
+            period
+            for period, checkbox in (
+                ("DAY", day_period_input),
+                ("NIGHT", night_period_input),
+            )
+            if checkbox.isChecked()
+        ]
         try:
             result = save_aura_data_record(
                 star_path,
@@ -5277,6 +5296,7 @@ class JaneWindow(QMainWindow):
                 rarity_text,
                 BASE_DIR / "assets" / "aura_data_collection",
                 native_biomes=selected_native_biomes,
+                native_periods=selected_native_periods,
                 biome_exclusive=exclusive_input.currentData(),
                 notes=notes_input.text(),
             )
@@ -7082,6 +7102,11 @@ class JaneWindow(QMainWindow):
         native_biomes = normalize_native_biomes(native_biome_value)
         if native_biomes:
             parts.append(f"Native · {', '.join(native_biomes)}")
+        native_periods = normalize_time_periods(result.get("native_periods"))
+        if native_periods and len(native_periods) < 2:
+            parts.append(
+                f"Time · {' / '.join(period.title() for period in native_periods)}"
+            )
         breakdown = entry.get("breakthrough_counts") or {}
         if breakdown.get("breakthrough"):
             parts.append(f"Breakthrough ×{breakdown['breakthrough']}")
@@ -7094,6 +7119,8 @@ class JaneWindow(QMainWindow):
                 parts.append("Breakthrough · unconfigured")
             elif not result.get("biome_at_roll"):
                 parts.append("Breakthrough · biome unknown")
+            elif native_periods and len(native_periods) < 2 and not result.get("time_period_at_roll"):
+                parts.append("Breakthrough · in-game time unknown")
         if not parts:
             parts.append("Click to view Sol's RNG Wiki details")
         return " · ".join(parts)
@@ -7121,14 +7148,23 @@ class JaneWindow(QMainWindow):
             else reference.get("biome_exclusive")
         )
         biome_at_roll = result.get("biome_at_roll")
+        native_periods_value = result.get("native_periods")
+        if native_periods_value is None:
+            native_periods_value = reference.get("native_periods")
+        native_periods = normalize_time_periods(native_periods_value)
+        time_period_at_roll = result.get("time_period_at_roll")
         result["native_biome"] = native_biome
         result["native_biomes"] = native_biomes
+        result["native_periods"] = native_periods
         result["biome_exclusive"] = biome_exclusive
         result["biome_at_roll"] = biome_at_roll
+        result["time_period_at_roll"] = time_period_at_roll
         result["breakthrough"] = classify_breakthrough(
             native_biomes,
             biome_exclusive,
             biome_at_roll,
+            native_periods=native_periods,
+            current_period=time_period_at_roll,
         )
 
         entry = self._aura_session_counts.get(key)
@@ -7262,6 +7298,12 @@ class JaneWindow(QMainWindow):
         native_biomes = normalize_native_biomes(native_biome_value)
         if native_biomes:
             facts.append(f"Native biomes · {', '.join(native_biomes)}")
+        native_periods = normalize_time_periods(result.get("native_periods"))
+        if native_periods:
+            facts.append(
+                "Available time · "
+                + " / ".join(period.title() for period in native_periods)
+            )
         if result.get("breakthrough") is True:
             facts.append("BREAKTHROUGH")
         elif result.get("breakthrough") is False and native_biomes:
@@ -7269,6 +7311,8 @@ class JaneWindow(QMainWindow):
         else:
             if native_biomes and not result.get("biome_at_roll"):
                 facts.append("Breakthrough status · biome unavailable")
+            elif native_periods and len(native_periods) < 2 and not result.get("time_period_at_roll"):
+                facts.append("Breakthrough status · in-game time unavailable")
             else:
                 facts.append("Breakthrough status · not configured")
         counts = entry.get("breakthrough_counts") or {}

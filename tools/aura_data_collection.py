@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from tools.add_custom_aura_reference import parse_rarity_denominator
-from tools.biome_detection import normalize_native_biomes
+from tools.biome_detection import normalize_native_biomes, normalize_time_periods
 
 
 DEFAULT_COLLECTION = (
@@ -45,6 +45,7 @@ def add_record(
     biome_exclusive: bool | None = None,
     notes: str = "",
     native_biomes: list[str] | tuple[str, ...] | None = None,
+    native_periods: list[str] | tuple[str, ...] | None = None,
 ) -> dict:
     """Store star crop + full reveal context as a temporary data-only record.
 
@@ -66,6 +67,7 @@ def add_record(
     rarity = parse_rarity_denominator(str(rarity_denominator))
     biome_value = native_biomes if native_biomes is not None else native_biome
     normalized_biomes = normalize_native_biomes(biome_value, strict=True)
+    normalized_periods = normalize_time_periods(native_periods, strict=True)
     biome = normalized_biomes[0] if len(normalized_biomes) == 1 else None
     if not normalized_biomes:
         biome_exclusive = None
@@ -105,6 +107,7 @@ def add_record(
         "rarity": rarity,
         "native_biome": biome,
         "native_biomes": normalized_biomes,
+        "native_periods": normalized_periods,
         "biome_exclusive": biome_exclusive,
         "star_image": star_relative.as_posix(),
         "full_context_image": context_relative.as_posix(),

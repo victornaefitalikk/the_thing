@@ -74,6 +74,29 @@ class AuraDataCollectionTests(unittest.TestCase):
         self.assertEqual(record["native_biomes"], ["HELL", "RAINY", "SNOWY"])
         self.assertTrue(record["biome_exclusive"])
 
+    def test_saves_day_and_night_availability(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            star = root / "star.png"
+            context = root / "context.png"
+            star.write_bytes(b"star")
+            context.write_bytes(b"context")
+            result = add_record(
+                star,
+                context,
+                "Day Night Aura",
+                1000,
+                root / "collection",
+                native_biomes=["HELL", "RAINY", "SNOWY"],
+                native_periods=["DAY", "NIGHT"],
+                biome_exclusive=True,
+            )
+            payload = json.loads(
+                (root / "collection" / "aura_data.json").read_text(encoding="utf-8")
+            )
+        self.assertEqual(payload["records"][0]["native_periods"], ["DAY", "NIGHT"])
+        self.assertEqual(result["native_biomes"], ["HELL", "RAINY", "SNOWY"])
+
     def test_readding_same_aura_updates_record_instead_of_duplicating(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
