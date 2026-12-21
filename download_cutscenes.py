@@ -246,7 +246,7 @@ def open_video(driver, url: str, timeout: int) -> tuple[object, float]:
         if (
             isinstance(state, dict)
             and state.get("hasVideo")
-            and float(state.get("duration") or 0) > SNAPSHOT_TIME_SECONDS
+            and float(state.get("duration") or 0) > 0
             and int(state.get("readyState") or 0) >= 1
         ):
             video = driver.find_element("css selector", "video")
@@ -257,9 +257,6 @@ def open_video(driver, url: str, timeout: int) -> tuple[object, float]:
                 message = "Cloudflare verification is still in progress; complete it in LibreWolf."
             elif not state.get("hasVideo"):
                 message = f"Waiting for the MP4 player ({state.get('title', 'loading')})."
-            elif float(state.get("duration") or 0) <= SNAPSHOT_TIME_SECONDS:
-                message = "Video is shorter than 5 seconds; it cannot contain the requested frame."
-                raise RuntimeError(message)
             else:
                 message = "Waiting for video metadata."
         else:
@@ -458,11 +455,19 @@ def main() -> int:
             print(f"[{index}/{len(jobs)}] {aura_name}")
             try:
                 video, duration = open_video(driver, url, args.timeout)
-                actual_time = seek_to_five_seconds(driver, video)
-                png_data, detection, dimensions = take_snapshot_and_detect(
-                    video,
-                    args.min_score,
-                )
+                too_short = duration <= SNAPSHOT_TIME_SECONDS
+                if too_short:
+                    actual_time = SNAPSHOT_TIME_SECONDS
+                    png_data = None
+                    detection = None
+                    dimensions = (0, 0)
+                    print("  Video is shorter than 5 seconds; no frame exists at the requested time.")
+                else:
+                    actual_time = seek_to_five_seconds(driver, video)
+                    png_data, detection, dimensions = take_snapshot_and_detect(
+                        video,
+                        args.min_score,
+                    )
 
                 if detection is not None:
                     destination.write_bytes(png_data)
@@ -494,6 +499,12 @@ def main() -> int:
                         if detection is not None else None
                     ),
                     "dimensions": list(dimensions),
+                    "reason": (
+                        "Video is shorter than 5 seconds."
+                        if too_short else
+                        "No star-shaped contour passed the detector threshold."
+                        if detection is None else None
+                    ),
                 })
 
             except Exception as error:
