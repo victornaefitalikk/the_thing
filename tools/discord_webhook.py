@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import (
     HTTPRedirectHandler,
     Request,
@@ -204,7 +204,6 @@ def normalize_current_server_url(value: str) -> str:
     ):
         raise ValueError("The Roblox link is missing a valid Place ID or Job ID.")
 
-    from urllib.parse import urlencode
     query_string = urlencode({
         "placeId": str(int(place_id)),
         "gameInstanceId": job_id,

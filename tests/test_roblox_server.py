@@ -75,6 +75,13 @@ class RobloxServerLogWatcherTests(unittest.TestCase):
                 {"place_id": 67890, "job_id": JOB_TWO},
             )
 
+            with log.open("a", encoding="utf-8") as stream:
+                stream.write(
+                    "[FLog::UgcExperienceController] "
+                    "UgcExperienceController: doTeleport: joinScriptUrl\n"
+                )
+            self.assertIsNone(watcher.poll(is_running=True))
+
     def test_partial_join_line_is_processed_after_newline_arrives(self):
         with tempfile.TemporaryDirectory() as temporary:
             logs = Path(temporary)
