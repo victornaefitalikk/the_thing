@@ -7206,7 +7206,7 @@ class JaneWindow(QMainWindow):
         self._aura_session_total += 1
         if result.get("breakthrough") is True:
             entry["breakthrough_counts"]["breakthrough"] += 1
-        elif result.get("breakthrough") is False and result.get("native_biome"):
+        elif result.get("breakthrough") is False and result.get("native_biomes"):
             entry["breakthrough_counts"]["regular"] += 1
         entry["metadata_label"].setText(
             self._format_aura_session_metadata(entry)
