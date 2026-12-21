@@ -40,8 +40,9 @@ OUTPUT_DIR = BASE_DIR / "cutscene_snapshots"
 REPORT_FILE = OUTPUT_DIR / "star_scan_results.jsonl"
 
 DEFAULT_START_SECONDS = 0.0
-DEFAULT_SAMPLE_INTERVAL = 0.20
+DEFAULT_SAMPLE_INTERVAL = 0.50
 DEFAULT_MIN_SCORE = 0.48
+DETECTION_MAX_SIDE = 960
 
 
 def read_urls(file_path: Path) -> list[str]:
@@ -281,12 +282,12 @@ def wait_for_video(driver, url: str, timeout: int) -> tuple[object, float]:
     )
 
 
-def seek_video(driver, timestamp: float, timeout: int = 20) -> float:
-    """Seek the native video element to a timestamp and wait for the frame."""
+def seek_video(driver, video, timestamp: float, timeout: int = 20) -> float:
+    """Seek a cached native video element to a timestamp and wait for the frame."""
     script = r"""
-        const targetTime = arguments[0];
+        const video = arguments[0];
+        const targetTime = arguments[1];
         const finish = arguments[arguments.length - 1];
-        const video = document.querySelector("video");
         if (!video) {
             finish({ok: false, error: "Video element disappeared."});
             return;
@@ -341,24 +342,34 @@ def seek_video(driver, timestamp: float, timeout: int = 20) -> float:
     """
 
     driver.set_script_timeout(timeout + 5)
-    result = driver.execute_async_script(script, float(timestamp))
+    result = driver.execute_async_script(script, video, float(timestamp))
     if not isinstance(result, dict) or not result.get("ok"):
         error = result.get("error", "Could not seek video") if isinstance(result, dict) else str(result)
         raise RuntimeError(error)
     return float(result.get("time", timestamp))
 
 
-def screenshot_and_detect(driver) -> tuple[bytes, dict | None, tuple[int, int]]:
-    """Capture the rendered video frame and run Jane's existing star detector."""
-    video = driver.find_element("css selector", "video")
+def screenshot_and_detect(video) -> tuple[bytes, dict | None, tuple[int, int]]:
+    """Capture the video at full quality but detect on a smaller copy."""
     png_data = video.screenshot_as_png
     encoded = np.frombuffer(png_data, dtype=np.uint8)
     frame = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
     if frame is None or frame.size == 0:
         raise RuntimeError("Could not decode the browser's video screenshot.")
 
-    detection = detect_star(frame)
     height, width = frame.shape[:2]
+    max_side = max(width, height)
+    if max_side > DETECTION_MAX_SIDE:
+        scale = DETECTION_MAX_SIDE / float(max_side)
+        detection_frame = cv2.resize(
+            frame,
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    else:
+        detection_frame = frame
+
+    detection = detect_star(detection_frame)
     return png_data, detection, (width, height)
 
 
@@ -371,7 +382,7 @@ def scan_video_for_star(
     minimum_score: float,
 ) -> dict:
     """Scan the full video timeline and retain its strongest star-positive frame."""
-    _video, duration = wait_for_video(driver, url, timeout)
+    video, duration = wait_for_video(driver, url, timeout)
 
     if duration <= 0:
         raise RuntimeError("The video reports an invalid duration.")
@@ -390,8 +401,8 @@ def scan_video_for_star(
     total_hits = 0
 
     for sample_index, sample_time in enumerate(timestamps, start=1):
-        actual_time = seek_video(driver, sample_time)
-        png_data, detection, dimensions = screenshot_and_detect(driver)
+        actual_time = seek_video(driver, video, sample_time)
+        png_data, detection, dimensions = screenshot_and_detect(video)
 
         score = float(detection.get("score") or 0.0) if detection else 0.0
         if detection is not None and score >= minimum_score:
@@ -456,7 +467,7 @@ def main() -> int:
         "--sample-interval",
         type=float,
         default=DEFAULT_SAMPLE_INTERVAL,
-        help="Seconds between sampled frames (default: 0.20).",
+        help="Seconds between sampled frames (default: 0.50). Use a smaller value for finer scans.",
     )
     parser.add_argument(
         "--min-score",
@@ -541,7 +552,11 @@ def main() -> int:
     print(f"Previously marked no-star: {skipped_no_star}")
     print(f"To scan: {len(pending)}")
     print(f"Scanning the full timeline from {args.start:.2f}s")
-    print(f"Sampling every {args.sample_interval:.2f}s; star threshold: {args.min_score:.2f}")
+    print(
+        f"Sampling every {args.sample_interval:.2f}s; "
+        f"detection resized to max {DETECTION_MAX_SIDE}px; "
+        f"star threshold: {args.min_score:.2f}"
+    )
     print(f"PNG output: {OUTPUT_DIR}")
     print(f"Report: {REPORT_FILE}")
 
