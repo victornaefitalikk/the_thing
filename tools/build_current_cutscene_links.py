@@ -352,6 +352,83 @@ def create_browser(browser_name: str):
     )
 
 
+def wait_for_fandom_verification(driver, context: str) -> None:
+    """Pause until a visible Fandom/Cloudflare human-verification page is cleared.
+
+    This is intentionally not time-limited: timing out here caused the caller
+    to treat a verification page as a missing article and silently skip it.
+    Press Ctrl+C in the terminal to cancel the build while verification is open.
+    """
+    script = r\"\"\"
+        const title = (document.title || "").toLowerCase();
+        const body = (document.body?.innerText || "").toLowerCase().slice(0, 5000);
+        const url = (location.href || "").toLowerCase();
+        const phrases = [
+            "just a moment",
+            "checking your browser",
+            "verify you are human",
+            "verify that you are human",
+            "performing security verification",
+            "please wait while we verify",
+            "complete the security check",
+            "additional verification is required",
+            "attention required! | cloudflare"
+        ];
+        const challengeFrame = Array.from(document.querySelectorAll("iframe"))
+            .some(frame => {
+                const value = ((frame.title || "") + " " + (frame.src || "")).toLowerCase();
+                return value.includes("challenge") ||
+                       value.includes("turnstile") ||
+                       value.includes("captcha");
+            });
+        const challengeElement = Boolean(document.querySelector(
+            "#challenge-form, .cf-challenge, [data-testid='challenge-page'], " +
+            "[aria-label*='verification' i]"
+        ));
+        return {
+            active: phrases.some(phrase => title.includes(phrase) || body.includes(phrase)) ||
+                    url.includes("/cdn-cgi/challenge") ||
+                    challengeFrame || challengeElement,
+            title: document.title || "(loading page)",
+            url: location.href || ""
+        };
+    \"\"
+    waiting = False
+    consecutive_errors = 0
+    while True:
+        try:
+            state = driver.execute_script(script)
+            consecutive_errors = 0
+        except Exception as error:
+            consecutive_errors += 1
+            if consecutive_errors >= 10:
+                raise RuntimeError(
+                    f"Browser became unavailable while waiting for Fandom verification "
+                    f"({context}): {error}"
+                ) from error
+            time.sleep(1)
+            continue
+
+        if not isinstance(state, dict) or not state.get("active"):
+            if waiting:
+                print(
+                    f"Fandom verification cleared ({context}); resuming automatically.",
+                    flush=True,
+                )
+            return
+
+        if not waiting:
+            print(
+                f"\nFandom human verification required ({context}). "
+                "Complete the check in the open browser window. "
+                "The script will resume automatically when the page clears; "
+                "press Ctrl+C here to cancel.\n",
+                flush=True,
+            )
+            waiting = True
+        time.sleep(1)
+
+
 def fetch_page(url: str, timeout: float, browser_name: str) -> str:
     """Read the rendered Fandom page with Selenium rather than direct HTTP.
 
@@ -370,6 +447,7 @@ def fetch_page(url: str, timeout: float, browser_name: str) -> str:
             # A page-load timeout can occur while the document is still rendering.
             pass
 
+        wait_for_fandom_verification(driver, "the Auras index")
         deadline = time.monotonic() + timeout
         last_message = None
         while time.monotonic() < deadline:
@@ -750,6 +828,7 @@ def _resolve_article_cutscene_link(
     except Exception:
         pass
 
+    wait_for_fandom_verification(driver, "a cutscene file redirect")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         final_url = str(getattr(driver, "current_url", "") or "")
@@ -813,6 +892,7 @@ def fetch_article_cutscene_fallbacks(
                 except Exception:
                     pass
 
+                wait_for_fandom_verification(driver, f"{aura['name']} article")
                 started = time.monotonic()
                 parser = OpeningCutsceneParser()
                 while time.monotonic() - started < timeout:
