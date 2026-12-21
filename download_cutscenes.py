@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Download cutscene MP4s through a real browser session.
+Download cutscene MP4s directly through LibreWolf or another browser.
 
 Aura labels beginning with # in all_cutscene_links.txt are ignored.
-Selenium opens Firefox/Chrome/Edge, loads the Sol's RNG Wiki, and uses the
-browser's own fetch/download pipeline. The browser is closed when finished.
+The browser opens each MP4 CDN URL directly, waits for any visible Cloudflare
+verification to finish, then saves the video from that same browser tab.
 """
 
 from __future__ import annotations
@@ -332,7 +332,7 @@ def browser_download(
         fetch(source, {
             method: "GET",
             credentials: "same-origin",
-            cache: "force-cache"
+            cache: "no-store"
         }).then(async (response) => {
             if (!response.ok) {
                 throw new Error("HTTP " + response.status + " " + response.statusText);
@@ -394,7 +394,7 @@ def browser_download(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Download cutscenes through Firefox, Chrome, or Edge."
+        description="Download cutscenes through LibreWolf, Firefox, Chrome, or Edge."
     )
     parser.add_argument(
         "--browser",
