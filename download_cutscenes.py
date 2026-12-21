@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import os
 import re
+import shutil
 import sys
 import time
 from collections import Counter
@@ -23,7 +24,6 @@ from urllib.parse import unquote, urlsplit
 BASE_DIR = Path(__file__).resolve().parent
 LINKS_FILE = BASE_DIR / "all_cutscene_links.txt"
 OUTPUT_DIR = BASE_DIR / "cutscene_downloads"
-WIKI_START_PAGE = "https://sol-rng.fandom.com/wiki/Main_Page"
 
 
 def read_urls(file_path: Path) -> list[str]:
@@ -92,8 +92,26 @@ def build_destinations(urls: list[str]) -> list[tuple[str, Path]]:
     return result
 
 
+def find_librewolf_binary() -> Path | None:
+    """Find a standard Windows LibreWolf installation."""
+    found = shutil.which("librewolf") or shutil.which("librewolf.exe")
+    if found:
+        return Path(found)
+
+    candidates = [
+        Path(os.environ.get("PROGRAMFILES", r"C:\\Program Files")) / "LibreWolf" / "librewolf.exe",
+        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\\Program Files (x86)")) / "LibreWolf" / "librewolf.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "LibreWolf" / "librewolf.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "LibreWolf" / "librewolf.exe",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def create_browser(browser_name: str, download_dir: Path):
-    """Start a visible browser with automatic downloads enabled."""
+    """Start LibreWolf first when available, with automatic downloads enabled."""
     try:
         from selenium import webdriver
     except ImportError as error:
@@ -101,22 +119,27 @@ def create_browser(browser_name: str, download_dir: Path):
             "Selenium is not installed. Run: py -m pip install -r requirements-download.txt"
         ) from error
 
-    choices = (
-        ["firefox", "chrome", "edge"]
-        if browser_name == "auto"
-        else [browser_name]
-    )
+    choices = ["librewolf", "firefox", "chrome", "edge"] if browser_name == "auto" else [browser_name]
     errors: list[str] = []
 
     for choice in choices:
         try:
-            if choice == "firefox":
+            if choice in ("librewolf", "firefox"):
                 options = webdriver.FirefoxOptions()
+                if choice == "librewolf":
+                    binary = find_librewolf_binary()
+                    if binary is None:
+                        raise FileNotFoundError(
+                            "LibreWolf was not found in a standard Windows install location."
+                        )
+                    options.binary_location = str(binary)
+
                 options.set_preference("browser.download.folderList", 2)
                 options.set_preference("browser.download.dir", str(download_dir))
                 options.set_preference("browser.download.useDownloadDir", True)
                 options.set_preference("browser.download.manager.showWhenStarting", False)
                 options.set_preference("browser.download.alwaysOpenPanel", False)
+                options.set_preference("browser.helperApps.alwaysAsk.force", False)
                 options.set_preference(
                     "browser.helperApps.neverAsk.saveToDisk",
                     "video/mp4,application/mp4,application/octet-stream,binary/octet-stream",
@@ -158,7 +181,7 @@ def create_browser(browser_name: str, download_dir: Path):
             else:
                 raise ValueError(f"Unsupported browser: {choice}")
 
-            driver.set_page_load_timeout(60)
+            driver.set_page_load_timeout(90)
             return driver, choice
 
         except Exception as error:
@@ -166,14 +189,14 @@ def create_browser(browser_name: str, download_dir: Path):
 
     details = "\n".join(f"  - {item}" for item in errors)
     raise RuntimeError(
-        "Could not start a supported browser. Install Firefox, Chrome, or Edge.\n"
+        "Could not start a supported browser. Install LibreWolf, Firefox, Chrome, or Edge.\n"
         f"{details}"
     )
 
 
 def wait_for_cloudflare(driver, timeout: int) -> None:
-    """Wait for Cloudflare's interstitial to clear and the Wiki page to settle."""
-    challenge_check = r"""
+    """Wait for the direct MP4 tab to clear Cloudflare and expose its video."""
+    check_page = r"""
         const title = (document.title || "").toLowerCase();
         const body = (document.body?.innerText || "").toLowerCase().slice(0, 6000);
         const selector = [
@@ -192,136 +215,137 @@ def wait_for_cloudflare(driver, timeout: int) -> None:
             "please wait while we verify",
             "checking if the site connection is secure"
         ];
-        const phraseFound = phrases.some((phrase) =>
-            title.includes(phrase) || body.includes(phrase)
-        );
+        const challenge = Boolean(document.querySelector(selector)) ||
+            phrases.some((phrase) => title.includes(phrase) || body.includes(phrase));
+        const video = document.querySelector("video");
         return {
             ready: document.readyState,
-            challenge: Boolean(document.querySelector(selector)) || phraseFound,
-            title: document.title || "(no page title)"
+            challenge,
+            title: document.title || "(video tab)",
+            contentType: document.contentType || "",
+            hasVideo: Boolean(video),
+            url: location.href
         };
     """
 
     deadline = time.monotonic() + timeout
     stable_checks = 0
-    last_status = None
-
+    last_message = None
     print(
-        f"Waiting for Cloudflare/Wiki to finish loading (up to {timeout} seconds). "
-        "Complete any verification shown in the browser."
+        f"Waiting up to {timeout} seconds for this MP4 page to load. "
+        "Complete any Cloudflare verification shown in LibreWolf."
     )
 
     while time.monotonic() < deadline:
         try:
-            status = driver.execute_script(challenge_check)
+            status = driver.execute_script(check_page)
         except Exception as error:
             status = {
                 "ready": "loading",
                 "challenge": True,
-                "title": f"Browser is still loading: {error}"
+                "title": f"Browser is still loading: {error}",
+                "contentType": "",
+                "hasVideo": False,
+                "url": ""
             }
 
+        is_video = (
+            isinstance(status, dict)
+            and (
+                status.get("hasVideo")
+                or str(status.get("contentType", "")).lower().startswith("video/")
+            )
+        )
         ready = (
             isinstance(status, dict)
-            and status.get("ready") == "complete"
+            and status.get("ready") in ("interactive", "complete")
             and not status.get("challenge")
+            and is_video
         )
 
         if ready:
             stable_checks += 1
-            if stable_checks >= 4:
-                print(f"Cloudflare cleared. Wiki page ready: {status.get('title')}")
+            if stable_checks >= 2:
+                print(f"MP4 opened: {status.get('url')}")
                 return
         else:
             stable_checks = 0
-            label = (
-                status.get("title", "Loading")
-                if isinstance(status, dict)
-                else "Loading"
-            )
-            if label != last_status:
-                print(f"Still waiting: {label}")
-                last_status = label
+            if isinstance(status, dict):
+                if status.get("challenge"):
+                    message = "Cloudflare verification is still displayed."
+                elif not is_video:
+                    message = (
+                        f"Waiting for video player/page ({status.get('title')}). "
+                        "Complete any verification shown in the browser."
+                    )
+                else:
+                    message = "Waiting for the video page to finish loading."
+            else:
+                message = "Waiting for video page..."
+            if message != last_message:
+                print(message)
+                last_message = message
 
         time.sleep(2)
 
     raise TimeoutError(
-        "Cloudflare did not finish within the configured wait. "
-        "The browser will remain open; complete the check and run the downloader again."
+        "The direct MP4 page did not become ready in time. "
+        "The browser will stay open so you can inspect the page or complete verification."
     )
 
 
-def wait_for_download(destination: Path, timeout: int) -> int:
-    """Wait until the browser's downloaded file exists and stops growing."""
-    deadline = time.monotonic() + timeout
-    last_size = -1
-    stable_checks = 0
-
-    while time.monotonic() < deadline:
-        partials = list(OUTPUT_DIR.glob(destination.name + "*.part"))
-        if destination.is_file() and not partials:
-            try:
-                current_size = destination.stat().st_size
-            except OSError:
-                current_size = 0
-
-            if current_size > 0 and current_size == last_size:
-                stable_checks += 1
-                if stable_checks >= 3:
-                    return current_size
-            else:
-                stable_checks = 0
-                last_size = current_size
-
-        time.sleep(1)
-
-    raise TimeoutError(f"Timed out waiting for {destination.name}")
-
-
-def browser_download(driver, url: str, destination: Path, timeout: int) -> int:
+def browser_download(
+    driver,
+    url: str,
+    destination: Path,
+    timeout: int,
+    cloudflare_timeout: int,
+) -> int:
     """
-    Fetch a CDN URL from inside the open Wiki page, then save its Blob.
-    This makes the HTTP request from the browser rather than urllib.
+    Open the actual MP4 URL in the browser, then save it from that same
+    browser-origin tab. This avoids the unrelated Wiki homepage and CORS issue.
     """
+    try:
+        driver.get(url)
+    except Exception as error:
+        # Eager navigation can report a timeout even after the browser reached
+        # the video page. Continue only if it reached the requested CDN host.
+        try:
+            current_url = driver.current_url
+        except Exception:
+            raise RuntimeError(f"Browser could not open the MP4 URL: {error}") from error
+        expected = urlsplit(url)
+        actual = urlsplit(current_url)
+        if actual.netloc.lower() != expected.netloc.lower():
+            raise RuntimeError(
+                f"Browser navigated to {current_url}, not the requested CDN URL."
+            ) from error
+
+    wait_for_cloudflare(driver, cloudflare_timeout)
+
     script = r"""
-        const url = arguments[0];
-        const filename = arguments[1];
+        const filename = arguments[0];
         const finish = arguments[arguments.length - 1];
-        let completed = false;
-        const done = (result) => {
-            if (!completed) {
-                completed = true;
-                finish(result);
-            }
-        };
+        const video = document.querySelector("video");
+        const source = (video && video.currentSrc) || location.href;
 
-        fetch(url, {
+        fetch(source, {
             method: "GET",
-            credentials: "omit",
-            cache: "no-store",
-            referrer: "https://sol-rng.fandom.com/",
-            referrerPolicy: "strict-origin-when-cross-origin"
+            credentials: "same-origin",
+            cache: "force-cache"
         }).then(async (response) => {
             if (!response.ok) {
-                const details = await response.text().catch(() => "");
-                done({
-                    ok: false,
-                    error: "HTTP " + response.status + " " + response.statusText
-                        + (details ? " — " + details.slice(0, 180).replace(/\s+/g, " ") : "")
-                });
-                return;
+                throw new Error("HTTP " + response.status + " " + response.statusText);
             }
 
             const blob = await response.blob();
             if (!blob.size) {
-                done({ok: false, error: "The server returned an empty file."});
-                return;
+                throw new Error("The browser returned an empty video.");
             }
 
             const type = (blob.type || "").toLowerCase();
             if (type.includes("text/html") || type.includes("application/json")) {
-                done({ok: false, error: "The server returned an error page instead of an MP4."});
-                return;
+                throw new Error("The response was an HTML/JSON error page, not an MP4.");
             }
 
             const objectUrl = URL.createObjectURL(blob);
@@ -333,25 +357,31 @@ def browser_download(driver, url: str, destination: Path, timeout: int) -> int:
             link.click();
             link.remove();
 
-            // Keep the object URL alive while the browser begins writing the file.
             setTimeout(() => URL.revokeObjectURL(objectUrl), 120000);
-            done({ok: true, size: blob.size, contentType: blob.type || "unknown"});
+            finish({ok: true, size: blob.size, contentType: blob.type || "unknown"});
         }).catch((error) => {
-            done({
-                ok: false,
-                error: String(error) + ". This may be a browser CORS restriction."
-            });
+            finish({ok: false, error: String(error)});
         });
     """
 
     driver.set_script_timeout(timeout)
-    result = driver.execute_async_script(script, url, destination.name)
+    result = driver.execute_async_script(script, destination.name)
     if not isinstance(result, dict) or not result.get("ok"):
-        message = result.get("error", "Unknown browser download failure") if isinstance(result, dict) else str(result)
+        message = (
+            result.get("error", "Unknown browser save error")
+            if isinstance(result, dict)
+            else str(result)
+        )
         raise RuntimeError(message)
 
     reported_size = int(result.get("size", 0))
     actual_size = wait_for_download(destination, timeout)
+
+    with destination.open("rb") as saved_file:
+        header = saved_file.read(16)
+    if len(header) < 8 or b"ftyp" not in header[:12]:
+        destination.unlink(missing_ok=True)
+        raise RuntimeError("The saved response did not have an MP4 file signature.")
 
     if reported_size and actual_size != reported_size:
         raise RuntimeError(
@@ -368,9 +398,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--browser",
-        choices=("auto", "firefox", "chrome", "edge"),
+        choices=("auto", "librewolf", "firefox", "chrome", "edge"),
         default="auto",
-        help="Browser to open (default: try Firefox, then Chrome, then Edge).",
+        help="Browser to open (default: try LibreWolf, then Firefox, Chrome, and Edge).",
     )
     parser.add_argument(
         "--timeout",
@@ -382,7 +412,7 @@ def main() -> int:
         "--cloudflare-timeout",
         type=int,
         default=300,
-        help="Maximum seconds to wait for Cloudflare verification (default: 300).",
+        help="Maximum seconds to wait for a direct MP4 page/Cloudflare verification (default: 300).",
     )
     parser.add_argument(
         "--force",
@@ -447,29 +477,26 @@ def main() -> int:
         print("\nOpening your browser...")
         driver, selected_browser = create_browser(args.browser, OUTPUT_DIR)
         print(f"Browser opened: {selected_browser}")
-
-        # Do not start downloads until Cloudflare's interstitial has cleared.
-        waiting_for_cloudflare = True
-        try:
-            driver.get(WIKI_START_PAGE)
-        except Exception:
-            # With eager navigation Selenium may report a load timeout while
-            # Cloudflare is still running its JavaScript verification.
-            pass
-
-        wait_for_cloudflare(driver, args.cloudflare_timeout)
-        waiting_for_cloudflare = False
-        print("Wiki is ready. Starting browser-based downloads...\n")
+        print("Starting direct MP4 downloads in the browser...\n")
 
         for index, (url, destination) in enumerate(pending, start=1):
+            waiting_for_cloudflare = True
             try:
-                size = browser_download(driver, url, destination, args.timeout)
+                size = browser_download(
+                    driver,
+                    url,
+                    destination,
+                    args.timeout,
+                    args.cloudflare_timeout,
+                )
+                waiting_for_cloudflare = False
                 downloaded += 1
                 print(
                     f"[{index}/{len(pending)}] DOWNLOADED  "
                     f"{destination.name} ({size / 1024 / 1024:.1f} MB)"
                 )
             except Exception as error:
+                waiting_for_cloudflare = False
                 failed += 1
                 print(f"[{index}/{len(pending)}] FAILED      {destination.name}: {error}")
 
