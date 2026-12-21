@@ -171,6 +171,86 @@ def create_browser(browser_name: str, download_dir: Path):
     )
 
 
+def wait_for_cloudflare(driver, timeout: int) -> None:
+    """Wait for Cloudflare's interstitial to clear and the Wiki page to settle."""
+    challenge_check = r"""
+        const title = (document.title || "").toLowerCase();
+        const body = (document.body?.innerText || "").toLowerCase().slice(0, 6000);
+        const selector = [
+            "#challenge-form",
+            "#cf-challenge-running",
+            "#cf-challenge-stage",
+            ".cf-browser-verification",
+            "iframe[src*='challenges.cloudflare.com']",
+            "input[name='cf-turnstile-response']"
+        ].join(",");
+        const phrases = [
+            "just a moment",
+            "checking your browser",
+            "verify you are human",
+            "performing security verification",
+            "please wait while we verify",
+            "checking if the site connection is secure"
+        ];
+        const phraseFound = phrases.some((phrase) =>
+            title.includes(phrase) || body.includes(phrase)
+        );
+        return {
+            ready: document.readyState,
+            challenge: Boolean(document.querySelector(selector)) || phraseFound,
+            title: document.title || "(no page title)"
+        };
+    """
+
+    deadline = time.monotonic() + timeout
+    stable_checks = 0
+    last_status = None
+
+    print(
+        f"Waiting for Cloudflare/Wiki to finish loading (up to {timeout} seconds). "
+        "Complete any verification shown in the browser."
+    )
+
+    while time.monotonic() < deadline:
+        try:
+            status = driver.execute_script(challenge_check)
+        except Exception as error:
+            status = {
+                "ready": "loading",
+                "challenge": True,
+                "title": f"Browser is still loading: {error}"
+            }
+
+        ready = (
+            isinstance(status, dict)
+            and status.get("ready") == "complete"
+            and not status.get("challenge")
+        )
+
+        if ready:
+            stable_checks += 1
+            if stable_checks >= 4:
+                print(f"Cloudflare cleared. Wiki page ready: {status.get('title')}")
+                return
+        else:
+            stable_checks = 0
+            label = (
+                status.get("title", "Loading")
+                if isinstance(status, dict)
+                else "Loading"
+            )
+            if label != last_status:
+                print(f"Still waiting: {label}")
+                last_status = label
+
+        time.sleep(2)
+
+    raise TimeoutError(
+        "Cloudflare did not finish within the configured wait. "
+        "The browser will remain open; complete the check and run the downloader again."
+    )
+
+
 def wait_for_download(destination: Path, timeout: int) -> int:
     """Wait until the browser's downloaded file exists and stops growing."""
     deadline = time.monotonic() + timeout
@@ -299,6 +379,12 @@ def main() -> int:
         help="Maximum seconds to wait for each video (default: 300).",
     )
     parser.add_argument(
+        "--cloudflare-timeout",
+        type=int,
+        default=300,
+        help="Maximum seconds to wait for Cloudflare verification (default: 300).",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Download again even when the file already exists.",
@@ -312,6 +398,8 @@ def main() -> int:
 
     if args.timeout < 30 or args.timeout > 3600:
         parser.error("--timeout must be between 30 and 3600 seconds.")
+    if args.cloudflare_timeout < 30 or args.cloudflare_timeout > 1800:
+        parser.error("--cloudflare-timeout must be between 30 and 1800 seconds.")
 
     try:
         urls = read_urls(LINKS_FILE)
@@ -353,23 +441,25 @@ def main() -> int:
     driver = None
     downloaded = 0
     failed = 0
+    waiting_for_cloudflare = False
 
     try:
         print("\nOpening your browser...")
         driver, selected_browser = create_browser(args.browser, OUTPUT_DIR)
         print(f"Browser opened: {selected_browser}")
 
+        # Do not start downloads until Cloudflare's interstitial has cleared.
+        waiting_for_cloudflare = True
         try:
             driver.get(WIKI_START_PAGE)
         except Exception:
-            # Some Wiki pages keep loading external widgets; the browser context
-            # can still be used for the CDN requests after the navigation timeout.
-            try:
-                driver.execute_script("window.stop();")
-            except Exception:
-                pass
+            # With eager navigation Selenium may report a load timeout while
+            # Cloudflare is still running its JavaScript verification.
+            pass
 
-        print("Wiki opened. Starting browser-based downloads...\n")
+        wait_for_cloudflare(driver, args.cloudflare_timeout)
+        waiting_for_cloudflare = False
+        print("Wiki is ready. Starting browser-based downloads...\\n")
 
         for index, (url, destination) in enumerate(pending, start=1):
             try:
@@ -391,7 +481,7 @@ def main() -> int:
         if driver is not None:
             # If any request failed, leave the browser visible so the user can
             # inspect the page/error instead of having it disappear immediately.
-            if args.keep_open or failed:
+            if args.keep_open or failed or waiting_for_cloudflare:
                 print("\nThe browser is being kept open so you can inspect it.")
                 print("Press Enter here when you are ready to close it...")
                 try:
