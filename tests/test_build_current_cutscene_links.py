@@ -1,6 +1,4 @@
 import unittest
-from urllib.parse import urlsplit
-
 from tools.build_current_cutscene_links import (
     TARGET_TIERS,
     choose_candidate,
@@ -14,7 +12,7 @@ class CurrentCutsceneLinkBuilderTests(unittest.TestCase):
         html = """
         <h2>MYTHIC</h2>
         <h3>MYTHIC Auras</h3>
-        <a href="/wiki/arcane/">Arcane</a>
+        <a href="/wiki/arcane/">Arcane 1/1,000,000 (Only in DREAMSPACE)</a>
         <h2>EXALTED</h2>
         <h3>EXALTED Auras</h3>
         <a href="/wiki/chromatic/">CHROMATIC</a>
@@ -23,7 +21,7 @@ class CurrentCutsceneLinkBuilderTests(unittest.TestCase):
         <a href="/wiki/overture/">Overture</a>
         <h2>CHALLENGED</h2>
         <h3>CHALLENGED Auras</h3>
-        <a href="/wiki/true-kyawthuite/">True Kyawthuite</a>
+        <a href="/wiki/true-kyawthuite/">True Kyawthuite Obtainable after rolling all variants</a>
         <h2>CHALLENGED+</h2>
         <h3>CHALLENGED+ Auras</h3>
         <a href="/wiki/dreammetric/">Dreammetric</a>
