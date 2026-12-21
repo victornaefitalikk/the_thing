@@ -845,6 +845,7 @@ def fetch_article_cutscene_fallbacks(
 
                 resolved: list[str] = []
                 resolved_section: str | None = None
+                placeholder_label: str | None = None
 
                 # Current is authoritative. If the article exposes its versions
                 # inside an Opening Cutscene section, the first link is the
@@ -864,11 +865,22 @@ def fetch_article_cutscene_fallbacks(
                         min(8.0, timeout),
                     )
                     if url:
+                        label = _cutscene_label_from_url(url)
+                        if is_generic_placeholder({"label": label}):
+                            placeholder_label = label
+                            resolved_section = section
+                            break
                         resolved = [url]
                         resolved_section = section
                         break
 
-                if len(resolved) == 1 and resolved_section:
+                if placeholder_label:
+                    result.update({
+                        "status": "generic_placeholder",
+                        "section": resolved_section,
+                        "placeholder_label": placeholder_label,
+                    })
+                elif len(resolved) == 1 and resolved_section:
                     result.update({
                         "status": "matched_current_cutscene",
                         "section": resolved_section,
@@ -1051,6 +1063,18 @@ def build(args) -> int:
                 article_resolved_names.add(aura_key)
                 continue
 
+            # An explicit placeholder in the Current tab is a hard block:
+            # do not replace it with Previous/Old or a filename-only guess.
+            if fallback.get("status") == "generic_placeholder":
+                unresolved = unresolved_matches.get(aura_key, {
+                    **aura,
+                    "match_status": "generic_placeholder",
+                    "suggestions": find_suggestions(aura, source_links),
+                })
+                unresolved["article_page_fallback"] = fallback
+                final_missing.append(unresolved)
+                continue
+
             # If the aura article has no usable current/opening file link,
             # retain the exact filename match only as a fallback.
             if filename_match:
@@ -1112,6 +1136,7 @@ def build(args) -> int:
             "missing_matches": len(missing),
             "manual_skips": len(skipped),
             "generic_placeholder_matches": sum(1 for item in missing if item["match_status"] == "generic_placeholder"),
+            "article_page_placeholder_blocks": sum(1 for item in missing if (item.get("article_page_fallback") or {}).get("status") == "generic_placeholder"),
             "article_page_fallback_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene"),
             "current_cutscene_section_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene" and item.get("article_cutscene_section") == "current"),
             "opening_cutscene_current_tab_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene" and item.get("article_cutscene_section") == "opening"),
@@ -1172,8 +1197,8 @@ def main() -> int:
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--overrides", type=Path, default=DEFAULT_OVERRIDES)
     parser.add_argument("--timeout", type=float, default=120.0)
-    parser.add_argument("--article-timeout", type=float, default=8.0, help="Maximum wait per unresolved aura page (default: 8 seconds).")
-    parser.add_argument("--no-article-fallback", action="store_true", help="Disable checking unresolved aura articles for their current/opening cutscene.")
+    parser.add_argument("--article-timeout", type=float, default=8.0, help="Maximum wait per aura article (default: 8 seconds).")
+    parser.add_argument("--no-article-fallback", action="store_true", help="Disable checking all selected aura articles for their Current cutscene.")
     parser.add_argument("--browser", choices=("auto", "librewolf", "firefox", "chrome", "edge"), default="auto", help="Visible browser for Fandom access (default: LibreWolf first).")
     args = parser.parse_args()
 
