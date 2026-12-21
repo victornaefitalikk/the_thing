@@ -84,8 +84,10 @@ def normalize_name(value: str, *, filename: bool = False) -> str:
             while index < len(tokens) and tokens[index].isdigit():
                 index += 1
             continue
-        if re.fullmatch(r"eon\d+(?:\d+)?", token):
+        if re.fullmatch(r"eon\d+", token):
             index += 1
+            while index < len(tokens) and tokens[index].isdigit():
+                index += 1
             continue
         if token in FILE_MARKERS:
             index += 1
@@ -304,7 +306,12 @@ def load_overrides(path: Path) -> dict[str, str]:
     return {str(key): str(value) for key, value in data.items()}
 
 
-def choose_candidate(aura: dict, candidates: list[dict], overrides: dict[str, str]) -> tuple[dict | None, str]:
+def choose_candidate(
+    aura: dict,
+    candidates: list[dict],
+    overrides: dict[str, str],
+    all_links: list[dict],
+) -> tuple[dict | None, str]:
     override_value = next(
         (
             value for key, value in overrides.items()
@@ -312,13 +319,13 @@ def choose_candidate(aura: dict, candidates: list[dict], overrides: dict[str, st
         ),
         None,
     )
-    if override_value is not None:
+    if override_value is not None and override_value.strip():
         if override_value.strip().casefold() in {"skip", "none", "exclude"}:
             return None, "manual_skip"
         wanted = normalize_name(override_value, filename=True)
         selected = next(
             (
-                candidate for candidate in candidates
+                candidate for candidate in all_links
                 if wanted in {
                     normalize_name(candidate["label"], filename=True),
                     normalize_name(Path(unquote(urlsplit(candidate["url"]).path)).name, filename=True),
@@ -394,7 +401,7 @@ def build(args) -> int:
     for aura in auras:
         key = normalize_name(aura["name"])
         candidates = by_name.get(key, [])
-        chosen, strategy = choose_candidate(aura, candidates, overrides)
+        chosen, strategy = choose_candidate(aura, candidates, overrides, source_links)
 
         if strategy == "manual_skip":
             skipped.append({**aura, "reason": "Excluded by cutscene_link_overrides.json"})
@@ -482,10 +489,7 @@ def build(args) -> int:
     # Create an editable override template only once; never overwrite the user's choices.
     if not args.overrides.exists():
         template = {
-            item["name"]: (
-                item["suggestions"][0]["label"]
-                if item.get("suggestions") else ""
-            )
+            item["name"]: ""
             for item in missing
         }
         atomic_write_text(
