@@ -18,25 +18,26 @@ py -m pip install -r requirements.txt
 py main.py
 ```
 
-## Download cutscenes
+## Capture cutscene snapshots
 
-The cutscene downloader uses a real browser session instead of Python's direct HTTP requests, which can be rejected by the Fandom CDN.
+The cutscene script captures a PNG image from each MP4 at **5.0 seconds**, where the aura star is visible. It does not try to download the MP4 file.
 
-Install its optional dependency once:
+Install the optional browser automation dependency once:
 
 ```powershell
 py -m pip install -r requirements-download.txt
 ```
 
-Then run:
+Run:
 
 ```powershell
 py download_cutscenes.py
 ```
 
-The downloader tries to open LibreWolf first (then Firefox, Chrome, or Edge). It opens each MP4 CDN URL directly instead of loading the Wiki homepage, waits up to five minutes for the video page or any visible Cloudflare verification, and then saves the video from that same browser tab. Complete any human verification shown in LibreWolf; the download will not start until the actual MP4 page is ready. Use `--browser librewolf` to require LibreWolf or `--cloudflare-timeout 600` to wait up to ten minutes. Lines beginning with `#` are treated as comments, so the aura labels are ignored. Videos are saved in `cutscene_downloads`; existing non-empty files are skipped. If a page cannot load or a download fails, the browser is left open for inspection. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its current profile.
+It tries LibreWolf first, opens each direct MP4 URL, waits for the video/any visible Cloudflare check, seeks to 5 seconds, and screenshots the video frame itself. Images are saved in `cutscene_snapshots` as PNG files. Aura labels beginning with `#` in `all_cutscene_links.txt` are ignored, and snapshots that already exist are skipped.
 
-Choose a browser explicitly with `--browser librewolf`, `--browser firefox`, `--browser chrome`, or `--browser edge`. Add `--force` to download files again. Selenium Manager may need internet access the first time it starts the browser to obtain the matching browser driver.
+To choose a different frame time, use `--timestamp 5.0` (for example, `--timestamp 6.5`). Use `--browser librewolf` to require LibreWolf, `--force` to replace existing snapshots, or `--keep-open` to leave the browser open after completion. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its existing profile.
+
 
 ## Current features
 
