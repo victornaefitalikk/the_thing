@@ -387,6 +387,12 @@ def main() -> int:
         description="Check every cutscene at exactly 5 seconds and save a snapshot only if a star is detected."
     )
     parser.add_argument(
+        "--links",
+        type=Path,
+        default=LINKS_FILE,
+        help="Input comment/URL list (default: all_cutscene_links.txt).",
+    )
+    parser.add_argument(
         "--browser",
         choices=("auto", "librewolf", "firefox", "chrome", "edge"),
         default="auto",
@@ -416,8 +422,12 @@ def main() -> int:
     if args.timeout < 30 or args.timeout > 3600:
         parser.error("--timeout must be between 30 and 3600 seconds.")
 
+    links_file = args.links.expanduser()
+    if not links_file.is_absolute():
+        links_file = BASE_DIR / links_file
+
     try:
-        entries = read_entries(LINKS_FILE)
+        entries = read_entries(links_file)
     except (OSError, UnicodeError) as error:
         print(f"[ERROR] {error}")
         return 1
@@ -433,6 +443,7 @@ def main() -> int:
     REPORT_FILE.write_text("", encoding="utf-8")
     NO_STAR_FILE.write_text("", encoding="utf-8")
 
+    print(f"Input link list: {links_file}")
     print(f"Found {len(jobs)} unique cutscene links.")
     print(f"Checking exactly {SNAPSHOT_TIME_SECONDS:.1f} seconds in every video.")
     print(f"Star threshold: {args.min_score:.2f}")
