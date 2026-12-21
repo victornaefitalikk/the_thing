@@ -45,8 +45,11 @@ FILE_MARKERS = {
     "new", "newest", "current", "latest", "fixed", "fix", "rework",
     "reworked", "afterework", "better", "quality", "global", "effect",
     "leak", "short", "placeholder", "actuallyfixed", "orig", "original",
-    "with",
+    "with", "collection", "collect", "coll",
 }
+GENERIC_CUTSCENE_NAMES = {"cutscene", "cutscene3star", "playercutscene"}
+NON_AURA_ARTICLE_SLUGS = {"biomes", "oblivion_potion", "eden_(npc)"}
+
 IGNORED_ANCHOR_LABELS = {
     "click on an image of an aura to view its associated article",
     "edit", "read more", "view source",
@@ -150,10 +153,12 @@ class AuraTierParser(HTMLParser):
                 "title": attrs_dict.get("title") or "",
                 "text": [],
                 "alt": [],
+                "has_image": False,
             }
             return
 
         if tag == "img" and self.anchor is not None:
+            self.anchor["has_image"] = True
             alt = attrs_dict.get("alt") or attrs_dict.get("title") or ""
             if alt:
                 self.anchor["alt"].append(alt)
@@ -495,15 +500,20 @@ def choose_candidate(
     if not candidates:
         return None, "no_match"
 
-    ranked = sorted(
-        candidates,
-        key=lambda item: (
-            int(item["revision_timestamp"]),
-            item["label"].casefold(),
-        ),
-        reverse=True,
-    )
-    return ranked[0], "only_match" if len(ranked) == 1 else "newest_cdn_revision"
+    # A later CDN upload does not prove that a video is the current in-game
+    # cutscene. If more than one file matches, require a manual choice.
+    if len(candidates) > 1:
+        return None, "ambiguous_versions"
+
+    candidate = candidates[0]
+    normalized_label = candidate["normalized"]
+    if (
+        normalized_label in GENERIC_CUTSCENE_NAMES
+        or normalized_label.startswith("placeholder")
+    ):
+        return None, "generic_placeholder"
+
+    return candidate, "only_match"
 
 
 def find_suggestions(aura: dict, links: list[dict], limit: int = 5) -> list[dict]:
@@ -570,8 +580,21 @@ def build(args) -> int:
         if chosen is None:
             missing.append({
                 **aura,
+                "match_status": strategy,
                 "suggestions": find_suggestions(aura, source_links),
             })
+            if strategy == "ambiguous_versions":
+                multi_version.append({
+                    **aura,
+                    "candidates": [
+                        {
+                            "label": item["label"],
+                            "url": item["url"],
+                            "revision_timestamp": item["revision_timestamp"],
+                        }
+                        for item in candidates
+                    ],
+                })
             continue
 
         alternatives = [
