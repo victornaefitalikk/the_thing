@@ -16,15 +16,17 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import os
 import re
+import shutil
 import sys
+import time
 import unicodedata
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
-from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WIKI_URL = "https://sol-rng.fandom.com/wiki/Auras"
@@ -221,19 +223,145 @@ class AuraTierParser(HTMLParser):
         })
 
 
-def fetch_page(url: str, timeout: float) -> str:
-    request = Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/xhtml+xml",
-        },
+def find_librewolf_binary() -> Path | None:
+    """Find a standard Windows LibreWolf installation."""
+    found = shutil.which("librewolf") or shutil.which("librewolf.exe")
+    if found:
+        return Path(found)
+
+    candidates = [
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "LibreWolf" / "librewolf.exe",
+        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "LibreWolf" / "librewolf.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "LibreWolf" / "librewolf.exe",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "LibreWolf" / "librewolf.exe",
+    ]
+    return next((candidate for candidate in candidates if candidate.is_file()), None)
+
+
+def create_browser(browser_name: str):
+    """Start a visible browser so Fandom can complete its browser checks."""
+    try:
+        from selenium import webdriver
+    except ImportError as error:
+        raise RuntimeError(
+            "Selenium is required to read Fandom. Run: "
+            "py -m pip install -r requirements-download.txt"
+        ) from error
+
+    choices = ["librewolf", "firefox", "chrome", "edge"] if browser_name == "auto" else [browser_name]
+    errors: list[str] = []
+
+    for choice in choices:
+        try:
+            if choice in ("librewolf", "firefox"):
+                options = webdriver.FirefoxOptions()
+                if choice == "librewolf":
+                    binary = find_librewolf_binary()
+                    if binary is None:
+                        raise FileNotFoundError("LibreWolf was not found in a standard Windows install location.")
+                    options.binary_location = str(binary)
+                options.page_load_strategy = "eager"
+                driver = webdriver.Firefox(options=options)
+            elif choice == "chrome":
+                options = webdriver.ChromeOptions()
+                options.page_load_strategy = "eager"
+                driver = webdriver.Chrome(options=options)
+            elif choice == "edge":
+                options = webdriver.EdgeOptions()
+                options.page_load_strategy = "eager"
+                driver = webdriver.Edge(options=options)
+            else:
+                raise ValueError(f"Unsupported browser: {choice}")
+
+            driver.set_page_load_timeout(60)
+            return driver, choice
+        except Exception as error:
+            errors.append(f"{choice}: {error}")
+
+    details = "\n".join(f"  - {item}" for item in errors)
+    raise RuntimeError(
+        "Could not start a supported browser. Install LibreWolf, Firefox, Chrome, or Edge.\n"
+        f"{details}"
     )
-    with urlopen(request, timeout=timeout) as response:
-        body = response.read(MAX_PAGE_BYTES + 1)
-    if len(body) > MAX_PAGE_BYTES:
-        raise ValueError(f"Wiki page exceeded {MAX_PAGE_BYTES:,} bytes.")
-    return body.decode("utf-8", errors="replace")
+
+
+def fetch_page(url: str, timeout: float, browser_name: str) -> str:
+    """Read the rendered Fandom page with Selenium rather than direct HTTP.
+
+    Fandom may return HTTP 403 to plain Python requests. A visible browser can
+    complete the normal site verification and expose the rendered page HTML.
+    """
+    driver = None
+    try:
+        driver, selected_browser = create_browser(browser_name)
+        print(f"Opening the aura index in {selected_browser}...")
+        print("If Fandom displays a verification page, complete it in the browser window.")
+
+        try:
+            driver.get(url)
+        except Exception:
+            # A page-load timeout can occur while the document is still rendering.
+            pass
+
+        deadline = time.monotonic() + timeout
+        last_message = None
+        while time.monotonic() < deadline:
+            try:
+                html = driver.page_source or ""
+                parser = AuraTierParser()
+                parser.feed(html)
+                found = {item["tier"] for item in parser.auras}
+                if all(tier in found for tier in TARGET_TIERS):
+                    if len(html.encode("utf-8", errors="replace")) > MAX_PAGE_BYTES:
+                        raise ValueError(f"Wiki page exceeded {MAX_PAGE_BYTES:,} bytes.")
+                    print(f"Fandom page loaded; found all {len(TARGET_TIERS)} requested tier sections.")
+                    return html
+
+                title = driver.title or "(loading page)"
+                body = driver.execute_script(
+                    "return (document.body && document.body.innerText || '').slice(0, 1200);"
+                )
+                combined = f"{title} {body}".casefold()
+                if any(phrase in combined for phrase in (
+                    "just a moment",
+                    "checking your browser",
+                    "verify you are human",
+                    "performing security verification",
+                    "please wait while we verify",
+                )):
+                    message = "Fandom verification is active; complete it in the browser."
+                elif "403" in title.casefold() or "forbidden" in combined[:500]:
+                    message = "Fandom returned a forbidden page in the browser; waiting for it to clear."
+                else:
+                    present = ", ".join(tier for tier in TARGET_TIERS if tier in found) or "none yet"
+                    message = f"Waiting for the aura sections to render (found: {present})."
+
+                if message != last_message:
+                    print(message)
+                    last_message = message
+            except ValueError:
+                raise
+            except Exception as error:
+                message = f"Waiting for the browser page to finish loading ({error})."
+                if message != last_message:
+                    print(message)
+                    last_message = message
+            time.sleep(1)
+
+        try:
+            title = driver.title or "(no page title)"
+        except Exception:
+            title = "(browser unavailable)"
+        raise RuntimeError(
+            f"Fandom did not expose all five requested aura sections within {timeout:.0f} seconds "
+            f"(browser title: {title}). No output files were replaced."
+        )
+    finally:
+        if driver is not None:
+            try:
+                driver.quit()
+            except Exception:
+                pass
 
 
 def read_wiki_auras(html: str, page_url: str) -> list[dict]:
@@ -391,7 +519,7 @@ def atomic_write_text(path: Path, text: str) -> None:
 
 
 def build(args) -> int:
-    wiki_html = fetch_page(args.wiki_url, args.timeout)
+    wiki_html = fetch_page(args.wiki_url, args.timeout, args.browser)
     auras = read_wiki_auras(wiki_html, args.wiki_url)
     source_links = read_cutscene_links(args.source_links)
     overrides = load_overrides(args.overrides)
@@ -540,11 +668,12 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--overrides", type=Path, default=DEFAULT_OVERRIDES)
-    parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument("--timeout", type=float, default=120.0)
+    parser.add_argument("--browser", choices=("auto", "librewolf", "firefox", "chrome", "edge"), default="auto", help="Visible browser for Fandom access (default: LibreWolf first).")
     args = parser.parse_args()
 
-    if args.timeout < 5 or args.timeout > 180:
-        parser.error("--timeout must be between 5 and 180 seconds.")
+    if args.timeout < 15 or args.timeout > 600:
+        parser.error("--timeout must be between 15 and 600 seconds.")
 
     try:
         return build(args)
