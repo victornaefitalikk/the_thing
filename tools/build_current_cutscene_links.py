@@ -660,7 +660,12 @@ class OpeningCutsceneParser(HTMLParser):
         if self.heading_tag:
             self.heading_parts.append(data)
             return
+        compact = self._compact(data)
         if self.cutscenes_active:
+            self._set_mode_from_label(data)
+        elif self.active_section == "opening" and compact in {"current", "previous", "old"}:
+            # Opening Cutscene pages may show tabs in this order. Current owns
+            # the first media link; Previous and Old must never be included.
             self._set_mode_from_label(data)
 
     def handle_endtag(self, tag: str) -> None:
@@ -865,62 +870,40 @@ def fetch_article_cutscene_fallbacks(
 
                 resolved: list[str] = []
                 resolved_section: str | None = None
-                ambiguous_section: str | None = None
 
-                # Prefer Current Cutscene. If it has no usable file link, fall
-                # back to the Opening Cutscene section lower on the article.
+                # Current is authoritative. If the article exposes its versions
+                # inside an Opening Cutscene section, the first link is the
+                # Current tab; the later links are Previous and Old.
                 for section in ("current", "opening"):
                     raw_links = parser.links[section]
                     if not raw_links:
                         continue
 
-                    section_resolved: list[str] = []
-                    section_url_keys: set[tuple[str, str]] = set()
-                    for raw_link in raw_links:
-                        url = _resolve_article_cutscene_link(
-                            driver,
-                            raw_link,
-                            article_url,
-                            min(8.0, timeout),
-                        )
-                        if not url:
-                            continue
-                        parsed_url = urlsplit(url)
-                        url_key = (parsed_url.netloc.casefold(), parsed_url.path.casefold())
-                        if url_key not in section_url_keys:
-                            section_url_keys.add(url_key)
-                            section_resolved.append(url)
-
-                    if len(section_resolved) == 1:
-                        resolved = section_resolved
+                    # Do not compare every version or select by CDN timestamp.
+                    # The first link in Current is the one the wiki marks Current.
+                    first_link = raw_links[0]
+                    url = _resolve_article_cutscene_link(
+                        driver,
+                        first_link,
+                        article_url,
+                        min(8.0, timeout),
+                    )
+                    if url:
+                        resolved = [url]
                         resolved_section = section
                         break
-                    if len(section_resolved) > 1:
-                        resolved = section_resolved
-                        ambiguous_section = section
-                        break
-                    # A section existed, but did not resolve to a direct MP4.
-                    # Continue to Opening Cutscene if this was Current Cutscene.
 
                 if len(resolved) == 1 and resolved_section:
                     result.update({
-                        "status": (
-                            "matched_current_cutscene"
-                            if resolved_section == "current"
-                            else "matched_opening_cutscene"
-                        ),
+                        "status": "matched_current_cutscene",
                         "section": resolved_section,
+                        "tab": "Current",
                         "url": resolved[0],
-                    })
-                elif len(resolved) > 1 and ambiguous_section:
-                    result.update({
-                        "status": (
-                            "ambiguous_current_cutscene"
-                            if ambiguous_section == "current"
-                            else "ambiguous_opening_cutscene"
+                        "selection_rule": (
+                            "first_current_link"
+                            if resolved_section == "current"
+                            else "first_link_in_opening_cutscene"
                         ),
-                        "section": ambiguous_section,
-                        "candidate_urls": resolved,
                     })
                 else:
                     result["status"] = "not_found"
@@ -1061,12 +1044,13 @@ def build(args) -> int:
                 "cutscene_label": label,
                 "url": fallback_url,
                 "revision_timestamp": _cutscene_revision_timestamp(fallback_url),
-                "selection_method": (
-                    "wiki_current_cutscene"
-                    if section == "current"
-                    else "wiki_opening_cutscene"
-                ),
+                "selection_method": "wiki_current_cutscene",
                 "article_cutscene_section": section,
+                "article_cutscene_tab": fallback.get("tab", "Current"),
+                "article_cutscene_selection_rule": fallback.get(
+                    "selection_rule",
+                    "first_current_link",
+                ),
                 "alternative_versions": [],
             })
             resolved_names.add(normalize_name(item["name"]))
