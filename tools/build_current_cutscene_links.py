@@ -995,46 +995,82 @@ def build(args) -> int:
 
 
     article_fallbacks: dict[str, dict] = {}
-    if missing and not args.no_article_fallback:
+    if not args.no_article_fallback:
+        # The aura's own article is the source of truth for the Current cutscene.
+        # Check every selected-tier aura, not just unmatched filenames, so an
+        # older but uniquely named source-file match cannot override Current.
         article_fallbacks = fetch_article_cutscene_fallbacks(
-            missing,
+            auras,
             args.browser,
             args.article_timeout,
         )
-        still_missing: list[dict] = []
-        resolved_names: set[str] = set()
 
-        for item in missing:
-            fallback = article_fallbacks.get(normalize_name(item["name"]), {})
+        filename_matches = {
+            normalize_name(item["name"]): item
+            for item in selected
+        }
+        unresolved_matches = {
+            normalize_name(item["name"]): item
+            for item in missing
+        }
+
+        final_selected: list[dict] = []
+        final_missing: list[dict] = []
+        article_resolved_names: set[str] = set()
+
+        for aura in auras:
+            aura_key = normalize_name(aura["name"])
+            fallback = article_fallbacks.get(aura_key, {})
             fallback_url = fallback.get("url")
-            if not fallback_url:
-                item["article_page_fallback"] = fallback or {"status": "not_attempted"}
-                still_missing.append(item)
+            filename_match = filename_matches.get(aura_key)
+
+            if fallback_url:
+                label = _cutscene_label_from_url(fallback_url)
+                section = fallback.get("section") or "opening"
+                record = {
+                    **aura,
+                    "cutscene_label": label,
+                    "url": fallback_url,
+                    "revision_timestamp": _cutscene_revision_timestamp(fallback_url),
+                    "selection_method": "wiki_current_cutscene",
+                    "article_cutscene_section": section,
+                    "article_cutscene_tab": fallback.get("tab", "Current"),
+                    "article_cutscene_selection_rule": fallback.get(
+                        "selection_rule",
+                        "first_current_link",
+                    ),
+                    "alternative_versions": [],
+                }
+                if filename_match:
+                    record["filename_match_backup"] = {
+                        "label": filename_match["cutscene_label"],
+                        "url": filename_match["url"],
+                        "selection_method": filename_match["selection_method"],
+                    }
+                final_selected.append(record)
+                article_resolved_names.add(aura_key)
                 continue
 
-            label = _cutscene_label_from_url(fallback_url)
-            section = fallback.get("section") or "opening"
-            selected.append({
-                **item,
-                "cutscene_label": label,
-                "url": fallback_url,
-                "revision_timestamp": _cutscene_revision_timestamp(fallback_url),
-                "selection_method": "wiki_current_cutscene",
-                "article_cutscene_section": section,
-                "article_cutscene_tab": fallback.get("tab", "Current"),
-                "article_cutscene_selection_rule": fallback.get(
-                    "selection_rule",
-                    "first_current_link",
-                ),
-                "alternative_versions": [],
-            })
-            resolved_names.add(normalize_name(item["name"]))
+            # If the aura article has no usable current/opening file link,
+            # retain the exact filename match only as a fallback.
+            if filename_match:
+                final_selected.append(filename_match)
+                continue
 
-        missing = still_missing
-        if resolved_names:
+            unresolved = unresolved_matches.get(aura_key, {
+                **aura,
+                "match_status": "no_match",
+                "suggestions": find_suggestions(aura, source_links),
+            })
+            unresolved["article_page_fallback"] = fallback or {"status": "not_found"}
+            final_missing.append(unresolved)
+
+        selected = final_selected
+        missing = final_missing
+        if article_resolved_names:
             multi_version = [
                 item for item in multi_version
-                if normalize_name(item.get("name", "")) not in resolved_names
+                if normalize_name(item.get("name", "")) not in article_resolved_names
             ]
 
     selected.sort(
@@ -1076,9 +1112,9 @@ def build(args) -> int:
             "missing_matches": len(missing),
             "manual_skips": len(skipped),
             "generic_placeholder_matches": sum(1 for item in missing if item["match_status"] == "generic_placeholder"),
-            "article_page_fallback_matches": sum(1 for item in selected if item["selection_method"] in {"wiki_current_cutscene", "wiki_opening_cutscene"}),
-            "current_cutscene_fallback_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene"),
-            "opening_cutscene_fallback_matches": sum(1 for item in selected if item["selection_method"] == "wiki_opening_cutscene"),
+            "article_page_fallback_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene"),
+            "current_cutscene_section_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene" and item.get("article_cutscene_section") == "current"),
+            "opening_cutscene_current_tab_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene" and item.get("article_cutscene_section") == "opening"),
         },
         "selected": selected,
         "multiple_versions": multi_version,
@@ -1110,9 +1146,9 @@ def build(args) -> int:
     print(f"Auras without a confident filename match: {len(missing)}")
     print(f"Manual skips: {len(skipped)}")
     print(f"Auras blocked from generic placeholder cutscenes: {report['counts']['generic_placeholder_matches']}")
-    print(f"Additional matches found on aura pages: {report['counts']['article_page_fallback_matches']}")
-    print(f"  Current Cutscene sections: {report['counts']['current_cutscene_fallback_matches']}")
-    print(f"  Opening Cutscene fallback sections: {report['counts']['opening_cutscene_fallback_matches']}")
+    print(f"Current cutscenes selected from aura pages: {report['counts']['article_page_fallback_matches']}")
+    print(f"  Cutscenes > Current links: {report['counts']['current_cutscene_section_matches']}")
+    print(f"  Opening Cutscene > first (Current) tab links: {report['counts']['opening_cutscene_current_tab_matches']}")
     print(f"Filtered links: {args.output}")
     print(f"Review report: {args.report}")
     if args.overrides.exists():
