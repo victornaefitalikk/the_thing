@@ -6111,21 +6111,24 @@ class JaneWindow(QMainWindow):
             "PrimaryButton": f"""
                 QPushButton#PrimaryButton {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
-                    color: {foreground.name()}; border-color: {border.name()}; }}
+                    color: {foreground.name()}; border-color: {border.name()};
+                    font-size: 10pt; font-weight: 700; padding: 9px 14px; }}
                 QPushButton#PrimaryButton:hover {{ background: {primary_start.lighter(112).name()};
                     border-color: {border.lighter(118).name()}; }}
                 QPushButton#PrimaryButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "SecondaryButton": f"""
                 QPushButton#SecondaryButton {{ background: {secondary.name()};
-                    color: {foreground.name()}; border-color: {border.name()}; }}
+                    color: {foreground.name()}; border-color: {border.name()};
+                    font-size: 10pt; font-weight: 650; padding: 9px 12px; }}
                 QPushButton#SecondaryButton:hover {{ background: {secondary.lighter(118).name()};
                     border-color: {border.lighter(118).name()}; }}
                 QPushButton#SecondaryButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "AppearanceModeButton": f"""
                 QPushButton#AppearanceModeButton {{ background: {secondary.name()};
-                    color: {foreground.name()}; border-color: {border.name()}; }}
+                    color: {foreground.name()}; border-color: {border.name()};
+                    font-size: 10pt; font-weight: 700; padding: 9px 8px; }}
                 QPushButton#AppearanceModeButton:hover {{ background: {secondary.lighter(118).name()};
                     border-color: {border.lighter(118).name()}; }}
                 QPushButton#AppearanceModeButton:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
@@ -8124,6 +8127,18 @@ class JaneWindow(QMainWindow):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(0)
+
+        scroll = QScrollArea(page)
+        scroll.setObjectName("SettingsScrollArea")
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setStyleSheet(
+            "QScrollArea#SettingsScrollArea { "
+            "background: transparent; border: none; }"
+        )
 
         card = Card()
         card_layout = QVBoxLayout(card)
@@ -8150,7 +8165,7 @@ class JaneWindow(QMainWindow):
             mode_button = QPushButton(label)
             mode_button.setObjectName("AppearanceModeButton")
             mode_button.setCheckable(True)
-            mode_button.setMinimumHeight(40)
+            mode_button.setMinimumSize(116, 46)
             mode_button.setCursor(Qt.PointingHandCursor)
             mode_button.setChecked(self._appearance_mode == mode)
             mode_button.clicked.connect(
@@ -8197,6 +8212,7 @@ class JaneWindow(QMainWindow):
         add_aura_button.setObjectName("PrimaryButton")
         add_aura_button.set_motion_icon_size(16)
         add_aura_button.setFixedWidth(250)
+        add_aura_button.setMinimumHeight(44)
         add_aura_button.clicked.connect(self.add_custom_aura_reference)
 
         add_aura_note = QLabel(
@@ -8210,6 +8226,7 @@ class JaneWindow(QMainWindow):
         import_cutscene_button.setObjectName("SecondaryButton")
         import_cutscene_button.set_motion_icon_size(16)
         import_cutscene_button.setFixedWidth(250)
+        import_cutscene_button.setMinimumHeight(44)
         import_cutscene_button.clicked.connect(self.start_cutscene_import)
 
         import_cutscene_note = QLabel(
@@ -8318,6 +8335,7 @@ class JaneWindow(QMainWindow):
         save_discord_button.setObjectName("PrimaryButton")
         save_discord_button.set_motion_icon_size(16)
         save_discord_button.setFixedWidth(170)
+        save_discord_button.setMinimumHeight(44)
         save_discord_button.clicked.connect(
             self.save_discord_webhook_settings
         )
@@ -8325,6 +8343,7 @@ class JaneWindow(QMainWindow):
         self.discord_test_button.setObjectName("SecondaryButton")
         self.discord_test_button.set_motion_icon_size(16)
         self.discord_test_button.setFixedWidth(190)
+        self.discord_test_button.setMinimumHeight(44)
         self.discord_test_button.clicked.connect(self.test_discord_webhook)
         discord_buttons.addWidget(save_discord_button)
         discord_buttons.addWidget(self.discord_test_button)
@@ -8362,6 +8381,7 @@ class JaneWindow(QMainWindow):
         check_updates_button.setObjectName("SecondaryButton")
         check_updates_button.set_motion_icon_size(16)
         check_updates_button.setFixedWidth(230)
+        check_updates_button.setMinimumHeight(44)
         check_updates_button.clicked.connect(
             lambda: self.check_for_updates(manual=True)
         )
@@ -8377,6 +8397,7 @@ class JaneWindow(QMainWindow):
         save_button.setObjectName("PrimaryButton")
         save_button.set_motion_icon_size(16)
         save_button.setFixedWidth(190)
+        save_button.setMinimumHeight(44)
         save_button.clicked.connect(self.save_macro_configuration)
 
         card_layout.addWidget(appearance_title)
@@ -8418,7 +8439,10 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(self.settings_saved_note)
         card_layout.addStretch()
 
-        layout.addWidget(card, 1)
+        card.adjustSize()
+        card.setMinimumHeight(card.sizeHint().height())
+        scroll.setWidget(card)
+        layout.addWidget(scroll, 1)
         return page
 
     def changeEvent(self, event):
