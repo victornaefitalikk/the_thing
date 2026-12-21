@@ -200,12 +200,18 @@ class AuraTierParser(HTMLParser):
         label = re.sub(r"\s+", " ", label).strip()
         if not label or label.casefold() in IGNORED_ANCHOR_LABELS:
             return
-        if len(label) > 100 or re.search(r"\b\d{1,3}/\d{1,3}\b", label):
-            # Skip rarity-only/table-navigation links; aura names are short.
-            if len(label) > 100:
-                return
-            label = re.sub(r"\b\d{1,3}/\d{1,3}\b", "", label).strip()
-        if not label:
+        # Some aura cards put the name, rarity and condition in one link.
+        # Keep the name and remove the surrounding card metadata.
+        label = re.sub(r"\([^)]*\)", " ", label)
+        label = re.sub(r"\b1\s*(?:/|in)\s*[\d,._]+", " ", label, flags=re.IGNORECASE)
+        label = re.split(
+            r"\b(?:obtainable|obtained)\s+(?:after|through)\b",
+            label,
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0]
+        label = re.sub(r"\s+", " ", label).strip(" |·,:;.-")
+        if not label or len(label) > 100:
             return
 
         self.auras.append({
@@ -248,6 +254,8 @@ def read_wiki_auras(html: str, page_url: str) -> list[dict]:
         if not key[1]:
             continue
         item["article_url"] = urljoin(page_url, item["article_url"])
+        path_parts = [part for part in urlsplit(item["article_url"]).path.split("/") if part]
+        item["article_slug"] = unquote(path_parts[-1]) if path_parts else ""
         unique.setdefault(key, item)
 
     return sorted(
@@ -399,8 +407,16 @@ def build(args) -> int:
             by_name.setdefault(link["normalized"], []).append(link)
 
     for aura in auras:
-        key = normalize_name(aura["name"])
-        candidates = by_name.get(key, [])
+        match_keys = {
+            normalize_name(aura["name"]),
+            normalize_name(aura.get("article_slug", "")),
+        }
+        candidates_by_url = {
+            item["url"]: item
+            for key in match_keys if key
+            for item in by_name.get(key, [])
+        }
+        candidates = list(candidates_by_url.values())
         chosen, strategy = choose_candidate(aura, candidates, overrides, source_links)
 
         if strategy == "manual_skip":
