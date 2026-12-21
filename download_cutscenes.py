@@ -44,15 +44,12 @@ DETECTION_MAX_SIDE = 960
 
 
 def filename_from_url(url: str) -> str:
-    """Extract a safe MP4 filename from a Fandom CDN URL."""
+    """Extract a safe video filename from a Fandom CDN URL."""
     parts = [unquote(part) for part in urlsplit(url).path.split("/") if part]
-    mp4_parts = [part for part in parts if part.lower().endswith(".mp4")]
-    filename = mp4_parts[-1] if mp4_parts else "cutscene.mp4"
+    video_parts = [part for part in parts if part.lower().endswith((".mp4", ".webm", ".mov"))]
+    filename = video_parts[-1] if video_parts else "cutscene.mp4"
     filename = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", filename)
     filename = filename.strip(" .") or "cutscene.mp4"
-    if not filename.lower().endswith(".mp4"):
-        filename += ".mp4"
-
     stem = filename.rsplit(".", 1)[0].upper()
     reserved = {"CON", "PRN", "AUX", "NUL"} | {
         f"COM{i}" for i in range(1, 10)
@@ -65,8 +62,10 @@ def filename_from_url(url: str) -> str:
 def clean_aura_name(label: str, url: str) -> str:
     """Turn the # label into a readable aura name."""
     value = (label or filename_from_url(url)).strip()
-    if value.lower().endswith(".mp4"):
-        value = value[:-4]
+    for extension in (".mp4", ".webm", ".mov"):
+        if value.lower().endswith(extension):
+            value = value[:-len(extension)]
+            break
     value = value.replace("_", " ").replace("-", " ")
     value = re.sub(r"\s+", " ", value).strip(" .")
     return value or Path(filename_from_url(url)).stem
@@ -199,7 +198,7 @@ def create_browser(browser_name: str):
 
 
 def open_video(driver, url: str, timeout: int) -> tuple[object, float]:
-    """Open the direct MP4 URL and wait for its video element and duration."""
+    """Open the direct video URL and wait for its video element and duration."""
     try:
         driver.get(url)
     except Exception as error:
@@ -256,7 +255,7 @@ def open_video(driver, url: str, timeout: int) -> tuple[object, float]:
             if state.get("challenge"):
                 message = "Cloudflare verification is still in progress; complete it in LibreWolf."
             elif not state.get("hasVideo"):
-                message = f"Waiting for the MP4 player ({state.get('title', 'loading')})."
+                message = f"Waiting for the video player ({state.get('title', 'loading')})."
             else:
                 message = "Waiting for video metadata."
         else:
