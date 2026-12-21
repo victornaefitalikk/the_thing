@@ -43,10 +43,11 @@ FILE_MARKERS = {
     "cutscene", "cutscenes", "opening", "intro", "video", "clip", "cs",
     "new", "newest", "current", "latest", "fixed", "fix", "rework",
     "reworked", "afterework", "better", "quality", "global", "effect",
+    "cutsene", "cutscener", "era", "actually", "but",
     "leak", "short", "placeholder", "actuallyfixed", "orig", "original",
     "with", "collection", "collect", "coll",
 }
-GENERIC_CUTSCENE_NAMES = {"cutscene", "cutscene3star", "playercutscene"}
+GENERIC_CUTSCENE_NAMES = {"cutscene", "cutscene3star", "playercutscene", "showcutscene", "whitestar", "genericcutscene", "defaultcutscene", "testcutscene"}
 NON_AURA_ARTICLE_SLUGS = {"biomes", "oblivion_potion", "eden_(npc)"}
 
 IGNORED_ANCHOR_LABELS = {
@@ -70,10 +71,19 @@ def tier_from_heading(value: str) -> str | None:
 
 
 def normalize_name(value: str, *, filename: bool = False) -> str:
-    """Normalize display names and cutscene filenames for conservative matching."""
+    """Normalize names across snake_case, kebab-case and fused CamelCase filenames."""
     text = str(value or "")
     if filename:
         text = re.sub(r"\.mp4$", "", text, flags=re.IGNORECASE)
+
+    text = text.replace("’", "'")
+    # Treat possessives as the aura name itself (Faith's -> Faith).
+    text = re.sub(r"(?<=[A-Za-z0-9])'s\b", "", text, flags=re.IGNORECASE)
+    # Split fused CamelCase and version tags before removing file decorations.
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text)
+    text = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", text)
+    text = re.sub(r"(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])", " ", text)
+
     text = unicodedata.normalize("NFKD", text)
     text = "".join(char for char in text if not unicodedata.combining(char))
     tokens = re.findall(r"[a-z0-9]+", text.casefold())
@@ -82,27 +92,57 @@ def normalize_name(value: str, *, filename: bool = False) -> str:
     index = 0
     while index < len(tokens):
         token = tokens[index]
-        if token == "eon":
+        if token in {"eon", "era"}:
             index += 1
-            # Eon tags may appear as Eon1, Eon 1.32, or Eon 1-32.
+            # Eon/era versions may be written as Eon1, Eon 1.32 or Era 7.
             while index < len(tokens) and tokens[index].isdigit():
                 index += 1
             continue
-        if re.fullmatch(r"eon\d+", token):
-            index += 1
-            while index < len(tokens) and tokens[index].isdigit():
-                index += 1
-            continue
-        if token in FILE_MARKERS:
-            index += 1
-            continue
-        if re.fullmatch(r"v\d+", token):
+        if token in FILE_MARKERS or re.fullmatch(r"v\d+", token):
             index += 1
             continue
         result.append(token)
         index += 1
-    return "".join(result)
 
+    normalized = "".join(result)
+    # Some older filenames use lowercase fused decorations (for example,
+    # Stargazeropening or Newglitchcutscene) that CamelCase splitting cannot see.
+    fused_suffixes = (
+        "cutscenes", "cutscene", "cutsene", "cutscener", "opening",
+        "placeholder", "reworked", "rework", "fixed", "latest",
+        "current", "newest", "intro", "video", "clip", "original",
+        "orig", "cs",
+    )
+    fused_prefixes = ("placeholder", "newest", "current", "latest", "original", "orig", "new")
+    changed = True
+    while normalized and changed:
+        changed = False
+        for marker in fused_suffixes:
+            if normalized.endswith(marker) and len(normalized) > len(marker):
+                normalized = normalized[:-len(marker)]
+                changed = True
+                break
+        if changed:
+            continue
+        for marker in fused_prefixes:
+            if normalized.startswith(marker) and len(normalized) > len(marker):
+                normalized = normalized[len(marker):]
+                changed = True
+                break
+    return normalized
+
+
+def is_generic_placeholder(candidate: dict) -> bool:
+    """Reject generic/template videos even when their filename resembles an aura."""
+    label = str(candidate.get("label") or "")
+    compact = re.sub(r"[^a-z0-9]+", "", label.casefold())
+    return (
+        compact in GENERIC_CUTSCENE_NAMES
+        or any(marker in compact for marker in (
+            "placeholder", "whitestar", "genericstar", "genericcutscene",
+            "defaultcutscene", "testcutscene",
+        ))
+    )
 
 class AuraTierParser(HTMLParser):
     """Collect aura article links while inside the five requested tier sections."""
@@ -488,41 +528,51 @@ def choose_candidate(
     if override_value is not None and override_value.strip():
         if override_value.strip().casefold() in {"skip", "none", "exclude"}:
             return None, "manual_skip"
+
+        raw_wanted = re.sub(r"\.mp4$", "", override_value.strip(), flags=re.IGNORECASE).casefold()
         wanted = normalize_name(override_value, filename=True)
-        selected = next(
-            (
-                candidate for candidate in all_links
-                if wanted in {
-                    normalize_name(candidate["label"], filename=True),
-                    normalize_name(Path(unquote(urlsplit(candidate["url"]).path)).name, filename=True),
-                }
-                or override_value.strip().casefold() == candidate["label"].casefold()
-            ),
-            None,
-        )
+        exact_matches = [
+            candidate for candidate in all_links
+            if candidate["label"].casefold() == raw_wanted
+        ]
+        normalized_matches = [
+            candidate for candidate in all_links
+            if wanted and wanted in {
+                normalize_name(candidate["label"], filename=True),
+                normalize_name(Path(unquote(urlsplit(candidate["url"]).path)).name, filename=True),
+            }
+        ]
+        matches = exact_matches or normalized_matches
+        # A manual override must still identify one concrete file, not a generic
+        # placeholder or an arbitrary first item from a collision.
+        unique_matches = {item["url"]: item for item in matches}
+        if len(unique_matches) > 1:
+            raise RuntimeError(
+                f"Override for {aura['name']!r} matches multiple files: {override_value!r}. "
+                "Use the complete cutscene label from all_cutscene_links.txt."
+            )
+        selected = next(iter(unique_matches.values()), None)
         if selected is None:
             raise RuntimeError(
                 f"Override for {aura['name']!r} does not match a cutscene label: {override_value!r}"
             )
+        if is_generic_placeholder(selected):
+            raise RuntimeError(
+                f"Override for {aura['name']!r} points to a generic placeholder: "
+                f"{selected['label']!r}. Choose a real aura cutscene or use 'skip'."
+            )
         return selected, "manual_override"
 
-    if not candidates:
-        return None, "no_match"
+    usable_candidates = [item for item in candidates if not is_generic_placeholder(item)]
+    if not usable_candidates:
+        return (None, "generic_placeholder") if candidates else (None, "no_match")
 
     # A later CDN upload does not prove that a video is the current in-game
-    # cutscene. If more than one file matches, require a manual choice.
-    if len(candidates) > 1:
+    # cutscene. Multiple exact-name candidates remain unresolved for review.
+    if len(usable_candidates) > 1:
         return None, "ambiguous_versions"
 
-    candidate = candidates[0]
-    raw_label = re.sub(r"[^a-z0-9]+", "", candidate["label"].casefold())
-    if (
-        raw_label in GENERIC_CUTSCENE_NAMES
-        or "placeholder" in raw_label
-    ):
-        return None, "generic_placeholder"
-
-    return candidate, "only_match"
+    return usable_candidates[0], "only_match"
 
 
 def find_suggestions(aura: dict, links: list[dict], limit: int = 5) -> list[dict]:
@@ -531,6 +581,8 @@ def find_suggestions(aura: dict, links: list[dict], limit: int = 5) -> list[dict
         return []
     scored = []
     for item in links:
+        if is_generic_placeholder(item):
+            continue
         candidate = item["normalized"]
         if not candidate:
             continue
@@ -544,7 +596,6 @@ def find_suggestions(aura: dict, links: list[dict], limit: int = 5) -> list[dict
         key=lambda item: (item["similarity"], item["revision_timestamp"]),
         reverse=True,
     )[:limit]
-
 
 def atomic_write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -580,6 +631,7 @@ def build(args) -> int:
             for item in by_name.get(key, [])
         }
         candidates = list(candidates_by_url.values())
+        usable_candidates = [item for item in candidates if not is_generic_placeholder(item)]
         chosen, strategy = choose_candidate(aura, candidates, overrides, source_links)
 
         if strategy == "manual_skip":
@@ -601,7 +653,7 @@ def build(args) -> int:
                             "url": item["url"],
                             "revision_timestamp": item["revision_timestamp"],
                         }
-                        for item in candidates
+                        for item in usable_candidates
                     ],
                 })
             continue
@@ -613,7 +665,7 @@ def build(args) -> int:
                 "revision_timestamp": item["revision_timestamp"],
             }
             for item in sorted(
-                candidates,
+                usable_candidates,
                 key=lambda item: item["revision_timestamp"],
                 reverse=True,
             )
@@ -665,6 +717,7 @@ def build(args) -> int:
             "multiple_version_matches": len(multi_version),
             "missing_matches": len(missing),
             "manual_skips": len(skipped),
+            "generic_placeholder_matches": sum(1 for item in missing if item["match_status"] == "generic_placeholder"),
         },
         "selected": selected,
         "multiple_versions": multi_version,
@@ -694,6 +747,7 @@ def build(args) -> int:
     print(f"Auras with multiple matching versions: {len(multi_version)}")
     print(f"Auras without a confident filename match: {len(missing)}")
     print(f"Manual skips: {len(skipped)}")
+    print(f"Auras blocked from generic placeholder cutscenes: {report['counts']['generic_placeholder_matches']}")
     print(f"Filtered links: {args.output}")
     print(f"Review report: {args.report}")
     if args.overrides.exists():
