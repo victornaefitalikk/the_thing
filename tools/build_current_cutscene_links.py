@@ -5,10 +5,9 @@ The current aura index is the source of truth for membership. Only entries in
 MYTHIC, EXALTED, GLORIOUS, CHALLENGED and CHALLENGED+ are included.
 
 Cutscene URLs are matched against the existing all_cutscene_links.txt file.
-When multiple files match an aura, the newest Fandom CDN revision timestamp
-(cb=...) is selected and every alternative is recorded in the JSON report.
-This timestamp is a version-selection heuristic, not proof of the in-game
-animation; manual overrides can be supplied in cutscene_link_overrides.json.
+A unique exact filename match is selected. Multiple candidates and generic
+placeholder files are left unresolved rather than guessed; manual overrides
+can be supplied in cutscene_link_overrides.json.
 """
 
 from __future__ import annotations
@@ -211,26 +210,36 @@ class AuraTierParser(HTMLParser):
         if not anchor or not self.current_tier:
             return
 
+        # The tier sections contain explanatory links to biomes, NPCs and
+        # other pages. Aura entries are image cards; plain text links are not
+        # reliable evidence that the linked page is an aura.
+        if not anchor.get("has_image"):
+            return
+
         href = str(anchor.get("href") or "").strip()
         if not href or href.startswith(("#", "javascript:", "mailto:")):
             return
+        if "/wiki/" not in urlsplit(href).path:
+            return
+        slug = unquote(urlsplit(href).path.rsplit("/", 1)[-1]).casefold()
+        if slug in NON_AURA_ARTICLE_SLUGS:
+            return
 
-        text = re.sub(r"\s+", " ", " ".join(anchor["text"])).strip()
-        label = text or " ".join(anchor["alt"]).strip() or anchor.get("title", "").strip()
-        label = re.sub(r"\s+", " ", label).strip()
+        text = re.sub(r"\\s+", " ", " ".join(anchor["text"])).strip()
+        # Prefer the linked article title, then image alt text, then link text.
+        label = anchor.get("title", "").strip() or " ".join(anchor["alt"]).strip() or text
+        label = re.sub(r"\\s+", " ", label).strip()
         if not label or label.casefold() in IGNORED_ANCHOR_LABELS:
             return
-        # Some aura cards put the name, rarity and condition in one link.
-        # Keep the name and remove the surrounding card metadata.
-        label = re.sub(r"\([^)]*\)", " ", label)
-        label = re.sub(r"\b1\s*(?:/|in)\s*[\d,._]+", " ", label, flags=re.IGNORECASE)
+        label = re.sub(r"\\([^)]*\\)", " ", label)
+        label = re.sub(r"\\b1\\s*(?:/|in)\\s*[\\d,._]+", " ", label, flags=re.IGNORECASE)
         label = re.split(
-            r"\b(?:obtainable|obtained)\s+(?:after|through)\b",
+            r"\\b(?:obtainable|obtained)\\s+(?:after|through)\\b",
             label,
             maxsplit=1,
             flags=re.IGNORECASE,
         )[0]
-        label = re.sub(r"\s+", " ", label).strip(" |·,:;.-")
+        label = re.sub(r"\\s+", " ", label).strip(" |·,:;.-")
         if not label or len(label) > 100:
             return
 
@@ -506,10 +515,10 @@ def choose_candidate(
         return None, "ambiguous_versions"
 
     candidate = candidates[0]
-    normalized_label = candidate["normalized"]
+    raw_label = re.sub(r"[^a-z0-9]+", "", candidate["label"].casefold())
     if (
-        normalized_label in GENERIC_CUTSCENE_NAMES
-        or normalized_label.startswith("placeholder")
+        raw_label in GENERIC_CUTSCENE_NAMES
+        or "placeholder" in raw_label
     ):
         return None, "generic_placeholder"
 
