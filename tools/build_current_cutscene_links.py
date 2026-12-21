@@ -4,10 +4,10 @@
 The current aura index is the source of truth for membership. Only entries in
 MYTHIC, EXALTED, GLORIOUS, CHALLENGED and CHALLENGED+ are included.
 
-Cutscene URLs are matched against the existing all_cutscene_links.txt file.
-A unique exact filename match is selected. Multiple candidates and generic
-placeholder files are left unresolved rather than guessed; manual overrides
-can be supplied in cutscene_link_overrides.json.
+Cutscene URLs are first matched against all_cutscene_links.txt. Unresolved auras
+are then checked on their own wiki pages: Current Cutscene is preferred, with
+Opening Cutscene as the fallback. Generic placeholders and ambiguous page links
+remain unresolved; manual overrides can be supplied in cutscene_link_overrides.json.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, unquote, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WIKI_URL = "https://sol-rng.fandom.com/wiki/Auras"
@@ -597,6 +597,306 @@ def find_suggestions(aura: dict, links: list[dict], limit: int = 5) -> list[dict
         reverse=True,
     )[:limit]
 
+
+class OpeningCutsceneParser(HTMLParser):
+    """Extract video/file links from Current Cutscene or Opening Cutscene sections."""
+
+    LINK_ATTRIBUTES = {
+        "href", "src", "data-src", "data-video", "data-video-url",
+        "data-url", "data-file", "content",
+    }
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.heading_tag: str | None = None
+        self.heading_level: int | None = None
+        self.heading_parts: list[str] = []
+        self.active_section: str | None = None
+        self.active_section_level: int | None = None
+        self.links: dict[str, list[str]] = {
+            "current": [],
+            "opening": [],
+        }
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if re.fullmatch(r"h[1-6]", tag):
+            self.heading_tag = tag
+            self.heading_level = int(tag[1])
+            self.heading_parts = []
+        if self.active_section:
+            self._capture_links(attrs)
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_data(self, data: str) -> None:
+        if self.heading_tag:
+            self.heading_parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.heading_tag != tag or not self.heading_tag:
+            return
+
+        heading = re.sub(
+            r"[^a-z0-9]+",
+            "",
+            " ".join(self.heading_parts).casefold(),
+        )
+        level = self.heading_level or 6
+
+        if "currentcutscene" in heading:
+            self.active_section = "current"
+            self.active_section_level = level
+        elif "openingcutscene" in heading:
+            self.active_section = "opening"
+            self.active_section_level = level
+        elif (
+            self.active_section is not None
+            and self.active_section_level is not None
+            and level <= self.active_section_level
+        ):
+            self.active_section = None
+            self.active_section_level = None
+
+        self.heading_tag = None
+        self.heading_level = None
+        self.heading_parts = []
+
+    def _capture_links(self, attrs) -> None:
+        for key, raw_value in attrs:
+            if key not in self.LINK_ATTRIBUTES or not raw_value:
+                continue
+            value = str(raw_value).strip()
+            candidates = (
+                [part.strip().split()[0] for part in value.split(",") if part.strip()]
+                if key == "srcset"
+                else [value]
+            )
+            for candidate in candidates:
+                if ".mp4" in candidate.casefold():
+                    target = self.links[self.active_section]
+                    if candidate not in target:
+                        target.append(candidate)
+
+
+def _article_file_redirect(raw_url: str, article_url: str) -> tuple[str | None, str | None]:
+    """Return a direct URL or a Special:Redirect URL for a File: link."""
+    absolute = urljoin(article_url, raw_url)
+    parsed = urlsplit(absolute)
+    path = unquote(parsed.path)
+
+    if ".mp4" not in path.casefold():
+        return None, None
+
+    if "/wiki/file:" in path.casefold():
+        filename = path.rsplit(":", 1)[-1]
+    elif "/wiki/special:redirect/file/" in path.casefold():
+        filename = re.split(r"/file/", path, flags=re.IGNORECASE)[-1]
+    elif "/wiki/special:filepath/" in path.casefold():
+        filename = re.split(r"/filepath/", path, flags=re.IGNORECASE)[-1]
+    else:
+        return absolute, None
+
+    filename_match = re.search(r"([^/]+\.mp4)", filename, flags=re.IGNORECASE)
+    if not filename_match:
+        return None, None
+    filename = filename_match.group(1)
+    origin = (
+        f"{parsed.scheme or 'https'}://{parsed.netloc}"
+        if parsed.netloc
+        else "https://sol-rng.fandom.com"
+    )
+    redirect = (
+        origin.rstrip("/")
+        + "/wiki/Special:Redirect/file/"
+        + quote(filename, safe="()!,'._-")
+    )
+    return None, redirect
+
+
+def _resolve_article_cutscene_link(
+    driver,
+    raw_url: str,
+    article_url: str,
+    timeout: float,
+) -> str | None:
+    """Resolve a direct MP4 or a Fandom File: page to its CDN URL."""
+    direct_url, redirect_url = _article_file_redirect(raw_url, article_url)
+    if direct_url:
+        return direct_url
+    if not redirect_url:
+        return None
+
+    try:
+        driver.get(redirect_url)
+    except Exception:
+        pass
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        final_url = str(getattr(driver, "current_url", "") or "")
+        if ".mp4" in urlsplit(final_url).path.casefold():
+            return final_url
+        time.sleep(0.2)
+    return None
+
+
+def _cutscene_revision_timestamp(url: str) -> int:
+    values = parse_qs(urlsplit(url).query).get("cb", [])
+    return int(values[0]) if values and values[0].isdigit() else 0
+
+
+def _cutscene_label_from_url(url: str) -> str:
+    match = re.search(r"([^/]+\.mp4)", unquote(urlsplit(url).path), flags=re.IGNORECASE)
+    return match.group(1)[:-4] if match else "Article_Opening_Cutscene"
+
+
+def fetch_article_cutscene_fallbacks(
+    auras: list[dict],
+    browser_name: str,
+    timeout: float,
+) -> dict[str, dict]:
+    """Inspect unresolved aura pages, preferring Current Cutscene over Opening Cutscene."""
+    if not auras:
+        return {}
+
+    driver = None
+    results: dict[str, dict] = {}
+    try:
+        driver, selected_browser = create_browser(browser_name)
+        driver.set_page_load_timeout(max(15, timeout + 5))
+        print(
+            f"Checking {len(auras)} unresolved aura pages for Current Cutscene / Opening Cutscene "
+            f"using {selected_browser}...",
+            flush=True,
+        )
+        print(
+            "If Fandom asks for browser verification, complete it in the open browser window.",
+            flush=True,
+        )
+
+        for index, aura in enumerate(auras, 1):
+            aura_key = normalize_name(aura.get("name", ""))
+            article_url = str(aura.get("article_url") or "")
+            result = {
+                "status": "not_found",
+                "section": None,
+                "url": None,
+                "article_url": article_url,
+            }
+            if not article_url:
+                result["status"] = "missing_article_url"
+                results[aura_key] = result
+                continue
+
+            try:
+                try:
+                    driver.get(article_url)
+                except Exception:
+                    pass
+
+                started = time.monotonic()
+                parser = OpeningCutsceneParser()
+                while time.monotonic() - started < timeout:
+                    html = driver.page_source or ""
+                    parser = OpeningCutsceneParser()
+                    parser.feed(html)
+
+                    if parser.links["current"] or parser.links["opening"]:
+                        break
+
+                    body = html[:300_000].casefold()
+                    challenge = any(
+                        phrase in body
+                        for phrase in (
+                            "checking your browser",
+                            "verify you are human",
+                            "performing security verification",
+                            "just a moment",
+                        )
+                    )
+                    elapsed = time.monotonic() - started
+                    has_section_heading = (
+                        "current cutscene" in body or "opening cutscene" in body
+                    )
+                    if (
+                        not challenge
+                        and not has_section_heading
+                        and elapsed >= min(3.0, timeout)
+                    ):
+                        break
+                    time.sleep(0.35)
+
+                section = "current" if parser.links["current"] else "opening"
+                raw_links = parser.links[section]
+                if not raw_links:
+                    result["status"] = "not_found"
+                    results[aura_key] = result
+                    print(
+                        f"[{index}/{len(auras)}] {aura['name']}: no cutscene link found",
+                        flush=True,
+                    )
+                    continue
+
+                resolved: list[str] = []
+                for raw_link in raw_links:
+                    url = _resolve_article_cutscene_link(
+                        driver,
+                        raw_link,
+                        article_url,
+                        min(8.0, timeout),
+                    )
+                    if url and url not in resolved:
+                        resolved.append(url)
+
+                if len(resolved) == 1:
+                    result.update({
+                        "status": (
+                            "matched_current_cutscene"
+                            if section == "current"
+                            else "matched_opening_cutscene"
+                        ),
+                        "section": section,
+                        "url": resolved[0],
+                    })
+                elif len(resolved) > 1:
+                    result.update({
+                        "status": (
+                            "ambiguous_current_cutscene"
+                            if section == "current"
+                            else "ambiguous_opening_cutscene"
+                        ),
+                        "section": section,
+                        "candidate_urls": resolved,
+                    })
+                else:
+                    result["status"] = "unresolved_file_link"
+
+                results[aura_key] = result
+                print(
+                    f"[{index}/{len(auras)}] {aura['name']}: {result['status']}",
+                    flush=True,
+                )
+            except Exception as error:
+                result.update({
+                    "status": "page_error",
+                    "error": str(error),
+                })
+                results[aura_key] = result
+                print(
+                    f"[{index}/{len(auras)}] {aura['name']}: page error ({error})",
+                    flush=True,
+                )
+    finally:
+        if driver is not None:
+            try:
+                driver.quit()
+            except Exception:
+                pass
+
+    return results
+
 def atomic_write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -683,6 +983,53 @@ def build(args) -> int:
         if alternatives:
             multi_version.append(record)
 
+
+    article_fallbacks: dict[str, dict] = {}
+    if missing and not args.no_article_fallback:
+        article_fallbacks = fetch_article_cutscene_fallbacks(
+            missing,
+            args.browser,
+            args.article_timeout,
+        )
+        still_missing: list[dict] = []
+        resolved_names: set[str] = set()
+
+        for item in missing:
+            fallback = article_fallbacks.get(normalize_name(item["name"]), {})
+            fallback_url = fallback.get("url")
+            if not fallback_url:
+                item["article_page_fallback"] = fallback or {"status": "not_attempted"}
+                still_missing.append(item)
+                continue
+
+            label = _cutscene_label_from_url(fallback_url)
+            section = fallback.get("section") or "opening"
+            selected.append({
+                **item,
+                "cutscene_label": label,
+                "url": fallback_url,
+                "revision_timestamp": _cutscene_revision_timestamp(fallback_url),
+                "selection_method": (
+                    "wiki_current_cutscene"
+                    if section == "current"
+                    else "wiki_opening_cutscene"
+                ),
+                "article_cutscene_section": section,
+                "alternative_versions": [],
+            })
+            resolved_names.add(normalize_name(item["name"]))
+
+        missing = still_missing
+        if resolved_names:
+            multi_version = [
+                item for item in multi_version
+                if normalize_name(item.get("name", "")) not in resolved_names
+            ]
+
+    selected.sort(
+        key=lambda item: (TARGET_TIERS.index(item["tier"]), item["name"].casefold())
+    )
+
     # Do not overwrite a previously generated list if the wiki parser found
     # fewer links than expected or if the source data appears empty.
     if len(auras) < 10 or not selected:
@@ -718,11 +1065,15 @@ def build(args) -> int:
             "missing_matches": len(missing),
             "manual_skips": len(skipped),
             "generic_placeholder_matches": sum(1 for item in missing if item["match_status"] == "generic_placeholder"),
+            "article_page_fallback_matches": sum(1 for item in selected if item["selection_method"] in {"wiki_current_cutscene", "wiki_opening_cutscene"}),
+            "current_cutscene_fallback_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene"),
+            "opening_cutscene_fallback_matches": sum(1 for item in selected if item["selection_method"] == "wiki_opening_cutscene"),
         },
         "selected": selected,
         "multiple_versions": multi_version,
         "missing": missing,
         "skipped": skipped,
+        "article_page_fallbacks": article_fallbacks,
     }
 
     atomic_write_text(args.output, "\n".join(lines).rstrip() + "\n")
@@ -748,6 +1099,9 @@ def build(args) -> int:
     print(f"Auras without a confident filename match: {len(missing)}")
     print(f"Manual skips: {len(skipped)}")
     print(f"Auras blocked from generic placeholder cutscenes: {report['counts']['generic_placeholder_matches']}")
+    print(f"Additional matches found on aura pages: {report['counts']['article_page_fallback_matches']}")
+    print(f"  Current Cutscene sections: {report['counts']['current_cutscene_fallback_matches']}")
+    print(f"  Opening Cutscene fallback sections: {report['counts']['opening_cutscene_fallback_matches']}")
     print(f"Filtered links: {args.output}")
     print(f"Review report: {args.report}")
     if args.overrides.exists():
@@ -771,11 +1125,15 @@ def main() -> int:
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--overrides", type=Path, default=DEFAULT_OVERRIDES)
     parser.add_argument("--timeout", type=float, default=120.0)
+    parser.add_argument("--article-timeout", type=float, default=8.0, help="Maximum wait per unresolved aura page (default: 8 seconds).")
+    parser.add_argument("--no-article-fallback", action="store_true", help="Disable checking unresolved aura articles for their current/opening cutscene.")
     parser.add_argument("--browser", choices=("auto", "librewolf", "firefox", "chrome", "edge"), default="auto", help="Visible browser for Fandom access (default: LibreWolf first).")
     args = parser.parse_args()
 
     if args.timeout < 15 or args.timeout > 600:
         parser.error("--timeout must be between 15 and 600 seconds.")
+    if args.article_timeout < 2 or args.article_timeout > 60:
+        parser.error("--article-timeout must be between 2 and 60 seconds.")
 
     try:
         return build(args)
