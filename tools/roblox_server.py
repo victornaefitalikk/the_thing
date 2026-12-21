@@ -186,8 +186,8 @@ class RobloxServerLogWatcher:
             return
 
         if _LEAVING_GAME in line:
-            if self._current_server is None:
-                self._pending_server = None
+            self._pending_server = None
+            self._current_server = None
             return
 
         if _JOIN_CONFIRMED in line and self._pending_server is not None:
