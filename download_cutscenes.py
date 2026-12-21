@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-Capture a PNG snapshot at a chosen timestamp from every cutscene URL.
+Scan cutscene videos for the Sol's RNG star and save only star-containing frames.
 
-Aura labels beginning with # in all_cutscene_links.txt are ignored.
-The script opens each MP4 URL directly in LibreWolf (or another browser),
-seeks to 5 seconds by default, and saves a screenshot of the visible video frame.
+The aura labels beginning with # in all_cutscene_links.txt are ignored.
+The script opens each MP4 directly in LibreWolf (or another browser), samples
+the full video timeline, runs Jane's existing star-shape detector, and saves
+the highest-scoring frame only when a star is detected.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -20,20 +22,35 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import cv2
+import numpy as np
+
+try:
+    from tools.star_detection import detect_star
+except ImportError as error:
+    raise RuntimeError(
+        "Could not import tools.star_detection. Run this script from the "
+        "root of the the_thing repository and make sure tools/star_detection.py exists."
+    ) from error
+
 
 BASE_DIR = Path(__file__).resolve().parent
 LINKS_FILE = BASE_DIR / "all_cutscene_links.txt"
 OUTPUT_DIR = BASE_DIR / "cutscene_snapshots"
+REPORT_FILE = OUTPUT_DIR / "star_scan_results.jsonl"
+
+DEFAULT_START_SECONDS = 1.5
+DEFAULT_SAMPLE_INTERVAL = 0.20
+DEFAULT_MIN_SCORE = 0.48
 
 
 def read_urls(file_path: Path) -> list[str]:
-    """Read unique HTTP(S) URLs, ignoring blank lines and # comments."""
+    """Read unique HTTP(S) URLs, skipping blank lines and # comments."""
     if not file_path.is_file():
         raise FileNotFoundError(f"Link file not found: {file_path}")
 
     urls: list[str] = []
     seen: set[str] = set()
-
     with file_path.open("r", encoding="utf-8-sig") as file:
         for line_number, raw_line in enumerate(file, start=1):
             line = raw_line.strip()
@@ -45,7 +62,6 @@ def read_urls(file_path: Path) -> list[str]:
             if line not in seen:
                 seen.add(line)
                 urls.append(line)
-
     return urls
 
 
@@ -56,7 +72,6 @@ def filename_from_url(url: str) -> str:
     filename = mp4_parts[-1] if mp4_parts else "cutscene.mp4"
     filename = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", filename)
     filename = filename.strip(" .") or "cutscene.mp4"
-
     if not filename.lower().endswith(".mp4"):
         filename += ".mp4"
 
@@ -66,12 +81,11 @@ def filename_from_url(url: str) -> str:
     } | {f"LPT{i}" for i in range(1, 10)}
     if stem in reserved:
         filename = f"_{filename}"
-
     return filename
 
 
 def build_destinations(urls: list[str]) -> list[tuple[str, Path]]:
-    """Create unique PNG destinations, preserving distinct URLs."""
+    """Create unique PNG names so different URLs never overwrite one another."""
     source_names = [filename_from_url(url) for url in urls]
     counts = Counter(name.casefold() for name in source_names)
     results: list[tuple[str, Path]] = []
@@ -82,8 +96,34 @@ def build_destinations(urls: list[str]) -> list[tuple[str, Path]]:
             suffix = hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
             stem = f"{stem}_{suffix}"
         results.append((url, OUTPUT_DIR / f"{stem}.png"))
-
     return results
+
+
+def load_completed_report() -> dict[str, dict]:
+    """Read previous results so no-star videos are not repeatedly rescanned."""
+    completed: dict[str, dict] = {}
+    if not REPORT_FILE.is_file():
+        return completed
+
+    try:
+        with REPORT_FILE.open("r", encoding="utf-8") as file:
+            for line in file:
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(item, dict) and item.get("file"):
+                    completed[str(item["file"])] = item
+    except OSError as error:
+        print(f"[WARN] Could not read previous scan report: {error}")
+    return completed
+
+
+def append_report(item: dict) -> None:
+    """Append and flush one result, preserving progress if the run is interrupted."""
+    with REPORT_FILE.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(item, ensure_ascii=False) + "\n")
+        file.flush()
 
 
 def find_librewolf_binary() -> Path | None:
@@ -109,7 +149,7 @@ def find_librewolf_binary() -> Path | None:
 
 
 def create_browser(browser_name: str):
-    """Start a visible, controlled browser session."""
+    """Start a visible controlled browser session, preferring LibreWolf."""
     try:
         from selenium import webdriver
     except ImportError as error:
@@ -137,8 +177,6 @@ def create_browser(browser_name: str):
                     options.binary_location = str(binary)
 
                 options.set_preference("media.autoplay.default", 0)
-                options.set_preference("browser.download.folderList", 2)
-                options.set_preference("browser.download.useDownloadDir", True)
                 options.page_load_strategy = "eager"
                 driver = webdriver.Firefox(options=options)
 
@@ -168,179 +206,239 @@ def create_browser(browser_name: str):
     )
 
 
-def open_video_and_seek(driver, url: str, timestamp: float, timeout: int) -> dict:
-    """
-    Open a direct MP4 URL and wait for its video frame at the requested time.
-    The wait loop gives any visible Cloudflare page time to finish normally.
-    """
+def wait_for_video(driver, url: str, timeout: int) -> tuple[object, float]:
+    """Wait for the direct MP4 page and its HTML video element to be ready."""
     try:
         driver.get(url)
     except Exception as error:
-        # Eager navigation can surface a timeout although the page has loaded.
         try:
             current_url = driver.current_url
         except Exception:
             raise RuntimeError(f"Browser could not open the video URL: {error}") from error
         if urlsplit(current_url).netloc.lower() != urlsplit(url).netloc.lower():
             raise RuntimeError(
-                f"Browser ended up at {current_url}, not the requested video URL."
+                f"Browser navigated to {current_url}, not the requested video URL."
             ) from error
 
+    check_script = r"""
+        const title = (document.title || "").toLowerCase();
+        const body = (document.body?.innerText || "").toLowerCase().slice(0, 5000);
+        const challengePhrases = [
+            "just a moment",
+            "checking your browser",
+            "verify you are human",
+            "performing security verification",
+            "please wait while we verify"
+        ];
+        const challenge = challengePhrases.some((phrase) =>
+            title.includes(phrase) || body.includes(phrase)
+        );
+        const video = document.querySelector("video");
+        return {
+            ready: document.readyState,
+            challenge,
+            hasVideo: Boolean(video),
+            duration: video && Number.isFinite(video.duration) ? video.duration : 0,
+            readyState: video ? video.readyState : 0,
+            title: document.title || "(loading video)"
+        };
+    """
+
     deadline = time.monotonic() + timeout
-    last_status = None
-    seek_script = r"""
+    last_message = None
+    while time.monotonic() < deadline:
+        try:
+            state = driver.execute_script(check_script)
+        except Exception as error:
+            state = {"challenge": True, "hasVideo": False, "title": str(error)}
+
+        if (
+            isinstance(state, dict)
+            and state.get("hasVideo")
+            and float(state.get("duration") or 0) > 0
+            and int(state.get("readyState") or 0) >= 1
+        ):
+            video = driver.find_element("css selector", "video")
+            return video, float(state["duration"])
+
+        if isinstance(state, dict):
+            if state.get("challenge"):
+                message = "Cloudflare verification is still in progress; complete it in the browser."
+            elif not state.get("hasVideo"):
+                message = f"Waiting for the MP4 player ({state.get('title', 'loading')})."
+            else:
+                message = "Waiting for video metadata to load."
+        else:
+            message = "Waiting for video page..."
+        if message != last_message:
+            print(f"  {message}")
+            last_message = message
+        time.sleep(2)
+
+    raise TimeoutError(
+        f"Video did not become ready within {timeout} seconds. "
+        "The browser will remain open so you can inspect it."
+    )
+
+
+def seek_video(driver, timestamp: float, timeout: int = 20) -> float:
+    """Seek the native video element to a timestamp and wait for the frame."""
+    script = r"""
         const targetTime = arguments[0];
         const finish = arguments[arguments.length - 1];
         const video = document.querySelector("video");
-
         if (!video) {
-            finish({
-                ok: false,
-                waiting: true,
-                reason: "No video element yet",
-                title: document.title || "(loading)",
-                contentType: document.contentType || ""
-            });
+            finish({ok: false, error: "Video element disappeared."});
             return;
         }
 
-        const waitEvent = (element, eventName, ms) => new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-                cleanup();
-                reject(new Error("Timed out waiting for " + eventName));
-            }, ms);
+        const waitFor = (eventName, milliseconds) => new Promise((resolve, reject) => {
+            let done = false;
             const cleanup = () => {
                 clearTimeout(timer);
-                element.removeEventListener(eventName, onEvent);
+                video.removeEventListener(eventName, onEvent);
             };
             const onEvent = () => {
+                if (done) return;
+                done = true;
                 cleanup();
                 resolve();
             };
-            element.addEventListener(eventName, onEvent, {once: true});
+            const timer = setTimeout(() => {
+                if (done) return;
+                done = true;
+                cleanup();
+                reject(new Error("Timed out waiting for " + eventName));
+            }, milliseconds);
+            video.addEventListener(eventName, onEvent, {once: true});
         });
 
         (async () => {
             try {
-                if (video.readyState < 1) {
-                    await waitEvent(video, "loadedmetadata", 20000);
-                }
-
-                const duration = Number.isFinite(video.duration) ? video.duration : 0;
-                if (duration > 0 && duration < targetTime) {
-                    throw new Error(
-                        "Video is only " + duration.toFixed(2) +
-                        " seconds long; it does not reach " + targetTime + " seconds."
-                    );
-                }
-
                 video.pause();
-                video.controls = false;
-                video.removeAttribute("controls");
+                const upperBound = Math.max(0, video.duration - 0.08);
+                const target = Math.min(Math.max(0, targetTime), upperBound);
 
-                const target = targetTime;
-                if (Math.abs(video.currentTime - target) > 0.04) {
-                    const seeked = waitEvent(video, "seeked", 20000);
+                if (Math.abs(video.currentTime - target) > 0.035) {
+                    const seeked = waitFor("seeked", 12000);
                     video.currentTime = target;
                     await seeked;
                 }
 
                 if (video.readyState < 2) {
-                    await waitEvent(video, "loadeddata", 15000);
+                    await waitFor("loadeddata", 12000);
                 }
 
                 await new Promise(resolve => requestAnimationFrame(
                     () => requestAnimationFrame(resolve)
                 ));
                 video.pause();
-
-                finish({
-                    ok: true,
-                    currentTime: video.currentTime,
-                    duration: duration,
-                    width: video.videoWidth,
-                    height: video.videoHeight
-                });
+                finish({ok: true, time: video.currentTime});
             } catch (error) {
-                finish({
-                    ok: false,
-                    waiting: false,
-                    reason: String(error),
-                    title: document.title || "(video)"
-                });
+                finish({ok: false, error: String(error)});
             }
         })();
     """
 
-    while time.monotonic() < deadline:
-        try:
-            result = driver.execute_async_script(seek_script, timestamp)
-        except Exception as error:
-            result = {
-                "ok": False,
-                "waiting": True,
-                "reason": str(error),
-                "title": "Video page is still loading",
-            }
-
-        if isinstance(result, dict) and result.get("ok"):
-            return result
-
-        reason = (
-            result.get("reason", "Waiting for video")
-            if isinstance(result, dict)
-            else str(result)
-        )
-        if reason != last_status:
-            print(f"  Waiting for video: {reason}")
-            last_status = reason
-
-        if isinstance(result, dict) and not result.get("waiting", False):
-            raise RuntimeError(reason)
-
-        time.sleep(2)
-
-    raise TimeoutError(
-        "Video/Cloudflare page did not become ready before the timeout. "
-        "The browser will remain open for inspection."
-    )
+    driver.set_script_timeout(timeout + 5)
+    result = driver.execute_async_script(script, float(timestamp))
+    if not isinstance(result, dict) or not result.get("ok"):
+        error = result.get("error", "Could not seek video") if isinstance(result, dict) else str(result)
+        raise RuntimeError(error)
+    return float(result.get("time", timestamp))
 
 
-def capture_video_element(driver, destination: Path) -> tuple[int, int]:
-    """Screenshot just the rendered video element, without browser chrome."""
+def screenshot_and_detect(driver) -> tuple[bytes, dict | None, tuple[int, int]]:
+    """Capture the rendered video frame and run Jane's existing star detector."""
     video = driver.find_element("css selector", "video")
-    driver.execute_script(
-        """
-        arguments[0].pause();
-        arguments[0].controls = false;
-        arguments[0].removeAttribute("controls");
-        arguments[0].style.objectFit = "contain";
-        """,
-        video,
-    )
-
-    # WebDriver takes a screenshot of the element's rendered pixels. This does
-    # not read the cross-origin video through canvas, so CORS canvas restrictions
-    # do not prevent the snapshot.
     png_data = video.screenshot_as_png
-    if not png_data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise RuntimeError("Browser did not return a valid PNG screenshot.")
+    encoded = np.frombuffer(png_data, dtype=np.uint8)
+    frame = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+    if frame is None or frame.size == 0:
+        raise RuntimeError("Could not decode the browser's video screenshot.")
 
-    destination.write_bytes(png_data)
+    detection = detect_star(frame)
+    height, width = frame.shape[:2]
+    return png_data, detection, (width, height)
 
-    try:
-        dimensions = driver.execute_script(
-            "return [arguments[0].videoWidth, arguments[0].videoHeight];",
-            video,
-        )
-        return int(dimensions[0]), int(dimensions[1])
-    except Exception:
-        return 0, 0
+
+def scan_video_for_star(
+    driver,
+    url: str,
+    timeout: int,
+    start_seconds: float,
+    sample_interval: float,
+    minimum_score: float,
+) -> dict:
+    """Scan the full video timeline and retain its strongest star-positive frame."""
+    _video, duration = wait_for_video(driver, url, timeout)
+
+    if duration <= 0:
+        raise RuntimeError("The video reports an invalid duration.")
+
+    start = min(start_seconds, max(0.0, duration - 0.08))
+    end = max(0.0, duration - 0.08)
+    timestamps = []
+    timestamp = start
+    while timestamp <= end + 1e-6:
+        timestamps.append(timestamp)
+        timestamp += sample_interval
+    if not timestamps or end - timestamps[-1] > sample_interval * 0.40:
+        timestamps.append(end)
+
+    best = None
+    total_hits = 0
+
+    for sample_index, sample_time in enumerate(timestamps, start=1):
+        actual_time = seek_video(driver, sample_time)
+        png_data, detection, dimensions = screenshot_and_detect(driver)
+
+        score = float(detection.get("score") or 0.0) if detection else 0.0
+        if detection is not None and score >= minimum_score:
+            total_hits += 1
+            candidate = {
+                "png": png_data,
+                "timestamp": actual_time,
+                "score": score,
+                "point_count": detection.get("point_count"),
+                "mask_mode": detection.get("mask_mode"),
+                "dimensions": dimensions,
+            }
+            if best is None or score > float(best["score"]):
+                best = candidate
+
+        if sample_index % 10 == 0 or sample_index == len(timestamps):
+            print(
+                f"  Scanned {sample_index}/{len(timestamps)} frames "
+                f"({actual_time:.2f}s / {duration:.2f}s)"
+            )
+
+    if best is None:
+        return {
+            "status": "NO_STAR",
+            "duration_seconds": round(duration, 3),
+            "sample_count": len(timestamps),
+            "hit_count": 0,
+            "reason": "No centered star-shaped contour met the detector threshold.",
+        }
+
+    return {
+        "status": "STAR_FOUND",
+        "duration_seconds": round(duration, 3),
+        "sample_count": len(timestamps),
+        "hit_count": total_hits,
+        "timestamp_seconds": round(float(best["timestamp"]), 3),
+        "score": round(float(best["score"]), 4),
+        "star_points": best["point_count"],
+        "mask_mode": best["mask_mode"],
+        "dimensions": best["dimensions"],
+        "png": best["png"],
+    }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Capture a PNG screenshot from each cutscene video."
+        description="Scan every cutscene for a star and save a PNG only when one is found."
     )
     parser.add_argument(
         "--browser",
@@ -349,31 +447,47 @@ def main() -> int:
         help="Browser to open (default: try LibreWolf first).",
     )
     parser.add_argument(
-        "--timestamp",
+        "--start",
         type=float,
-        default=5.0,
-        help="Video timestamp to capture in seconds (default: 5.0).",
+        default=DEFAULT_START_SECONDS,
+        help="Start scanning at this time in seconds (default: 1.5).",
+    )
+    parser.add_argument(
+        "--sample-interval",
+        type=float,
+        default=DEFAULT_SAMPLE_INTERVAL,
+        help="Seconds between sampled frames (default: 0.20).",
+    )
+    parser.add_argument(
+        "--min-score",
+        type=float,
+        default=DEFAULT_MIN_SCORE,
+        help="Minimum star detector score from 0 to 1 (default: 0.48).",
     )
     parser.add_argument(
         "--timeout",
         type=int,
         default=300,
-        help="Maximum seconds to wait for each video/Cloudflare check (default: 300).",
+        help="Maximum seconds to wait for each video's page to load (default: 300).",
     )
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Replace snapshots that already exist.",
+        help="Rescan all videos and replace existing snapshots/results.",
     )
     parser.add_argument(
         "--keep-open",
         action="store_true",
-        help="Keep the browser open after successful snapshots until Enter is pressed.",
+        help="Keep the browser open after scanning until Enter is pressed.",
     )
     args = parser.parse_args()
 
-    if args.timestamp < 0 or args.timestamp > 3600:
-        parser.error("--timestamp must be between 0 and 3600 seconds.")
+    if args.start < 0:
+        parser.error("--start cannot be negative.")
+    if args.sample_interval < 0.05 or args.sample_interval > 5.0:
+        parser.error("--sample-interval must be between 0.05 and 5 seconds.")
+    if args.min_score < 0.0 or args.min_score > 1.0:
+        parser.error("--min-score must be between 0 and 1.")
     if args.timeout < 30 or args.timeout > 3600:
         parser.error("--timeout must be between 30 and 3600 seconds.")
 
@@ -388,53 +502,98 @@ def main() -> int:
         return 1
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    snapshots = build_destinations(urls)
+    jobs = build_destinations(urls)
+    previous = {} if args.force else load_completed_report()
 
     pending: list[tuple[str, Path]] = []
-    already_have = 0
-    for url, destination in snapshots:
-        if destination.is_file() and destination.stat().st_size > 0 and not args.force:
-            already_have += 1
-        else:
-            pending.append((url, destination))
+    skipped_star = 0
+    skipped_no_star = 0
+
+    for url, destination in jobs:
+        old_result = previous.get(destination.name)
+        if old_result and old_result.get("status") == "NO_STAR":
+            skipped_no_star += 1
+            continue
+        if (
+            old_result
+            and old_result.get("status") == "STAR_FOUND"
+            and destination.is_file()
+            and destination.stat().st_size > 0
+        ):
+            skipped_star += 1
+            continue
+        pending.append((url, destination))
+
+    if args.force and REPORT_FILE.exists():
+        REPORT_FILE.unlink()
 
     print(f"Found {len(urls)} unique cutscene links.")
-    print(f"Snapshot time: {args.timestamp:.2f} seconds")
-    print(f"Already captured: {already_have}")
-    print(f"Remaining: {len(pending)}")
-    print(f"Saving PNG snapshots to: {OUTPUT_DIR}")
+    print(f"Already captured: {skipped_star}")
+    print(f"Previously marked no-star: {skipped_no_star}")
+    print(f"To scan: {len(pending)}")
+    print(f"Scanning the full timeline from {args.start:.2f}s")
+    print(f"Sampling every {args.sample_interval:.2f}s; star threshold: {args.min_score:.2f}")
+    print(f"PNG output: {OUTPUT_DIR}")
+    print(f"Report: {REPORT_FILE}")
 
     if not pending:
-        print("All snapshots already exist.")
+        print("Everything has already been scanned.")
         return 0
 
     driver = None
     captured = 0
+    no_star = 0
     failed = 0
     keep_browser_open = False
 
     try:
         print("\nOpening browser...")
         driver, selected_browser = create_browser(args.browser)
-        print(f"Browser opened: {selected_browser}")
-        print("Opening each MP4 directly and capturing its 5-second frame...\n")
+        print(f"Browser opened: {selected_browser}\n")
 
         for index, (url, destination) in enumerate(pending, start=1):
+            print(f"[{index}/{len(pending)}] {destination.stem}")
             try:
-                info = open_video_and_seek(driver, url, args.timestamp, args.timeout)
-                width, height = capture_video_element(driver, destination)
-                captured += 1
-                print(
-                    f"[{index}/{len(pending)}] SNAPSHOT  {destination.name} "
-                    f"at {info['currentTime']:.2f}s ({width}x{height})"
+                result = scan_video_for_star(
+                    driver,
+                    url,
+                    args.timeout,
+                    args.start,
+                    args.sample_interval,
+                    args.min_score,
                 )
+
+                report_item = {
+                    "file": destination.name,
+                    "url": url,
+                    **{key: value for key, value in result.items() if key != "png"},
+                }
+
+                if result["status"] == "STAR_FOUND":
+                    png_data = result.pop("png")
+                    destination.write_bytes(png_data)
+                    captured += 1
+                    print(
+                        f"  STAR FOUND at {result['timestamp_seconds']:.2f}s "
+                        f"(score {result['score']:.3f}; "
+                        f"{result['hit_count']} positive samples)"
+                    )
+                else:
+                    no_star += 1
+                    print("  NO STAR DETECTED — no image saved")
+
+                append_report(report_item)
+
             except Exception as error:
                 failed += 1
                 keep_browser_open = True
-                print(f"[{index}/{len(pending)}] FAILED    {destination.name}: {error}")
-                # Leave the failed URL on screen for diagnosis, but continue
-                # through the remaining entries.
-                continue
+                append_report({
+                    "file": destination.name,
+                    "url": url,
+                    "status": "ERROR",
+                    "reason": str(error),
+                })
+                print(f"  ERROR: {error}")
 
     except Exception as error:
         keep_browser_open = True
@@ -450,7 +609,7 @@ def main() -> int:
                 except EOFError:
                     print("No interactive terminal detected; closing browser.")
             else:
-                print("\nSnapshots complete. Closing browser in 5 seconds...")
+                print("\nScan complete. Closing browser in 5 seconds...")
                 time.sleep(5)
 
             try:
@@ -459,7 +618,11 @@ def main() -> int:
                 pass
 
     print("\nFinished.")
-    print(f"Captured: {captured} | Already existed: {already_have} | Failed: {failed}")
+    print(
+        f"Snapshots saved: {captured} | No star: {no_star} | "
+        f"Previously captured: {skipped_star} | Previously no-star: {skipped_no_star} | "
+        f"Errors: {failed}"
+    )
     return 1 if failed else 0
 
 
