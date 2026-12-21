@@ -18,9 +18,14 @@ py -m pip install -r requirements.txt
 py main.py
 ```
 
-## Scan cutscenes for star snapshots
+## Capture cutscene snapshots at 5 seconds
 
-The cutscene script no longer assumes the star appears at 5 seconds. It scans each MP4's timeline, samples frames every **0.50 seconds** by default, and runs the same star-shape detector used by Jane (`tools/star_detection.py`). It saves only the highest-scoring frame that passes the detector threshold as a PNG. If no sampled frame contains a detectable centered star, it records `NO_STAR` and does not save an image for that video.
+The cutscene script checks **only the frame at exactly 5.0 seconds** in each MP4. It uses Jane's existing star detector (`tools/star_detection.py`) on that frame.
+
+- If a star is detected, the full-resolution frame is saved as a PNG in `cutscene_snapshots`.
+- If no star is detected at 5 seconds (or the video is shorter than 5 seconds), any old PNG for that video is deleted.
+- Aura names without a star are written to `cutscene_snapshots/auras_without_star.txt`.
+- `star_scan_results.jsonl` records each result, including the tested timestamp and detector score.
 
 Install the optional dependencies once:
 
@@ -28,25 +33,21 @@ Install the optional dependencies once:
 py -m pip install -r requirements-download.txt
 ```
 
-Run:
+Run from the repository root:
 
 ```powershell
 py download_cutscenes.py --browser librewolf
 ```
 
-The script opens each direct MP4 URL in a separate LibreWolf automation window, waits for the video (and any normal browser verification) to become available, scans from the beginning through the end, and closes the browser when finished. It ignores aura labels beginning with `#` in `all_cutscene_links.txt`.
+The script opens each direct MP4 URL in a separate LibreWolf automation window, waits for the video (and any normal browser verification) to load, seeks to 5 seconds, captures one frame, and checks for a star. It ignores aura labels beginning with `#` in `all_cutscene_links.txt`. The scan is a fresh pass each time, so old result files are replaced and stale snapshots for no-star videos are removed.
 
-PNG snapshots are saved in `cutscene_snapshots`. The same folder contains `star_scan_results.jsonl`, which records each video's result, best timestamp, detector score, and whether a star was found. Previous `STAR_FOUND` snapshots and `NO_STAR` results are skipped on later runs. Use `--force` to rescan everything and replace the previous results.
-
-Useful adjustments:
+To make the detector more permissive:
 
 ```powershell
-py download_cutscenes.py --browser librewolf --sample-interval 0.25
 py download_cutscenes.py --browser librewolf --min-score 0.42
-py download_cutscenes.py --browser librewolf --force
 ```
 
-The default 0.50-second interval is a faster compromise; use a smaller sample interval to check more frames at the cost of speed. Detection runs on a resized copy (up to 960 pixels on its longest side), while the saved PNG keeps the original resolution. A lower score is more permissive and can increase false positives; a higher score is stricter and can miss faint or unusual stars. The detector is based on star-like shape, size, and central placement, so unusual cutscene effects may still need manual review. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its existing profile.
+A lower score can catch faint or unusual stars, but may also count non-star shapes as stars. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its existing profile.
 
 
 ## Current features
