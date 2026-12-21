@@ -50,6 +50,33 @@ py download_cutscenes.py --browser librewolf --min-score 0.42
 A lower score can catch faint or unusual stars, but may also count non-star shapes as stars. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its existing profile.
 
 
+
+## Build a cutscene list for currently obtainable high-tier auras
+
+The list builder reads the current aura index used by Jane's wiki integration and includes only the **MYTHIC, EXALTED, GLORIOUS, CHALLENGED and CHALLENGED+** sections. It then matches those aura names against the existing `all_cutscene_links.txt` source list.
+
+Run it from the repository root:
+
+```powershell
+py tools/build_current_cutscene_links.py
+```
+
+It creates:
+
+- `current_cutscene_links.txt`: the filtered list used by the scanner.
+- `current_cutscene_link_report.json`: matches, missing auras, and other available cutscene versions.
+- `cutscene_link_overrides.json`: an editable file for aura names that need a manual filename match or should be skipped.
+
+When more than one cutscene filename matches an aura, the builder initially selects the latest CDN revision timestamp and records the alternatives in the report. A recent upload timestamp is only a useful version hint, not a guarantee that the animation is the one currently shown in-game. Review those alternatives and use the overrides file to select a different filename when needed. The original `all_cutscene_links.txt` is never modified.
+
+After reviewing the report and overrides, run the scanner against the filtered list:
+
+```powershell
+py download_cutscenes.py --links current_cutscene_links.txt --browser librewolf
+```
+
+The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
+
 ## Current features
 
 - Dark desktop interface with Overview, Auras, Inventory and Settings sections
