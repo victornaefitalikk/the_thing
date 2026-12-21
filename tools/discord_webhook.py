@@ -750,6 +750,7 @@ def build_aura_embed(
     aura = aura if isinstance(aura, dict) else {}
     wiki = wiki_metadata if isinstance(wiki_metadata, dict) else {}
     name = _clean_text(aura.get("name") or "Unknown aura", 200)
+    is_unknown_aura = name.casefold() in {"unknown", "unknown aura"}
     tier = _clean_text(aura.get("tier") or "", 80)
     rarity = aura.get("rarity") or wiki.get("rarity")
     rarity_text = None
@@ -772,8 +773,12 @@ def build_aura_embed(
         })
 
     description = (
-        _AURA_DESCRIPTION_OVERRIDES.get(_normalized_name(name))
-        or _clean_text(wiki.get("description"), 900)
+        "Jane detected an aura reveal, but no local reference data matched it."
+        if is_unknown_aura
+        else (
+            _AURA_DESCRIPTION_OVERRIDES.get(_normalized_name(name))
+            or _clean_text(wiki.get("description"), 900)
+        )
     )
     wiki_url = wiki.get("url")
     wiki_image = wiki.get("image_url")
@@ -973,7 +978,12 @@ def send_aura_notification(
 ) -> dict:
     """Fetch optional wiki metadata, select a best star frame and post the embed."""
     result = dict(aura or {})
-    metadata = fetch_wiki_aura_metadata(str(result.get("name") or ""))
+    aura_name = str(result.get("name") or "").strip()
+    is_unknown_aura = aura_name.casefold() in {"unknown", "unknown aura"}
+    metadata = (
+        None if is_unknown_aura
+        else fetch_wiki_aura_metadata(aura_name)
+    )
     image_bytes, frame_index = select_best_star_preview(frames)
     star_rgb = sample_center_star_rgb(frames, frame_index)
     icon_bytes = load_app_icon_bytes()

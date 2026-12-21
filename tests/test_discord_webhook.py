@@ -1,5 +1,6 @@
 """Tests for Discord notification formatting, URL validation and image selection."""
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -15,6 +16,7 @@ from tools.discord_webhook import (
     protect_webhook_secret,
     sample_center_star_rgb,
     select_best_star_preview,
+    send_aura_notification,
 )
 
 
@@ -65,6 +67,42 @@ class DiscordWebhookTests(unittest.TestCase):
         self.assertEqual(fields["Session copies"], "x2")
         self.assertIn("star-themed", embed["description"])
 
+
+    def test_unknown_aura_embed_explains_missing_local_reference_data(self):
+        embed = build_aura_embed(
+            {
+                "name": "Unknown Aura",
+                "recognition_basis": "unmatched_local_reference",
+            }
+        )
+
+        self.assertEqual(embed["title"], "You've obtained Unknown Aura!")
+        self.assertIn("no local reference data matched it", embed["description"])
+        self.assertEqual(embed["fields"], [])
+
+    def test_unknown_aura_notification_skips_wiki_lookup_and_posts_embed(self):
+        webhook_url = (
+            "https://discord.com/api/webhooks/123456789012345678/" + "a" * 50
+        )
+        with (
+            patch("tools.discord_webhook.fetch_wiki_aura_metadata") as wiki_lookup,
+            patch("tools.discord_webhook.load_app_icon_bytes", return_value=None),
+            patch("tools.discord_webhook.post_discord_webhook") as post_webhook,
+        ):
+            send_aura_notification(
+                webhook_url,
+                {
+                    "name": "Unknown Aura",
+                    "recognition_basis": "unmatched_local_reference",
+                },
+                [],
+            )
+
+        wiki_lookup.assert_not_called()
+        payload = post_webhook.call_args.args[1]
+        embed = payload["embeds"][0]
+        self.assertEqual(embed["title"], "You've obtained Unknown Aura!")
+        self.assertIn("no local reference data matched it", embed["description"])
 
     def test_chromatic_uses_original_paraphrase_for_game_flavor_text(self):
         embed = build_aura_embed(
