@@ -34,7 +34,7 @@ Then run:
 py download_cutscenes.py
 ```
 
-The downloader opens a separate controlled Firefox, Chrome, or Edge window, loads the Sol's RNG Wiki, downloads the URLs in `all_cutscene_links.txt`, and closes that window when finished. Lines beginning with `#` are treated as comments, so the aura labels are ignored. Videos are saved in `cutscene_downloads`; existing non-empty files are skipped.
+The downloader opens a separate controlled Firefox, Chrome, or Edge window, loads the Sol's RNG Wiki, and waits up to five minutes for Cloudflare's page check to finish. Complete any human verification shown in that browser; downloads do not start until the page has cleared. Use `--cloudflare-timeout 600` to wait up to ten minutes. It then downloads the URLs in `all_cutscene_links.txt` and closes that window when finished. Lines beginning with `#` are treated as comments, so the aura labels are ignored. Videos are saved in `cutscene_downloads`; existing non-empty files are skipped. If Cloudflare does not clear before the timeout, the browser is left open for inspection.
 
 Choose a browser explicitly with `--browser firefox`, `--browser chrome`, or `--browser edge`. Add `--force` to download files again. Selenium Manager may need internet access the first time it starts the browser to obtain the matching browser driver.
 
