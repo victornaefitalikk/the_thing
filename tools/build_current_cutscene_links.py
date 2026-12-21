@@ -78,7 +78,7 @@ def normalize_name(value: str, *, filename: bool = False) -> str:
 
     text = text.replace("’", "'")
     # Treat possessives as the aura name itself (Faith's -> Faith).
-    text = re.sub(r"(?<=[A-Za-z0-9])'s\b", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"(?<=[A-Za-z0-9])'s(?=$|[^A-Za-z0-9])", "", text, flags=re.IGNORECASE)
     # Split fused CamelCase and version tags before removing file decorations.
     text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text)
     text = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", text)
