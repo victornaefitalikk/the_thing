@@ -599,22 +599,25 @@ def find_suggestions(aura: dict, links: list[dict], limit: int = 5) -> list[dict
 
 
 class OpeningCutsceneParser(HTMLParser):
-    """Extract the Current video from Cutscenes, falling back to Opening Cutscene."""
+    """Extract ordered video links from Cutscenes / Opening Cutscene sections.
+
+    Fandom aura pages often render the tabs as labels (Current, Previous, Old)
+    followed by their linked file panels. The panels stay in that same order,
+    so the first MP4 link in the section is the Current version.
+    """
 
     LINK_ATTRIBUTES = {
         "href", "src", "data-src", "data-video", "data-video-url",
         "data-url", "data-file", "content", "srcset",
     }
-    MODE_ATTRIBUTES = {"title", "aria-label", "data-title", "data-tab", "id", "class"}
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.heading_tag: str | None = None
         self.heading_level: int | None = None
         self.heading_parts: list[str] = []
-        self.cutscenes_active = False
-        self.cutscenes_level: int | None = None
         self.active_section: str | None = None
+        self.active_section_level: int | None = None
         self.seen_sections: set[str] = set()
         self.links: dict[str, list[str]] = {
             "current": [],
@@ -625,29 +628,11 @@ class OpeningCutsceneParser(HTMLParser):
     def _compact(value: str) -> str:
         return re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
 
-    def _set_mode_from_label(self, label: str) -> None:
-        compact = self._compact(label)
-        if compact == "current" or "currentcutscene" in compact:
-            self.active_section = "current"
-            self.seen_sections.add("current")
-        elif "openingcutscene" in compact:
-            self.active_section = "opening"
-            self.seen_sections.add("opening")
-        elif compact in {"previous", "old"}:
-            # Do not let a Previous/Old video be mistaken for the current one.
-            self.active_section = None
-
     def handle_starttag(self, tag: str, attrs) -> None:
         if re.fullmatch(r"h[1-6]", tag):
             self.heading_tag = tag
             self.heading_level = int(tag[1])
             self.heading_parts = []
-
-        attrs_dict = dict(attrs)
-        if self.cutscenes_active:
-            for key, value in attrs_dict.items():
-                if key in self.MODE_ATTRIBUTES and value:
-                    self._set_mode_from_label(str(value))
 
         if self.active_section:
             self._capture_links(attrs)
@@ -659,14 +644,6 @@ class OpeningCutsceneParser(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self.heading_tag:
             self.heading_parts.append(data)
-            return
-        compact = self._compact(data)
-        if self.cutscenes_active:
-            self._set_mode_from_label(data)
-        elif self.active_section == "opening" and compact in {"current", "previous", "old"}:
-            # Opening Cutscene pages may show tabs in this order. Current owns
-            # the first media link; Previous and Old must never be included.
-            self._set_mode_from_label(data)
 
     def handle_endtag(self, tag: str) -> None:
         if self.heading_tag != tag or not self.heading_tag:
@@ -676,30 +653,28 @@ class OpeningCutsceneParser(HTMLParser):
         level = self.heading_level or 6
 
         if heading == "cutscenes":
-            self.cutscenes_active = True
-            self.cutscenes_level = level
-            self.active_section = None
-            self.seen_sections.add("cutscenes")
+            # Current / Previous / Old are tab panels in DOM order. Capture the
+            # whole section and let the caller use only its first MP4 link.
+            self.active_section = "current"
+            self.active_section_level = level
+            self.seen_sections.add("current")
         elif "currentcutscene" in heading:
             self.active_section = "current"
+            self.active_section_level = level
             self.seen_sections.add("current")
         elif "openingcutscene" in heading:
+            # Opening Cutscene pages can also contain Current / Previous / Old
+            # panels. Their first linked video is the Current one.
             self.active_section = "opening"
+            self.active_section_level = level
             self.seen_sections.add("opening")
-        elif self.cutscenes_active and self.cutscenes_level is not None:
-            if level <= self.cutscenes_level:
-                self.cutscenes_active = False
-                self.cutscenes_level = None
-                self.active_section = None
-            elif heading == "current":
-                self._set_mode_from_label("current")
-            elif heading in {"previous", "old"}:
-                self.active_section = None
-            else:
-                # A new subsection inside Cutscenes replaces the previous tab.
-                self.active_section = None
-        elif self.active_section is not None:
+        elif (
+            self.active_section is not None
+            and self.active_section_level is not None
+            and level <= self.active_section_level
+        ):
             self.active_section = None
+            self.active_section_level = None
 
         self.heading_tag = None
         self.heading_level = None
