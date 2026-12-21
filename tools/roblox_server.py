@@ -41,7 +41,7 @@ def _default_log_directories() -> tuple[Path, ...]:
 
 
 def build_current_server_join_url(server: dict | None) -> str:
-    """Build Roblox's legacy best-effort instance link from PlaceId + JobId."""
+    """Build a best-effort server link using PlaceId + the web join JobId parameter."""
     if not isinstance(server, dict):
         return ""
 
@@ -58,7 +58,7 @@ def build_current_server_join_url(server: dict | None) -> str:
 
     query = urlencode({
         "placeId": str(int(place_id)),
-        "gameInstanceId": job_id,
+        "jobId": job_id,
     })
     return "https://www.roblox.com/games/start?" + query
 

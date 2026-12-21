@@ -140,7 +140,7 @@ class RobloxServerLogWatcherTests(unittest.TestCase):
         self.assertEqual(parsed.netloc, "www.roblox.com")
         self.assertEqual(parsed.path, "/games/start")
         self.assertEqual(query["placeId"], ["12345"])
-        self.assertEqual(query["gameInstanceId"], [JOB_ONE])
+        self.assertEqual(query["jobId"], [JOB_ONE])
         self.assertEqual(build_current_server_join_url(None), "")
         self.assertEqual(
             build_current_server_join_url({

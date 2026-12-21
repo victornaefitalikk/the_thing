@@ -167,7 +167,7 @@ def unprotect_webhook_secret(stored_value: str) -> str:
 
 
 def normalize_current_server_url(value: str) -> str:
-    """Accept Roblox's legacy PlaceId + JobId server-instance join URL."""
+    """Accept a Roblox PlaceId + JobId server-instance join URL."""
     text = str(value or "").strip()
     if not text:
         return ""
@@ -192,7 +192,7 @@ def normalize_current_server_url(value: str) -> str:
         raise ValueError("Use a Roblox HTTPS game-start server link.")
 
     place_id = query.get("placeId", [""])[0].strip()
-    job_id = query.get("gameInstanceId", [""])[0].strip()
+    job_id = query.get("jobId", [""])[0].strip()
     if (
         not place_id.isdigit()
         or int(place_id) <= 0
@@ -206,7 +206,7 @@ def normalize_current_server_url(value: str) -> str:
 
     query_string = urlencode({
         "placeId": str(int(place_id)),
-        "gameInstanceId": job_id,
+        "jobId": job_id,
     })
     return urlunsplit(("https", "www.roblox.com", "/games/start", query_string, ""))
 

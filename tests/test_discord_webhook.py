@@ -137,7 +137,7 @@ class DiscordWebhookTests(unittest.TestCase):
     def test_current_server_link_is_a_clickable_embed_field(self):
         url = (
             "https://www.roblox.com/games/start?placeId=12345"
-            "&gameInstanceId=12345678-1234-5678-9abc-1234567890ab"
+            "&jobId=12345678-1234-5678-9abc-1234567890ab"
         )
         embed = build_biome_embed("RAINY", current_server_url=url)
         self.assertEqual(
@@ -158,15 +158,16 @@ class DiscordWebhookTests(unittest.TestCase):
     def test_current_server_url_accepts_only_roblox_instance_links(self):
         valid = (
             "https://www.roblox.com/games/start?placeId=12345"
-            "&gameInstanceId=12345678-1234-5678-9abc-1234567890ab"
+            "&jobId=12345678-1234-5678-9abc-1234567890ab"
         )
         self.assertEqual(normalize_current_server_url(valid), valid)
         self.assertEqual(normalize_current_server_url(""), "")
         for invalid in (
-            "http://www.roblox.com/games/start?placeId=12345&gameInstanceId=12345678-1234-5678-9abc-1234567890ab",
-            "https://evil.example/games/start?placeId=12345&gameInstanceId=12345678-1234-5678-9abc-1234567890ab",
-            "https://www.roblox.com/games/start?placeId=abc&gameInstanceId=12345678-1234-5678-9abc-1234567890ab",
-            "https://www.roblox.com/games/start?placeId=12345&gameInstanceId=not-a-job-id",
+            "http://www.roblox.com/games/start?placeId=12345&jobId=12345678-1234-5678-9abc-1234567890ab",
+            "https://evil.example/games/start?placeId=12345&jobId=12345678-1234-5678-9abc-1234567890ab",
+            "https://www.roblox.com/games/start?placeId=abc&jobId=12345678-1234-5678-9abc-1234567890ab",
+            "https://www.roblox.com/games/start?placeId=12345&jobId=not-a-job-id",
+            "https://www.roblox.com/games/start?placeId=12345&gameInstanceId=12345678-1234-5678-9abc-1234567890ab",
         ):
             with self.subTest(url=invalid):
                 with self.assertRaises(ValueError):
