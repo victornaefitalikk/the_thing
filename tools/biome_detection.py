@@ -206,8 +206,10 @@ def normalize_native_biomes(value, *, strict: bool = False) -> list[str]:
     aliases = {key.casefold(): item for key, item in _ALIASES.items()}
     known = {name.casefold(): name for name in BIOME_NAMES}
     for raw in values:
-        if not isinstance(raw, str) or not raw.strip():
+        if not isinstance(raw, str):
             invalid.append(str(raw))
+            continue
+        if not raw.strip():
             continue
         candidate = raw.strip().upper()
         canonical = known.get(candidate.casefold())

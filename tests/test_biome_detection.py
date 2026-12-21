@@ -353,6 +353,7 @@ class BiomeDetectionTests(unittest.TestCase):
             ["HELL", "RAINY", "SNOWY"],
         )
         self.assertEqual(normalize_native_biomes("RAINY"), ["RAINY"])
+        self.assertEqual(normalize_native_biomes(""), [])
 
     def test_invalid_native_biomes_can_be_rejected_for_new_data(self):
         with self.assertRaises(ValueError):

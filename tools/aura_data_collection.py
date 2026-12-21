@@ -132,9 +132,6 @@ def add_record(
 
     return {
         **record,
-        "native_biome": biome,
-        "native_biomes": normalized_biomes,
-        "biome_exclusive": biome_exclusive,
         "star_path": star_output,
         "context_path": context_output,
         "record_count": len(records),
