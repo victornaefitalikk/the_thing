@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_WIKI_URL = "https://solsrngwiki.com/wiki/auras/"
+DEFAULT_WIKI_URL = "https://sol-rng.fandom.com/wiki/Auras"
 DEFAULT_SOURCE_LINKS = ROOT / "all_cutscene_links.txt"
 DEFAULT_OUTPUT = ROOT / "current_cutscene_links.txt"
 DEFAULT_REPORT = ROOT / "current_cutscene_link_report.json"
