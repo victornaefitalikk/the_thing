@@ -74,7 +74,7 @@ def normalize_name(value: str, *, filename: bool = False) -> str:
     """Normalize names across snake_case, kebab-case and fused CamelCase filenames."""
     text = str(value or "")
     if filename:
-        text = re.sub(r"\.mp4$", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\.(?:mp4|webm|mov)$", "", text, flags=re.IGNORECASE)
 
     text = text.replace("’", "'")
     # Treat possessives as the aura name itself (Faith's -> Faith).
@@ -484,7 +484,7 @@ def read_cutscene_links(path: Path) -> list[dict]:
             continue
         seen_urls.add(line)
         label = pending_label or Path(unquote(urlsplit(line).path)).name
-        label = re.sub(r"\.mp4$", "", label, flags=re.IGNORECASE)
+        label = re.sub(r"\.(?:mp4|webm|mov)$", "", label, flags=re.IGNORECASE)
         query = parse_qs(urlsplit(line).query)
         cb_values = query.get("cb", [])
         timestamp = 0
@@ -529,7 +529,7 @@ def choose_candidate(
         if override_value.strip().casefold() in {"skip", "none", "exclude"}:
             return None, "manual_skip"
 
-        raw_wanted = re.sub(r"\.mp4$", "", override_value.strip(), flags=re.IGNORECASE).casefold()
+        raw_wanted = re.sub(r"\.(?:mp4|webm|mov)$", "", override_value.strip(), flags=re.IGNORECASE).casefold()
         wanted = normalize_name(override_value, filename=True)
         exact_matches = [
             candidate for candidate in all_links
@@ -603,7 +603,7 @@ class OpeningCutsceneParser(HTMLParser):
 
     Fandom aura pages often render the tabs as labels (Current, Previous, Old)
     followed by their linked file panels. The panels stay in that same order,
-    so the first MP4 link in the section is the Current version.
+    so the first video link in the section is the Current version.
     """
 
     LINK_ATTRIBUTES = {
@@ -654,7 +654,7 @@ class OpeningCutsceneParser(HTMLParser):
 
         if heading == "cutscenes":
             # Current / Previous / Old are tab panels in DOM order. Capture the
-            # whole section and let the caller use only its first MP4 link.
+            # whole section and let the caller use only its first video link.
             self.active_section = "current"
             self.active_section_level = level
             self.seen_sections.add("current")
@@ -691,7 +691,7 @@ class OpeningCutsceneParser(HTMLParser):
                 else [value]
             )
             for candidate in candidates:
-                if ".mp4" in candidate.casefold():
+                if re.search(r"\.(?:mp4|webm|mov)(?:/|[?#]|$)", candidate, flags=re.IGNORECASE):
                     target = self.links[self.active_section]
                     if candidate not in target:
                         target.append(candidate)
@@ -703,7 +703,7 @@ def _article_file_redirect(raw_url: str, article_url: str) -> tuple[str | None, 
     parsed = urlsplit(absolute)
     path = unquote(parsed.path)
 
-    if ".mp4" not in path.casefold():
+    if not re.search(r"\.(?:mp4|webm|mov)(?:/|$)", path, flags=re.IGNORECASE):
         return None, None
 
     if "/wiki/file:" in path.casefold():
@@ -715,7 +715,7 @@ def _article_file_redirect(raw_url: str, article_url: str) -> tuple[str | None, 
     else:
         return absolute, None
 
-    filename_match = re.search(r"([^/]+\.mp4)", filename, flags=re.IGNORECASE)
+    filename_match = re.search(r"([^/]+\.(?:mp4|webm|mov))", filename, flags=re.IGNORECASE)
     if not filename_match:
         return None, None
     filename = filename_match.group(1)
@@ -753,7 +753,7 @@ def _resolve_article_cutscene_link(
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         final_url = str(getattr(driver, "current_url", "") or "")
-        if ".mp4" in urlsplit(final_url).path.casefold():
+        if re.search(r"\.(?:mp4|webm|mov)(?:/|$)", urlsplit(final_url).path, flags=re.IGNORECASE):
             return final_url
         time.sleep(0.2)
     return None
@@ -765,8 +765,8 @@ def _cutscene_revision_timestamp(url: str) -> int:
 
 
 def _cutscene_label_from_url(url: str) -> str:
-    match = re.search(r"([^/]+\.mp4)", unquote(urlsplit(url).path), flags=re.IGNORECASE)
-    return match.group(1)[:-4] if match else "Article_Opening_Cutscene"
+    match = re.search(r"([^/]+\.(?:mp4|webm|mov))", unquote(urlsplit(url).path), flags=re.IGNORECASE)
+    return re.sub(r"\.(?:mp4|webm|mov)$", "", match.group(1), flags=re.IGNORECASE) if match else "Article_Opening_Cutscene"
 
 
 def fetch_article_cutscene_fallbacks(
