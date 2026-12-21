@@ -613,6 +613,7 @@ class OpeningCutsceneParser(HTMLParser):
         self.heading_parts: list[str] = []
         self.active_section: str | None = None
         self.active_section_level: int | None = None
+        self.seen_sections: set[str] = set()
         self.links: dict[str, list[str]] = {
             "current": [],
             "opening": [],
@@ -648,9 +649,11 @@ class OpeningCutsceneParser(HTMLParser):
         if "currentcutscene" in heading:
             self.active_section = "current"
             self.active_section_level = level
+            self.seen_sections.add("current")
         elif "openingcutscene" in heading:
             self.active_section = "opening"
             self.active_section_level = level
+            self.seen_sections.add("opening")
         elif (
             self.active_section is not None
             and self.active_section_level is not None
@@ -817,9 +820,7 @@ def fetch_article_cutscene_fallbacks(
                         )
                     )
                     elapsed = time.monotonic() - started
-                    has_section_heading = (
-                        "current cutscene" in body or "opening cutscene" in body
-                    )
+                    has_section_heading = bool(parser.seen_sections)
                     if (
                         not challenge
                         and not has_section_heading
