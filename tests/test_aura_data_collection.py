@@ -1,9 +1,10 @@
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
-from tools.aura_data_collection import add_record
+from tools.aura_data_collection import add_record, export_collection
 
 
 class AuraDataCollectionTests(unittest.TestCase):
@@ -69,6 +70,91 @@ class AuraDataCollectionTests(unittest.TestCase):
             image.write_bytes(b"image")
             with self.assertRaises(ValueError):
                 add_record(image, image, "Same Image", 1000, Path(temporary) / "data")
+
+    def test_exports_catalog_and_referenced_images_as_portable_zip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            star = root / "star.png"
+            context = root / "context.png"
+            star.write_bytes(b"star-image")
+            context.write_bytes(b"context-image")
+            collection = root / "collection"
+            add_record(
+                star,
+                context,
+                "Export Test Aura",
+                123456,
+                collection,
+                native_biome="HELL",
+                biome_exclusive=True,
+                notes="Export test",
+            )
+
+            archive_path = root / "export.zip"
+            result = export_collection(collection, archive_path)
+
+            self.assertEqual(result["record_count"], 1)
+            self.assertEqual(result["image_count"], 2)
+            self.assertEqual(result["archive_path"], archive_path)
+            with zipfile.ZipFile(archive_path, "r") as archive:
+                self.assertEqual(
+                    set(archive.namelist()),
+                    {
+                        "aura_data.json",
+                        "images/export-test-aura-star.png",
+                        "images/export-test-aura-context.png",
+                    },
+                )
+                payload = json.loads(
+                    archive.read("aura_data.json").decode("utf-8")
+                )
+                record = payload["records"][0]
+                self.assertEqual(record["star_image"], "images/export-test-aura-star.png")
+                self.assertEqual(
+                    record["full_context_image"],
+                    "images/export-test-aura-context.png",
+                )
+                self.assertEqual(
+                    archive.read(record["star_image"]),
+                    b"star-image",
+                )
+                self.assertEqual(
+                    archive.read(record["full_context_image"]),
+                    b"context-image",
+                )
+
+    def test_export_rejects_missing_or_unsafe_referenced_images(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            collection = root / "collection"
+            collection.mkdir()
+            (collection / "images").mkdir()
+            catalog = {
+                "schema_version": 1,
+                "records": [{
+                    "name": "Unsafe Aura",
+                    "star_image": "../outside.png",
+                    "full_context_image": "images/context.png",
+                }],
+            }
+            (collection / "aura_data.json").write_text(
+                json.dumps(catalog),
+                encoding="utf-8",
+            )
+            with self.assertRaises(RuntimeError):
+                export_collection(collection, root / "unsafe.zip")
+            self.assertFalse((root / "unsafe.zip").exists())
+
+    def test_export_rejects_an_empty_collection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            collection = Path(temporary) / "collection"
+            collection.mkdir()
+            (collection / "aura_data.json").write_text(
+                json.dumps({"schema_version": 1, "records": []}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                export_collection(collection, Path(temporary) / "empty.zip")
 
 
 if __name__ == "__main__":

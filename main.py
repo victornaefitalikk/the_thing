@@ -77,7 +77,10 @@ from PySide6.QtWidgets import (
 )
 
 from aura_recognition import AuraReferenceLibrary
-from tools.aura_data_collection import add_record as save_aura_data_record
+from tools.aura_data_collection import (
+    add_record as save_aura_data_record,
+    export_collection as export_aura_data_collection,
+)
 from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
@@ -5251,6 +5254,50 @@ class JaneWindow(QMainWindow):
             "Stored separately; recognition references were not changed."
         )
 
+    def export_collected_aura_data(self):
+        """Export the temporary aura catalog and its referenced images as ZIP."""
+        downloads = Path.home() / "Downloads"
+        initial_directory = downloads if downloads.is_dir() else Path.home()
+        suggested_path = initial_directory / "jane_aura_data_collection.zip"
+        archive_path, _selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Export collected aura data",
+            str(suggested_path),
+            "ZIP archives (*.zip)",
+        )
+        if not archive_path:
+            return
+
+        destination = Path(archive_path).expanduser()
+        if destination.suffix.casefold() != ".zip":
+            destination = destination.with_suffix(".zip")
+
+        collection_dir = BASE_DIR / "assets" / "aura_data_collection"
+        try:
+            result = export_aura_data_collection(
+                collection_dir,
+                destination,
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                "Aura data export failed",
+                f"Could not export the collected aura data.\\n\\n{exc}",
+            )
+            return
+
+        message = (
+            f"Exported {result['record_count']} aura records and "
+            f"{result['image_count']} referenced images to:\\n"
+            f"{result['archive_path']}"
+        )
+        self._set_aura_library_status(message.replace("\\n", "\n"))
+        QMessageBox.information(
+            self,
+            "Aura data exported",
+            message.replace("\\n", "\n"),
+        )
+
     def _choose_aura_collection_image(self, path_input, title):
         image_path, _selected_filter = QFileDialog.getOpenFileName(
             self,
@@ -8227,6 +8274,22 @@ class JaneWindow(QMainWindow):
         add_aura_note.setObjectName("SmallMuted")
         add_aura_note.setWordWrap(True)
 
+        export_aura_data_button = MotionButton("Export aura data (.zip)")
+        export_aura_data_button.setObjectName("SecondaryButton")
+        export_aura_data_button.set_motion_icon_size(16)
+        export_aura_data_button.setFixedWidth(250)
+        export_aura_data_button.setMinimumHeight(44)
+        export_aura_data_button.clicked.connect(
+            self.export_collected_aura_data
+        )
+
+        export_aura_data_note = QLabel(
+            "Export the catalog and all referenced star/context images "
+            "together in one portable ZIP archive."
+        )
+        export_aura_data_note.setObjectName("SmallMuted")
+        export_aura_data_note.setWordWrap(True)
+
         import_cutscene_button = MotionButton("Import local videos")
         import_cutscene_button.setObjectName("SecondaryButton")
         import_cutscene_button.set_motion_icon_size(16)
@@ -8455,6 +8518,8 @@ class JaneWindow(QMainWindow):
         card_layout.addSpacing(4)
         card_layout.addWidget(add_aura_button, 0, Qt.AlignLeft)
         card_layout.addWidget(add_aura_note)
+        card_layout.addWidget(export_aura_data_button, 0, Qt.AlignLeft)
+        card_layout.addWidget(export_aura_data_note)
         card_layout.addWidget(import_cutscene_button, 0, Qt.AlignLeft)
         card_layout.addWidget(import_cutscene_note)
         card_layout.addWidget(self.aura_library_status_label)

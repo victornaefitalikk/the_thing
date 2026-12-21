@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from tools.add_custom_aura_reference import parse_rarity_denominator
 from tools.biome_detection import BIOME_NAMES
@@ -132,4 +133,98 @@ def add_record(
         "star_path": star_output,
         "context_path": context_output,
         "record_count": len(records),
+    }
+
+
+
+def export_collection(
+    collection_dir: str | Path = DEFAULT_COLLECTION,
+    archive_path: str | Path | None = None,
+) -> dict:
+    """Export the catalog and every image it references into a portable ZIP.
+
+    The archive keeps the same relative layout as the live collection:
+    aura_data.json at its root and referenced files under images/.
+    """
+    if archive_path is None:
+        raise ValueError("Choose a destination ZIP file.")
+
+    root = Path(collection_dir).expanduser().resolve()
+    catalog_path = (root / "aura_data.json").resolve()
+    try:
+        catalog_path.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError("The aura catalog must be inside the collection folder.") from exc
+    if not catalog_path.is_file():
+        raise FileNotFoundError("No aura data catalog has been created yet.")
+
+    records = _read_records(catalog_path)
+    if not records:
+        raise ValueError("There is no collected aura data to export yet.")
+
+    destination = Path(archive_path).expanduser()
+    if destination.suffix.casefold() != ".zip":
+        raise ValueError("The export destination must use the .zip extension.")
+    if destination.resolve() == catalog_path:
+        raise ValueError("The export archive cannot replace the aura catalog.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    referenced_images: dict[str, Path] = {}
+    for record_index, record in enumerate(records, start=1):
+        for field_name in ("star_image", "full_context_image"):
+            relative_value = str(record.get(field_name) or "").strip()
+            if not relative_value:
+                raise RuntimeError(
+                    f"Aura record {record_index} is missing its {field_name} path."
+                )
+
+            posix_path = PurePosixPath(relative_value.replace("\\\\", "/"))
+            windows_path = PureWindowsPath(relative_value)
+            if (
+                posix_path.is_absolute()
+                or windows_path.is_absolute()
+                or windows_path.drive
+                or not posix_path.parts
+                or ".." in posix_path.parts
+            ):
+                raise RuntimeError(
+                    f"Aura record {record_index} contains an unsafe image path."
+                )
+
+            image_path = (root / Path(*posix_path.parts)).resolve()
+            try:
+                image_path.relative_to(root)
+            except ValueError as exc:
+                raise RuntimeError(
+                    f"Aura record {record_index} references an image outside "
+                    "the collection folder."
+                ) from exc
+            if not image_path.is_file():
+                raise FileNotFoundError(
+                    f"An image referenced by aura record {record_index} "
+                    f"could not be found: {relative_value}"
+                )
+            archive_name = PurePosixPath(*posix_path.parts).as_posix()
+            referenced_images[archive_name] = image_path
+
+    temporary_archive = destination.with_name(destination.name + ".tmp")
+    try:
+        with zipfile.ZipFile(
+            temporary_archive,
+            mode="w",
+            compression=zipfile.ZIP_DEFLATED,
+            compresslevel=6,
+        ) as archive:
+            archive.write(catalog_path, arcname="aura_data.json")
+            for archive_name, image_path in sorted(referenced_images.items()):
+                archive.write(image_path, arcname=archive_name)
+        temporary_archive.replace(destination)
+    except Exception:
+        temporary_archive.unlink(missing_ok=True)
+        raise
+
+    return {
+        "archive_path": destination,
+        "record_count": len(records),
+        "image_count": len(referenced_images),
     }
