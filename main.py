@@ -5371,11 +5371,13 @@ class JaneWindow(QMainWindow):
         detail_panel.setSpacing(9)
         detail_title = QLabel("Select an aura")
         detail_title.setObjectName("CardTitle")
+        detail_title.setTextFormat(Qt.TextFormat.PlainText)
         detail_title.setWordWrap(True)
         detail_panel.addWidget(detail_title)
 
         detail_text = QLabel("Choose an entry on the left to inspect its data.")
         detail_text.setObjectName("Muted")
+        detail_text.setTextFormat(Qt.TextFormat.PlainText)
         detail_text.setWordWrap(True)
         detail_text.setAlignment(Qt.AlignmentFlag.AlignTop)
         detail_panel.addWidget(detail_text)
@@ -5425,7 +5427,7 @@ class JaneWindow(QMainWindow):
                 return
             label.setPixmap(
                 pixmap.scaled(
-                    label.size(),
+                    QSize(210, 150),
                     Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation,
                 )
