@@ -1,0 +1,2 @@
+# Optional dependency for download_cutscenes.py (not needed to run Jane)
+selenium>=4.27,<5
