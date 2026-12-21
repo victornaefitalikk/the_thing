@@ -355,11 +355,11 @@ def create_browser(browser_name: str):
 def wait_for_fandom_verification(driver, context: str) -> None:
     """Pause until a visible Fandom/Cloudflare human-verification page is cleared.
 
-    This is intentionally not time-limited: timing out here caused the caller
-    to treat a verification page as a missing article and silently skip it.
-    Press Ctrl+C in the terminal to cancel the build while verification is open.
+    This wait is intentionally not time-limited. Previously, the short article
+    timeout let the builder mistake a verification screen for a missing page.
+    Press Ctrl+C in the terminal to cancel while the browser is waiting.
     """
-    script = r\"\"\"
+    script = r"""
         const title = (document.title || "").toLowerCase();
         const body = (document.body?.innerText || "").toLowerCase().slice(0, 5000);
         const url = (location.href || "").toLowerCase();
@@ -374,17 +374,25 @@ def wait_for_fandom_verification(driver, context: str) -> None:
             "additional verification is required",
             "attention required! | cloudflare"
         ];
+        const isVisible = element => {
+            if (!element) return false;
+            const style = window.getComputedStyle(element);
+            return style.display !== "none" &&
+                   style.visibility !== "hidden" &&
+                   element.getClientRects().length > 0;
+        };
         const challengeFrame = Array.from(document.querySelectorAll("iframe"))
             .some(frame => {
                 const value = ((frame.title || "") + " " + (frame.src || "")).toLowerCase();
-                return value.includes("challenge") ||
-                       value.includes("turnstile") ||
-                       value.includes("captcha");
+                return isVisible(frame) &&
+                       (value.includes("challenge") ||
+                        value.includes("turnstile") ||
+                        value.includes("captcha"));
             });
-        const challengeElement = Boolean(document.querySelector(
+        const challengeElement = Array.from(document.querySelectorAll(
             "#challenge-form, .cf-challenge, [data-testid='challenge-page'], " +
             "[aria-label*='verification' i]"
-        ));
+        )).some(isVisible);
         return {
             active: phrases.some(phrase => title.includes(phrase) || body.includes(phrase)) ||
                     url.includes("/cdn-cgi/challenge") ||
@@ -392,7 +400,7 @@ def wait_for_fandom_verification(driver, context: str) -> None:
             title: document.title || "(loading page)",
             url: location.href || ""
         };
-    \"\"
+    """
     waiting = False
     consecutive_errors = 0
     while True:
