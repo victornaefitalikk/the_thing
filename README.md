@@ -20,7 +20,7 @@ py main.py
 
 ## Scan cutscenes for star snapshots
 
-The cutscene script no longer assumes the star appears at 5 seconds. It scans each MP4's timeline, samples frames every **0.20 seconds**, and runs the same star-shape detector used by Jane (`tools/star_detection.py`). It saves only the highest-scoring frame that passes the detector threshold as a PNG. If no sampled frame contains a detectable centered star, it records `NO_STAR` and does not save an image for that video.
+The cutscene script no longer assumes the star appears at 5 seconds. It scans each MP4's timeline, samples frames every **0.50 seconds** by default, and runs the same star-shape detector used by Jane (`tools/star_detection.py`). It saves only the highest-scoring frame that passes the detector threshold as a PNG. If no sampled frame contains a detectable centered star, it records `NO_STAR` and does not save an image for that video.
 
 Install the optional dependencies once:
 
@@ -41,12 +41,12 @@ PNG snapshots are saved in `cutscene_snapshots`. The same folder contains `star_
 Useful adjustments:
 
 ```powershell
-py download_cutscenes.py --browser librewolf --sample-interval 0.10
+py download_cutscenes.py --browser librewolf --sample-interval 0.25
 py download_cutscenes.py --browser librewolf --min-score 0.42
 py download_cutscenes.py --browser librewolf --force
 ```
 
-A smaller sample interval checks more frames but takes longer. A lower score is more permissive and can increase false positives; a higher score is stricter and can miss faint or unusual stars. The detector is based on star-like shape, size, and central placement, so unusual cutscene effects may still need manual review. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its existing profile.
+The default 0.50-second interval is a faster compromise; use a smaller sample interval to check more frames at the cost of speed. Detection runs on a resized copy (up to 960 pixels on its longest side), while the saved PNG keeps the original resolution. A lower score is more permissive and can increase false positives; a higher score is stricter and can miss faint or unusual stars. The detector is based on star-like shape, size, and central placement, so unusual cutscene effects may still need manual review. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its existing profile.
 
 
 ## Current features
