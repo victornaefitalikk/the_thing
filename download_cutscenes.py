@@ -99,8 +99,8 @@ def find_librewolf_binary() -> Path | None:
         return Path(found)
 
     candidates = [
-        Path(os.environ.get("PROGRAMFILES", r"C:\\Program Files")) / "LibreWolf" / "librewolf.exe",
-        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\\Program Files (x86)")) / "LibreWolf" / "librewolf.exe",
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "LibreWolf" / "librewolf.exe",
+        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "LibreWolf" / "librewolf.exe",
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "LibreWolf" / "librewolf.exe",
         Path(os.environ.get("LOCALAPPDATA", "")) / "LibreWolf" / "librewolf.exe",
     ]
@@ -292,6 +292,38 @@ def wait_for_cloudflare(driver, timeout: int) -> None:
         "The direct MP4 page did not become ready in time. "
         "The browser will stay open so you can inspect the page or complete verification."
     )
+
+
+def wait_for_download(destination: Path, timeout: int) -> int:
+    """Wait until the browser has finished writing a non-empty download."""
+    deadline = time.monotonic() + timeout
+    last_size = -1
+    stable_checks = 0
+
+    while time.monotonic() < deadline:
+        partials = (
+            list(OUTPUT_DIR.glob(destination.name + "*.part"))
+            + list(OUTPUT_DIR.glob(destination.name + "*.crdownload"))
+            + list(OUTPUT_DIR.glob(destination.name + "*.tmp"))
+        )
+
+        if destination.is_file() and not partials:
+            try:
+                current_size = destination.stat().st_size
+            except OSError:
+                current_size = 0
+
+            if current_size > 0 and current_size == last_size:
+                stable_checks += 1
+                if stable_checks >= 3:
+                    return current_size
+            else:
+                stable_checks = 0
+                last_size = current_size
+
+        time.sleep(1)
+
+    raise TimeoutError(f"Timed out waiting for {destination.name}")
 
 
 def browser_download(
