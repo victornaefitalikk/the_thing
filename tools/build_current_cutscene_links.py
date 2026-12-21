@@ -1049,6 +1049,7 @@ def build(args) -> int:
             # silently replaced by a parser's first-link guess.
             if filename_match and filename_match.get("selection_method") == "manual_override":
                 final_selected.append(filename_match)
+                article_resolved_names.add(aura_key)
                 continue
 
             if fallback_url:
