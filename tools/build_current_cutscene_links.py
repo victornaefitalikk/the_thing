@@ -875,6 +875,7 @@ def fetch_article_cutscene_fallbacks(
                         continue
 
                     section_resolved: list[str] = []
+                    section_url_keys: set[tuple[str, str]] = set()
                     for raw_link in raw_links:
                         url = _resolve_article_cutscene_link(
                             driver,
@@ -882,7 +883,12 @@ def fetch_article_cutscene_fallbacks(
                             article_url,
                             min(8.0, timeout),
                         )
-                        if url and url not in section_resolved:
+                        if not url:
+                            continue
+                        parsed_url = urlsplit(url)
+                        url_key = (parsed_url.netloc.casefold(), parsed_url.path.casefold())
+                        if url_key not in section_url_keys:
+                            section_url_keys.add(url_key)
                             section_resolved.append(url)
 
                     if len(section_resolved) == 1:
