@@ -603,7 +603,7 @@ class OpeningCutsceneParser(HTMLParser):
 
     LINK_ATTRIBUTES = {
         "href", "src", "data-src", "data-video", "data-video-url",
-        "data-url", "data-file", "content",
+        "data-url", "data-file", "content", "srcset",
     }
 
     def __init__(self) -> None:
@@ -828,50 +828,61 @@ def fetch_article_cutscene_fallbacks(
                         break
                     time.sleep(0.35)
 
-                section = "current" if parser.links["current"] else "opening"
-                raw_links = parser.links[section]
-                if not raw_links:
-                    result["status"] = "not_found"
-                    results[aura_key] = result
-                    print(
-                        f"[{index}/{len(auras)}] {aura['name']}: no cutscene link found",
-                        flush=True,
-                    )
-                    continue
-
                 resolved: list[str] = []
-                for raw_link in raw_links:
-                    url = _resolve_article_cutscene_link(
-                        driver,
-                        raw_link,
-                        article_url,
-                        min(8.0, timeout),
-                    )
-                    if url and url not in resolved:
-                        resolved.append(url)
+                resolved_section: str | None = None
+                ambiguous_section: str | None = None
 
-                if len(resolved) == 1:
+                # Prefer Current Cutscene. If it has no usable file link, fall
+                # back to the Opening Cutscene section lower on the article.
+                for section in ("current", "opening"):
+                    raw_links = parser.links[section]
+                    if not raw_links:
+                        continue
+
+                    section_resolved: list[str] = []
+                    for raw_link in raw_links:
+                        url = _resolve_article_cutscene_link(
+                            driver,
+                            raw_link,
+                            article_url,
+                            min(8.0, timeout),
+                        )
+                        if url and url not in section_resolved:
+                            section_resolved.append(url)
+
+                    if len(section_resolved) == 1:
+                        resolved = section_resolved
+                        resolved_section = section
+                        break
+                    if len(section_resolved) > 1:
+                        resolved = section_resolved
+                        ambiguous_section = section
+                        break
+                    # A section existed, but did not resolve to a direct MP4.
+                    # Continue to Opening Cutscene if this was Current Cutscene.
+
+                if len(resolved) == 1 and resolved_section:
                     result.update({
                         "status": (
                             "matched_current_cutscene"
-                            if section == "current"
+                            if resolved_section == "current"
                             else "matched_opening_cutscene"
                         ),
-                        "section": section,
+                        "section": resolved_section,
                         "url": resolved[0],
                     })
-                elif len(resolved) > 1:
+                elif len(resolved) > 1 and ambiguous_section:
                     result.update({
                         "status": (
                             "ambiguous_current_cutscene"
-                            if section == "current"
+                            if ambiguous_section == "current"
                             else "ambiguous_opening_cutscene"
                         ),
-                        "section": section,
+                        "section": ambiguous_section,
                         "candidate_urls": resolved,
                     })
                 else:
-                    result["status"] = "unresolved_file_link"
+                    result["status"] = "not_found"
 
                 results[aura_key] = result
                 print(
