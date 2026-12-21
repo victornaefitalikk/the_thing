@@ -108,6 +108,7 @@ class AuraTierParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.auras: list[dict] = []
+        self.seen_tiers: set[str] = set()
         self.current_tier: str | None = None
         self.tier_heading_level: int | None = None
         self.heading_tag: str | None = None
@@ -128,6 +129,17 @@ class AuraTierParser(HTMLParser):
             self.heading_tag = tag
             self.heading_level = int(tag[1])
             self.heading_parts = []
+
+        # MediaWiki/Fandom often stores the section name on a nested span ID
+        # (for example <span id="MYTHIC">), not only as heading text.
+        raw_id = unquote(str(attrs_dict.get("id") or "")).replace("_", " ")
+        id_tier = tier_from_heading(raw_id) if raw_id else None
+        if id_tier:
+            self.current_tier = id_tier
+            self.tier_heading_level = self.heading_level or 3
+            self.seen_tiers.add(id_tier)
+
+        if re.fullmatch(r"h[1-6]", tag):
             return
 
         if tag == "a":
@@ -179,6 +191,7 @@ class AuraTierParser(HTMLParser):
         if tier:
             self.current_tier = tier
             self.tier_heading_level = level
+            self.seen_tiers.add(tier)
         elif (
             self.current_tier is not None
             and self.tier_heading_level is not None
@@ -294,8 +307,8 @@ def fetch_page(url: str, timeout: float, browser_name: str) -> str:
     driver = None
     try:
         driver, selected_browser = create_browser(browser_name)
-        print(f"Opening the aura index in {selected_browser}...")
-        print("If Fandom displays a verification page, complete it in the browser window.")
+        print(f"Opening {url} in {selected_browser}...", flush=True)
+        print("If Fandom displays a verification page, complete it in the browser window.", flush=True)
 
         try:
             driver.get(url)
@@ -310,11 +323,12 @@ def fetch_page(url: str, timeout: float, browser_name: str) -> str:
                 html = driver.page_source or ""
                 parser = AuraTierParser()
                 parser.feed(html)
-                found = {item["tier"] for item in parser.auras}
+                found = parser.seen_tiers
                 if all(tier in found for tier in TARGET_TIERS):
                     if len(html.encode("utf-8", errors="replace")) > MAX_PAGE_BYTES:
                         raise ValueError(f"Wiki page exceeded {MAX_PAGE_BYTES:,} bytes.")
-                    print(f"Fandom page loaded; found all {len(TARGET_TIERS)} requested tier sections.")
+                    counts = {tier: sum(1 for item in parser.auras if item["tier"] == tier) for tier in TARGET_TIERS}
+                    print(f"Fandom page loaded; detected tier sections. Aura links by tier: {counts}", flush=True)
                     return html
 
                 title = driver.title or "(loading page)"
@@ -337,7 +351,7 @@ def fetch_page(url: str, timeout: float, browser_name: str) -> str:
                     message = f"Waiting for the aura sections to render (found: {present})."
 
                 if message != last_message:
-                    print(message)
+                    print(message, flush=True)
                     last_message = message
             except ValueError:
                 raise
@@ -354,7 +368,9 @@ def fetch_page(url: str, timeout: float, browser_name: str) -> str:
             title = "(browser unavailable)"
         raise RuntimeError(
             f"Fandom did not expose all five requested aura sections within {timeout:.0f} seconds "
-            f"(browser title: {title}). No output files were replaced."
+            f"(browser title: {title}; current URL: {getattr(driver, 'current_url', '(unknown)')}). "
+            "No output files were replaced. Check whether the browser shows a verification page "
+            "or whether it was redirected away from the Auras article."
         )
     finally:
         if driver is not None:
