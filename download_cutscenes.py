@@ -217,7 +217,7 @@ def browser_download(driver, url: str, destination: Path, timeout: int) -> int:
 
         fetch(url, {
             method: "GET",
-            credentials: "include",
+            credentials: "omit",
             cache: "no-store",
             referrer: "https://sol-rng.fandom.com/",
             referrerPolicy: "strict-origin-when-cross-origin"
@@ -327,6 +327,13 @@ def main() -> int:
         if destination.is_file() and destination.stat().st_size > 0 and not args.force:
             already_have += 1
         else:
+            if args.force and destination.exists():
+                try:
+                    destination.unlink()
+                except OSError as error:
+                    print(f"[WARN] Could not remove old {destination.name}: {error}")
+                    already_have += 1
+                    continue
             pending.append((url, destination))
 
     print(f"Found {len(urls)} unique cutscene links.")
