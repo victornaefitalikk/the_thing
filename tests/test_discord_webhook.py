@@ -8,6 +8,7 @@ from tools.discord_webhook import (
     build_aura_embed,
     build_biome_embed,
     build_multipart_body,
+    normalize_current_server_url,
     normalize_discord_webhook_url,
     normalize_private_server_url,
     parse_wiki_aura_page,
@@ -132,6 +133,44 @@ class DiscordWebhookTests(unittest.TestCase):
             embed["fields"][0]["value"],
             f"[Join the server]({url})",
         )
+
+    def test_current_server_link_is_a_clickable_embed_field(self):
+        url = (
+            "https://www.roblox.com/games/start?placeId=12345"
+            "&gameInstanceId=12345678-1234-5678-9abc-1234567890ab"
+        )
+        embed = build_biome_embed("RAINY", current_server_url=url)
+        self.assertEqual(
+            embed["fields"][0]["name"],
+            "Current server · best effort",
+        )
+        self.assertEqual(
+            embed["fields"][0]["value"],
+            f"[Try joining this server]({url})",
+        )
+
+    def test_current_server_link_falls_back_to_manual_private_invite(self):
+        private_url = "https://www.roblox.com/share?code=abc123&type=Server"
+        embed = build_biome_embed("RAINY", private_server_url=private_url)
+        self.assertEqual(embed["fields"][0]["name"], "Private server")
+        self.assertIn(private_url, embed["fields"][0]["value"])
+
+    def test_current_server_url_accepts_only_roblox_instance_links(self):
+        valid = (
+            "https://www.roblox.com/games/start?placeId=12345"
+            "&gameInstanceId=12345678-1234-5678-9abc-1234567890ab"
+        )
+        self.assertEqual(normalize_current_server_url(valid), valid)
+        self.assertEqual(normalize_current_server_url(""), "")
+        for invalid in (
+            "http://www.roblox.com/games/start?placeId=12345&gameInstanceId=12345678-1234-5678-9abc-1234567890ab",
+            "https://evil.example/games/start?placeId=12345&gameInstanceId=12345678-1234-5678-9abc-1234567890ab",
+            "https://www.roblox.com/games/start?placeId=abc&gameInstanceId=12345678-1234-5678-9abc-1234567890ab",
+            "https://www.roblox.com/games/start?placeId=12345&gameInstanceId=not-a-job-id",
+        ):
+            with self.subTest(url=invalid):
+                with self.assertRaises(ValueError):
+                    normalize_current_server_url(invalid)
 
     def test_private_server_url_accepts_only_roblox_private_server_links(self):
         share = "https://www.roblox.com/share?code=abc123&type=Server"

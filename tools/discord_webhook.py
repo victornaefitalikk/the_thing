@@ -166,6 +166,52 @@ def unprotect_webhook_secret(stored_value: str) -> str:
     return normalize_discord_webhook_url(decrypted)
 
 
+def normalize_current_server_url(value: str) -> str:
+    """Accept Roblox's legacy PlaceId + JobId server-instance join URL."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+
+    try:
+        parsed = urlsplit(text)
+        port = parsed.port
+        query = parse_qs(parsed.query)
+    except ValueError as exc:
+        raise ValueError("That Roblox current-server link is not valid.") from exc
+
+    host = (parsed.hostname or "").casefold()
+    if (
+        parsed.scheme != "https"
+        or host not in {"roblox.com", "www.roblox.com"}
+        or port not in (None, 443)
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or parsed.path.rstrip("/").casefold() != "/games/start"
+    ):
+        raise ValueError("Use a Roblox HTTPS game-start server link.")
+
+    place_id = query.get("placeId", [""])[0].strip()
+    job_id = query.get("gameInstanceId", [""])[0].strip()
+    if (
+        not place_id.isdigit()
+        or int(place_id) <= 0
+        or not re.fullmatch(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+            r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+            job_id,
+        )
+    ):
+        raise ValueError("The Roblox link is missing a valid Place ID or Job ID.")
+
+    from urllib.parse import urlencode
+    query_string = urlencode({
+        "placeId": str(int(place_id)),
+        "gameInstanceId": job_id,
+    })
+    return urlunsplit(("https", "www.roblox.com", "/games/start", query_string, ""))
+
+
 def normalize_private_server_url(value: str) -> str:
     """Accept only HTTPS Roblox private-server invite/share links."""
     text = str(value or "").strip()
@@ -322,6 +368,7 @@ def build_biome_embed(
     app_icon_attached: bool = False,
     biome_icon_attached: bool = False,
     private_server_url: str | None = None,
+    current_server_url: str | None = None,
     timestamp: str | None = None,
 ) -> dict:
     """Build a biome alert with Jane's icon in Discord's upper-right thumbnail."""
@@ -357,13 +404,21 @@ def build_biome_embed(
     if wiki_image:
         embed["image"] = {"url": wiki_image}
 
-    server_url = normalize_private_server_url(private_server_url or "")
-    if server_url:
+    live_server_url = normalize_current_server_url(current_server_url or "")
+    if live_server_url:
         embed["fields"] = [{
-            "name": "Private server",
-            "value": f"[Join the server]({server_url})",
+            "name": "Current server · best effort",
+            "value": f"[Try joining this server]({live_server_url})",
             "inline": False,
         }]
+    else:
+        server_url = normalize_private_server_url(private_server_url or "")
+        if server_url:
+            embed["fields"] = [{
+                "name": "Private server",
+                "value": f"[Join the server]({server_url})",
+                "inline": False,
+            }]
     return embed
 
 
@@ -864,8 +919,9 @@ def send_biome_notification(
     *,
     mention: str | None = None,
     private_server_url: str | None = None,
+    current_server_url: str | None = None,
 ) -> dict:
-    """Post a biome alert with optional ping and private-server join link."""
+    """Post a biome alert with optional ping and current-server link."""
     name = str(biome_name or "UNKNOWN").strip().upper()
     if name == "NORMAL" or name not in BIOME_NAMES:
         return {"biome": name or "UNKNOWN", "skipped": True}
@@ -877,6 +933,7 @@ def send_biome_notification(
         metadata,
         app_icon_attached=bool(app_icon),
         private_server_url=private_server_url,
+        current_server_url=current_server_url,
     )
     payload = {"embeds": [embed]}
     mention_text = _clean_text(mention or "", 160)
@@ -898,7 +955,14 @@ def send_biome_notification(
         "app_icon_attached": bool(app_icon),
         "biome_icon_attached": True,
         "mention_included": bool(mention_text),
-        "private_server_included": bool(embed.get("fields")),
+        "private_server_included": bool(
+            embed.get("fields")
+            and embed["fields"][0].get("name") == "Private server"
+        ),
+        "current_server_included": bool(
+            embed.get("fields")
+            and embed["fields"][0].get("name") == "Current server · best effort"
+        ),
     }
 
 

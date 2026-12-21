@@ -95,6 +95,10 @@ from tools.chromatic_detection import (
 )
 from tools.auto_updater import check_for_update, format_data_size
 from tools.monitor_capture import LatestFrameCaptureWorker
+from tools.roblox_server import (
+    RobloxServerLogWatcher,
+    build_current_server_join_url,
+)
 from tools.discord_webhook import (
     normalize_discord_webhook_url,
     normalize_private_server_url,
@@ -3229,6 +3233,8 @@ class JaneWindow(QMainWindow):
         self.roll_template = load_roll_button_template()
         self.monitoring_active = False
         self.roblox_window_handle = None
+        self._roblox_server_watcher = RobloxServerLogWatcher()
+        self._current_roblox_server = None
         self._roll_button_visible = False
         self._roll_match_hits = 0
         self._roll_match_misses = 0
@@ -4654,6 +4660,15 @@ class JaneWindow(QMainWindow):
         private_server_url = self.user_settings.value(
             "discord/private_server_url", "", type=str
         ).strip()
+        auto_current_server = (
+            hasattr(self, "auto_current_server_link_checkbox")
+            and self.auto_current_server_link_checkbox.isChecked()
+        )
+        current_server_url = (
+            build_current_server_join_url(self._current_roblox_server)
+            if auto_current_server and self._current_roblox_server
+            else ""
+        )
         self._start_discord_background_task(
             "biome",
             lambda: send_biome_notification(
@@ -4661,6 +4676,7 @@ class JaneWindow(QMainWindow):
                 name,
                 mention=mention,
                 private_server_url=private_server_url,
+                current_server_url=current_server_url,
             ),
         )
 
@@ -6335,6 +6351,11 @@ class JaneWindow(QMainWindow):
         else:
             self.user_settings.remove("discord/private_server_url")
 
+        self.user_settings.setValue(
+            "discord/auto_current_server_link",
+            self.auto_current_server_link_checkbox.isChecked(),
+        )
+
         for biome_name, field in self.biome_mention_inputs.items():
             setting_key = (
                 "discord/biome_mentions/"
@@ -6610,6 +6631,40 @@ class JaneWindow(QMainWindow):
             animate=previous_state is not None and previous_state != connected,
         )
         self._roblox_detected = connected
+
+        # Tail only the active Player log and keep the server state fresh.
+        # The watcher stores PlaceId/JobId only; it never retains server IPs.
+        self._current_roblox_server = self._roblox_server_watcher.poll(
+            is_running=connected
+        )
+        server_status_label = getattr(
+            self, "roblox_server_link_status_label", None
+        )
+        if server_status_label is not None:
+            current_server = self._current_roblox_server
+            if current_server:
+                server_status_label.setText(
+                    "Current Roblox server detected · "
+                    f"Place ID {current_server['place_id']} · "
+                    f"Job ID {current_server['job_id'][:8]}…"
+                )
+                server_status_label.setToolTip(
+                    "The server-specific Roblox join link is generated from "
+                    "this Place ID and Job ID."
+                )
+            elif connected:
+                server_status_label.setText(
+                    "Roblox is open · waiting for a confirmed game server."
+                )
+                server_status_label.setToolTip(
+                    "Jane reads the active Roblox Player log and waits for "
+                    "the network connection confirmation."
+                )
+            else:
+                server_status_label.setText(
+                    "Current server: Roblox is not detected."
+                )
+                server_status_label.setToolTip("Open Roblox to detect its server.")
 
         self.update_park_restore_button(window_handle)
         self.session_status.setText(
@@ -8340,10 +8395,33 @@ class JaneWindow(QMainWindow):
             self.user_settings.value("discord/private_server_url", "", type=str)
         )
         private_server_note = QLabel(
-            "Adds a clickable Join the server link to biome notifications."
+            "Fallback invite link. Jane uses this only when automatic "
+            "current-server detection is disabled or no live server is found."
         )
         private_server_note.setObjectName("SmallMuted")
         private_server_note.setWordWrap(True)
+
+        self.auto_current_server_link_checkbox = QCheckBox(
+            "Automatically detect and include my current Roblox server"
+        )
+        self.auto_current_server_link_checkbox.setChecked(
+            self.user_settings.value(
+                "discord/auto_current_server_link", True, type=bool
+            )
+        )
+        self.roblox_server_link_status_label = QLabel(
+            "Current server: checking Roblox logs…"
+        )
+        self.roblox_server_link_status_label.setObjectName("SmallMuted")
+        self.roblox_server_link_status_label.setWordWrap(True)
+
+        auto_server_link_note = QLabel(
+            "Jane reads the local Roblox Player log for the Place ID and Job ID. "
+            "The generated server-specific link uses Roblox's legacy instance "
+            "join format and may not be honored by Roblox every time."
+        )
+        auto_server_link_note.setObjectName("SmallMuted")
+        auto_server_link_note.setWordWrap(True)
 
         self.discord_notifications_checkbox = QCheckBox(
             "Send a Discord message whenever Jane recognizes an aura"
@@ -8505,6 +8583,9 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(private_server_title)
         card_layout.addWidget(self.discord_private_server_input)
         card_layout.addWidget(private_server_note)
+        card_layout.addWidget(self.auto_current_server_link_checkbox)
+        card_layout.addWidget(self.roblox_server_link_status_label)
+        card_layout.addWidget(auto_server_link_note)
         card_layout.addWidget(self.discord_notifications_checkbox)
         card_layout.addWidget(self.biome_notifications_checkbox)
         card_layout.addWidget(biome_mentions_title)
