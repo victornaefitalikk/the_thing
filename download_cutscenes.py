@@ -459,7 +459,7 @@ def main() -> int:
 
         wait_for_cloudflare(driver, args.cloudflare_timeout)
         waiting_for_cloudflare = False
-        print("Wiki is ready. Starting browser-based downloads...\\n")
+        print("Wiki is ready. Starting browser-based downloads...\n")
 
         for index, (url, destination) in enumerate(pending, start=1):
             try:
