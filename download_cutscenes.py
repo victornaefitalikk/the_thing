@@ -39,7 +39,7 @@ LINKS_FILE = BASE_DIR / "all_cutscene_links.txt"
 OUTPUT_DIR = BASE_DIR / "cutscene_snapshots"
 REPORT_FILE = OUTPUT_DIR / "star_scan_results.jsonl"
 
-DEFAULT_START_SECONDS = 1.5
+DEFAULT_START_SECONDS = 0.0
 DEFAULT_SAMPLE_INTERVAL = 0.20
 DEFAULT_MIN_SCORE = 0.48
 
@@ -504,6 +504,11 @@ def main() -> int:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     jobs = build_destinations(urls)
     previous = {} if args.force else load_completed_report()
+    scan_settings = {
+        "start": float(args.start),
+        "sample_interval": float(args.sample_interval),
+        "min_score": float(args.min_score),
+    }
 
     pending: list[tuple[str, Path]] = []
     skipped_star = 0
@@ -511,11 +516,15 @@ def main() -> int:
 
     for url, destination in jobs:
         old_result = previous.get(destination.name)
-        if old_result and old_result.get("status") == "NO_STAR":
+        same_settings = (
+            isinstance(old_result, dict)
+            and old_result.get("settings") == scan_settings
+        )
+        if same_settings and old_result.get("status") == "NO_STAR":
             skipped_no_star += 1
             continue
         if (
-            old_result
+            same_settings
             and old_result.get("status") == "STAR_FOUND"
             and destination.is_file()
             and destination.stat().st_size > 0
@@ -553,6 +562,14 @@ def main() -> int:
 
         for index, (url, destination) in enumerate(pending, start=1):
             print(f"[{index}/{len(pending)}] {destination.stem}")
+            if args.force and destination.exists():
+                try:
+                    destination.unlink()
+                except OSError as error:
+                    failed += 1
+                    keep_browser_open = True
+                    print(f"  ERROR: could not replace old snapshot: {error}")
+                    continue
             try:
                 result = scan_video_for_star(
                     driver,
@@ -566,6 +583,7 @@ def main() -> int:
                 report_item = {
                     "file": destination.name,
                     "url": url,
+                    "settings": scan_settings,
                     **{key: value for key, value in result.items() if key != "png"},
                 }
 
