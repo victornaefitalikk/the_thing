@@ -142,6 +142,134 @@ def add_record(
 
 
 
+
+def _safe_collection_image_path(root: Path, relative_value: str | None) -> Path | None:
+    """Resolve a catalog image path only when it stays inside the collection."""
+    value = str(relative_value or "").strip()
+    if not value:
+        return None
+    posix_path = PurePosixPath(value.replace("\\", "/"))
+    windows_path = PureWindowsPath(value)
+    if (
+        posix_path.is_absolute()
+        or windows_path.is_absolute()
+        or windows_path.drive
+        or not posix_path.parts
+        or ".." in posix_path.parts
+    ):
+        return None
+
+    resolved_root = root.resolve()
+    resolved_path = (resolved_root / Path(*posix_path.parts)).resolve()
+    try:
+        resolved_path.relative_to(resolved_root)
+    except ValueError:
+        return None
+    return resolved_path
+
+
+def _write_collection_records(catalog_path: Path, records: list[dict]) -> None:
+    """Atomically replace the collection catalog after a data change."""
+    payload = {
+        "schema_version": 1,
+        "purpose": "Temporary aura data collection; not used for recognition.",
+        "records": records,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    temporary_catalog = catalog_path.with_suffix(".json.tmp")
+    try:
+        temporary_catalog.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temporary_catalog.replace(catalog_path)
+    finally:
+        try:
+            temporary_catalog.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def list_records(collection_dir: str | Path = DEFAULT_COLLECTION) -> list[dict]:
+    """Return collected aura records with safe absolute paths for their images."""
+    root = Path(collection_dir).expanduser().resolve()
+    records = _read_records(root / "aura_data.json")
+    listed = []
+    for record in records:
+        item = dict(record)
+        item["star_path"] = _safe_collection_image_path(
+            root, item.get("star_image")
+        )
+        item["context_path"] = _safe_collection_image_path(
+            root, item.get("full_context_image")
+        )
+        listed.append(item)
+    return listed
+
+
+def delete_record(
+    collection_dir: str | Path,
+    aura_slug: str,
+) -> dict:
+    """Delete one collected aura record and only its now-unreferenced images."""
+    slug = str(aura_slug or "").strip().casefold()
+    if not slug:
+        raise ValueError("Choose an aura record to delete.")
+
+    root = Path(collection_dir).expanduser().resolve()
+    catalog_path = root / "aura_data.json"
+    if not catalog_path.is_file():
+        raise FileNotFoundError("No aura data catalog has been created yet.")
+    records = _read_records(catalog_path)
+    target_index = next(
+        (
+            index for index, item in enumerate(records)
+            if str(item.get("slug") or "").strip().casefold() == slug
+        ),
+        None,
+    )
+    if target_index is None:
+        raise KeyError("The selected aura data record no longer exists.")
+
+    target = records[target_index]
+    remaining = records[:target_index] + records[target_index + 1:]
+    _write_collection_records(catalog_path, remaining)
+
+    still_referenced = set()
+    for item in remaining:
+        for field_name in ("star_image", "full_context_image"):
+            image_path = _safe_collection_image_path(root, item.get(field_name))
+            if image_path is not None:
+                still_referenced.add(image_path)
+
+    deleted_images = 0
+    removed_paths = set()
+    for field_name in ("star_image", "full_context_image"):
+        image_path = _safe_collection_image_path(root, target.get(field_name))
+        if (
+            image_path is None
+            or image_path in still_referenced
+            or image_path in removed_paths
+        ):
+            continue
+        removed_paths.add(image_path)
+        try:
+            if image_path.is_file():
+                image_path.unlink()
+                deleted_images += 1
+        except OSError:
+            # The catalog change is already committed. Leave an undeletable
+            # image alone rather than reporting that the record still exists.
+            continue
+
+    return {
+        "name": str(target.get("name") or target.get("slug") or "Unknown aura"),
+        "slug": str(target.get("slug") or ""),
+        "record_count": len(remaining),
+        "deleted_image_count": deleted_images,
+    }
+
+
 def export_collection(
     collection_dir: str | Path = DEFAULT_COLLECTION,
     archive_path: str | Path | None = None,

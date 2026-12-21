@@ -82,7 +82,9 @@ from aura_recognition import (
 )
 from tools.aura_data_collection import (
     add_record as save_aura_data_record,
+    delete_record as delete_collected_aura_record,
     export_collection as export_aura_data_collection,
+    list_records as list_collected_aura_records,
 )
 from tools.session_detection import (
     detect_center_star_color,
@@ -5331,6 +5333,235 @@ class JaneWindow(QMainWindow):
             "Stored separately; recognition references were not changed."
         )
 
+    def manage_collected_aura_data(self):
+        """Browse the temporary aura dataset and delete selected records."""
+        collection_dir = BASE_DIR / "assets" / "aura_data_collection"
+        try:
+            records = list_collected_aura_records(collection_dir)
+        except (OSError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                "Could not read aura data",
+                f"Jane could not open the collected aura dataset.\n\n{exc}",
+            )
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Manage collected aura data")
+        dialog.setMinimumSize(760, 500)
+        layout = QVBoxLayout(dialog)
+        layout.setSpacing(12)
+
+        intro = QLabel(
+            "These are the entries in Jane's separate temporary aura dataset. "
+            "Deleting an entry does not change the active recognition library."
+        )
+        intro.setObjectName("Muted")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        content_row = QHBoxLayout()
+        content_row.setSpacing(14)
+        aura_list = QListWidget()
+        aura_list.setMinimumWidth(240)
+        aura_list.setMaximumWidth(300)
+        content_row.addWidget(aura_list)
+
+        detail_panel = QVBoxLayout()
+        detail_panel.setSpacing(9)
+        detail_title = QLabel("Select an aura")
+        detail_title.setObjectName("CardTitle")
+        detail_title.setWordWrap(True)
+        detail_panel.addWidget(detail_title)
+
+        detail_text = QLabel("Choose an entry on the left to inspect its data.")
+        detail_text.setObjectName("Muted")
+        detail_text.setWordWrap(True)
+        detail_text.setAlignment(Qt.AlignmentFlag.AlignTop)
+        detail_panel.addWidget(detail_text)
+
+        preview_row = QHBoxLayout()
+        preview_row.setSpacing(10)
+        star_preview = QLabel("Star crop\nnot available")
+        context_preview = QLabel("Full context\nnot available")
+        for preview in (star_preview, context_preview):
+            preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            preview.setMinimumSize(170, 135)
+            preview.setMaximumSize(220, 170)
+            preview.setObjectName("AuraSessionPreview")
+            preview.setWordWrap(True)
+        preview_row.addWidget(star_preview, 1)
+        preview_row.addWidget(context_preview, 1)
+        detail_panel.addLayout(preview_row)
+        detail_panel.addStretch(1)
+        content_row.addLayout(detail_panel, 1)
+        layout.addLayout(content_row, 1)
+
+        footer = QHBoxLayout()
+        count_label = QLabel()
+        count_label.setObjectName("SmallMuted")
+        footer.addWidget(count_label, 1)
+
+        delete_button = QPushButton("Delete selected")
+        delete_button.setObjectName("SecondaryButton")
+        delete_button.setMinimumHeight(38)
+        delete_button.setEnabled(False)
+        close_button = QPushButton("Close")
+        close_button.setMinimumHeight(38)
+        footer.addWidget(delete_button)
+        footer.addWidget(close_button)
+        layout.addLayout(footer)
+
+        record_by_slug = {}
+
+        def show_preview(label, image_path, fallback):
+            label.clear()
+            if image_path is None or not image_path.is_file():
+                label.setText(fallback + "\nimage missing")
+                return
+            pixmap = QPixmap(str(image_path))
+            if pixmap.isNull():
+                label.setText(fallback + "\npreview unavailable")
+                return
+            label.setPixmap(
+                pixmap.scaled(
+                    label.size(),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+
+        def refresh_list(selected_slug=None):
+            nonlocal records
+            try:
+                records = list_collected_aura_records(collection_dir)
+            except (OSError, RuntimeError, ValueError) as exc:
+                QMessageBox.warning(
+                    dialog,
+                    "Could not refresh aura data",
+                    str(exc),
+                )
+                return
+            record_by_slug.clear()
+            aura_list.clear()
+            for record in records:
+                slug = str(record.get("slug") or "")
+                name = str(record.get("name") or slug or "Unknown aura")
+                rarity = record.get("rarity")
+                try:
+                    rarity_text = f"1 in {int(rarity):,}" if rarity else "Rarity unknown"
+                except (TypeError, ValueError, OverflowError):
+                    rarity_text = "Rarity unknown"
+                item = QListWidgetItem(f"{name} · {rarity_text}")
+                item.setData(Qt.ItemDataRole.UserRole, slug)
+                item.setToolTip(name)
+                aura_list.addItem(item)
+                record_by_slug[slug.casefold()] = record
+                if selected_slug and slug.casefold() == selected_slug.casefold():
+                    aura_list.setCurrentItem(item)
+
+            count_label.setText(
+                f"{len(records)} aura record(s) in the temporary dataset"
+            )
+            if records and aura_list.currentItem() is None:
+                aura_list.setCurrentRow(0)
+            elif not records:
+                detail_title.setText("No collected auras")
+                detail_text.setText(
+                    "The dataset is empty. Use “Collect aura data” to add an entry."
+                )
+                star_preview.setText("Star crop\nnot available")
+                context_preview.setText("Full context\nnot available")
+                delete_button.setEnabled(False)
+
+        def update_details(item):
+            if item is None:
+                delete_button.setEnabled(False)
+                return
+            slug = str(item.data(Qt.ItemDataRole.UserRole) or "")
+            record = record_by_slug.get(slug.casefold())
+            if not record:
+                delete_button.setEnabled(False)
+                return
+
+            name = str(record.get("name") or slug or "Unknown aura")
+            rarity = record.get("rarity")
+            try:
+                rarity_text = f"1 in {int(rarity):,}" if rarity else "Unknown"
+            except (TypeError, ValueError, OverflowError):
+                rarity_text = "Unknown"
+            biomes = record.get("native_biomes")
+            if biomes is None:
+                biomes = [record.get("native_biome")] if record.get("native_biome") else []
+            biome_text = ", ".join(str(value) for value in biomes) or "Not specified"
+            periods = record.get("native_periods") or []
+            period_text = " / ".join(str(value).title() for value in periods) or "Not specified"
+            exclusive = record.get("biome_exclusive")
+            exclusive_text = (
+                "Yes" if exclusive is True
+                else "No" if exclusive is False
+                else "Unknown / not checked"
+            )
+            notes = str(record.get("notes") or "").strip() or "None"
+            detail_title.setText(name)
+            detail_text.setText(
+                f"Rarity: {rarity_text}\n"
+                f"Native biomes: {biome_text}\n"
+                f"Available time: {period_text}\n"
+                f"Biome-exclusive: {exclusive_text}\n"
+                f"Notes: {notes}\n"
+                f"Star image: {record.get('star_image') or 'missing'}\n"
+                f"Context image: {record.get('full_context_image') or 'missing'}"
+            )
+            show_preview(star_preview, record.get("star_path"), "Star crop")
+            show_preview(context_preview, record.get("context_path"), "Full context")
+            delete_button.setEnabled(True)
+
+        def delete_selected():
+            item = aura_list.currentItem()
+            if item is None:
+                return
+            slug = str(item.data(Qt.ItemDataRole.UserRole) or "")
+            record = record_by_slug.get(slug.casefold())
+            if not record:
+                return
+            name = str(record.get("name") or slug)
+            answer = QMessageBox.question(
+                dialog,
+                "Delete collected aura data?",
+                f"Delete the collected data for “{name}”?\n\n"
+                "Its saved images will also be removed when no other entry "
+                "references them. This cannot be undone.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            try:
+                result = delete_collected_aura_record(collection_dir, slug)
+            except (OSError, RuntimeError, ValueError, KeyError) as exc:
+                QMessageBox.warning(
+                    dialog,
+                    "Could not delete aura data",
+                    str(exc),
+                )
+                refresh_list(slug)
+                return
+            self._set_aura_library_status(
+                f"Deleted collected data for {result['name']} · "
+                f"{result['record_count']} record(s) remaining."
+            )
+            refresh_list()
+
+        aura_list.currentItemChanged.connect(
+            lambda current, _previous: update_details(current)
+        )
+        delete_button.clicked.connect(delete_selected)
+        close_button.clicked.connect(dialog.accept)
+
+        refresh_list()
+        dialog.exec()
+
     def export_collected_aura_data(self):
         """Export the temporary aura catalog and its referenced images as ZIP."""
         downloads = Path.home() / "Downloads"
@@ -8481,6 +8712,20 @@ class JaneWindow(QMainWindow):
         export_aura_data_note.setObjectName("SmallMuted")
         export_aura_data_note.setWordWrap(True)
 
+        manage_aura_data_button = MotionButton("View / delete aura data")
+        manage_aura_data_button.setObjectName("SecondaryButton")
+        manage_aura_data_button.set_motion_icon_size(16)
+        manage_aura_data_button.setFixedWidth(250)
+        manage_aura_data_button.setMinimumHeight(44)
+        manage_aura_data_button.clicked.connect(self.manage_collected_aura_data)
+
+        manage_aura_data_note = QLabel(
+            "Browse saved aura names, rarity, biome/time details and image previews. "
+            "Delete individual entries from the temporary dataset."
+        )
+        manage_aura_data_note.setObjectName("SmallMuted")
+        manage_aura_data_note.setWordWrap(True)
+
         import_cutscene_button = MotionButton("Import local videos")
         import_cutscene_button.setObjectName("SecondaryButton")
         import_cutscene_button.set_motion_icon_size(16)
@@ -8737,6 +8982,8 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(add_aura_note)
         card_layout.addWidget(export_aura_data_button, 0, Qt.AlignLeft)
         card_layout.addWidget(export_aura_data_note)
+        card_layout.addWidget(manage_aura_data_button, 0, Qt.AlignLeft)
+        card_layout.addWidget(manage_aura_data_note)
         card_layout.addWidget(import_cutscene_button, 0, Qt.AlignLeft)
         card_layout.addWidget(import_cutscene_note)
         card_layout.addWidget(self.aura_library_status_label)

@@ -4,7 +4,12 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from tools.aura_data_collection import add_record, export_collection
+from tools.aura_data_collection import (
+    add_record,
+    delete_record,
+    export_collection,
+    list_records,
+)
 
 
 class AuraDataCollectionTests(unittest.TestCase):
@@ -122,6 +127,96 @@ class AuraDataCollectionTests(unittest.TestCase):
             image.write_bytes(b"image")
             with self.assertRaises(ValueError):
                 add_record(image, image, "Same Image", 1000, Path(temporary) / "data")
+
+    def test_lists_collected_auras_with_their_metadata_and_image_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            star = root / "star.png"
+            context = root / "context.png"
+            star.write_bytes(b"star")
+            context.write_bytes(b"context")
+            collection = root / "collection"
+            add_record(
+                star,
+                context,
+                "Listed Aura",
+                45000000,
+                collection,
+                native_biomes=["HELL", "RAINY"],
+                native_periods=["NIGHT"],
+                biome_exclusive=True,
+                notes="Collected during a test.",
+            )
+
+            records = list_records(collection)
+
+            self.assertEqual(len(records), 1)
+            record = records[0]
+            self.assertEqual(record["name"], "Listed Aura")
+            self.assertEqual(record["rarity"], 45000000)
+            self.assertEqual(record["native_biomes"], ["HELL", "RAINY"])
+            self.assertEqual(record["native_periods"], ["NIGHT"])
+            self.assertTrue(record["biome_exclusive"])
+            self.assertEqual(record["notes"], "Collected during a test.")
+            self.assertTrue(record["star_path"].is_file())
+            self.assertTrue(record["context_path"].is_file())
+
+    def test_deletes_selected_record_and_its_unreferenced_images(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            star = root / "star.png"
+            context = root / "context.png"
+            star.write_bytes(b"star")
+            context.write_bytes(b"context")
+            collection = root / "collection"
+            saved = add_record(star, context, "Delete Me", 1000, collection)
+
+            result = delete_record(collection, saved["slug"])
+
+            self.assertEqual(result["name"], "Delete Me")
+            self.assertEqual(result["record_count"], 0)
+            self.assertEqual(result["deleted_image_count"], 2)
+            self.assertFalse(saved["star_path"].exists())
+            self.assertFalse(saved["context_path"].exists())
+            self.assertEqual(list_records(collection), [])
+
+    def test_delete_keeps_images_still_referenced_by_another_record(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            star = root / "star.png"
+            context = root / "context.png"
+            star.write_bytes(b"star")
+            context.write_bytes(b"context")
+            collection = root / "collection"
+            first = add_record(star, context, "First Aura", 1000, collection)
+            second = add_record(star, context, "Second Aura", 2000, collection)
+
+            catalog_path = collection / "aura_data.json"
+            payload = json.loads(catalog_path.read_text(encoding="utf-8"))
+            payload["records"][1]["star_image"] = payload["records"][0]["star_image"]
+            catalog_path.write_text(json.dumps(payload), encoding="utf-8")
+
+            result = delete_record(collection, first["slug"])
+            remaining = list_records(collection)
+
+            self.assertEqual(result["record_count"], 1)
+            self.assertTrue(remaining[0]["star_path"].is_file())
+            self.assertEqual(remaining[0]["slug"], second["slug"])
+
+    def test_delete_rejects_unknown_record_without_changing_catalog(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            collection = root / "collection"
+            collection.mkdir()
+            catalog_path = collection / "aura_data.json"
+            catalog_path.write_text(
+                json.dumps({"schema_version": 1, "records": []}),
+                encoding="utf-8",
+            )
+            before = catalog_path.read_text(encoding="utf-8")
+            with self.assertRaises(KeyError):
+                delete_record(collection, "does-not-exist")
+            self.assertEqual(catalog_path.read_text(encoding="utf-8"), before)
 
     def test_exports_catalog_and_referenced_images_as_portable_zip(self):
         with tempfile.TemporaryDirectory() as temporary:
