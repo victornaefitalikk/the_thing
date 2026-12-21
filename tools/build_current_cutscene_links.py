@@ -692,6 +692,69 @@ def find_suggestions(aura: dict, links: list[dict], limit: int = 5) -> list[dict
     )[:limit]
 
 
+def find_alias_or_fuzzy_match(aura: dict, links: list[dict]) -> tuple[dict | None, str]:
+    """Recover common mutation aliases and only accept very strong fuzzy matches.
+
+    Exact normalized matching remains the first choice. This second pass handles
+    aura mutation names such as "Ruby : Brimstone" whose file is named only
+    "Brimstone_Cutscene", plus small spelling differences in filenames.
+    """
+    raw_name = str(aura.get("name") or "")
+    components = re.split(r"\s*[:：]\s*", raw_name)
+    aliases: set[str] = set()
+
+    for component in components:
+        normalized = normalize_name(component)
+        if len(normalized) >= 4:
+            aliases.add(normalized)
+        # Names such as "Flying Dutchman" may be shortened to one meaningful
+        # filename token. Very short tokens are deliberately ignored.
+        for token in re.findall(r"[A-Za-z0-9]+", component):
+            token_key = normalize_name(token)
+            if len(token_key) >= 5:
+                aliases.add(token_key)
+
+    usable = [item for item in links if item.get("normalized") and not is_generic_placeholder(item)]
+    alias_matches = {
+        item["url"]: item
+        for item in usable
+        if item["normalized"] in aliases
+    }
+    if len(alias_matches) == 1:
+        return next(iter(alias_matches.values())), "alias_match"
+    if len(alias_matches) > 1:
+        return None, "ambiguous_alias_versions"
+
+    full_key = normalize_name(raw_name)
+    scored: list[tuple[float, dict]] = []
+    for item in usable:
+        candidate = item["normalized"]
+        keys = aliases | ({full_key} if full_key else set())
+        best = 0.0
+        for key in keys:
+            if not key:
+                continue
+            ratio = difflib.SequenceMatcher(None, key, candidate).ratio()
+            if key in candidate or candidate in key:
+                ratio = max(ratio, min(len(key), len(candidate)) / max(len(key), len(candidate)))
+            best = max(best, ratio)
+        if best >= 0.90:
+            scored.append((best, item))
+
+    scored.sort(key=lambda pair: (pair[0], pair[1].get("revision_timestamp", 0)), reverse=True)
+    if not scored:
+        return None, "no_confident_match"
+
+    best_score, best_item = scored[0]
+    distinct_urls = {}
+    for score, item in scored:
+        if score >= best_score - 0.06:
+            distinct_urls[item["url"]] = item
+    if len(distinct_urls) > 1:
+        return None, "ambiguous_fuzzy_matches"
+    return best_item, "fuzzy_name_match"
+
+
 class OpeningCutsceneParser(HTMLParser):
     """Extract ordered video links from Cutscenes / Opening Cutscene sections.
 
@@ -864,6 +927,117 @@ def _cutscene_label_from_url(url: str) -> str:
     return re.sub(r"\.(?:mp4|webm|mov)$", "", match.group(1), flags=re.IGNORECASE) if match else "Article_Opening_Cutscene"
 
 
+def extract_rendered_cutscene_links(driver) -> dict[str, list[str]]:
+    """Read active video sources and visible 'Video source' links from the rendered DOM.
+
+    The static HTML parser misses players whose source is attached after page
+    load, or whose source link is exposed by the rendered video control.
+    """
+    script = r"""
+        const visible = element => {
+            if (!element) return false;
+            const style = window.getComputedStyle(element);
+            return style.display !== "none" &&
+                   style.visibility !== "hidden" &&
+                   element.getClientRects().length > 0;
+        };
+        const isVideoUrl = value => {
+            if (!value) return false;
+            let path = String(value);
+            try { path = new URL(path, location.href).pathname; } catch (_) {}
+            return /\.(?:mp4|webm|mov)(?:$|\/)/i.test(path) ||
+                   /\/wiki\/(?:file:|special:redirect\/file\/|special:filepath\/)/i.test(path);
+        };
+        const headings = Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6"));
+        const headingInfo = headings.map(heading => ({
+            element: heading,
+            level: Number(heading.tagName.slice(1)),
+            text: (heading.innerText || heading.textContent || "")
+                .toLowerCase().replace(/[^a-z0-9]+/g, "")
+        }));
+        const output = {current: [], opening: []};
+        const addUnique = (list, value) => {
+            if (value && isVideoUrl(value) && !list.includes(value)) list.push(value);
+        };
+        const inSection = (element, heading, nextHeading) => {
+            if (!(heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+                return false;
+            }
+            if (nextHeading &&
+                (nextHeading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING)) {
+                return false;
+            }
+            return true;
+        };
+        for (let index = 0; index < headingInfo.length; index++) {
+            const item = headingInfo[index];
+            let section = null;
+            if (item.text.includes("currentcutscene") || item.text === "current") {
+                section = "current";
+            } else if (item.text.includes("openingcutscene")) {
+                section = "opening";
+            } else if (item.text === "cutscenes") {
+                // Prefer a nested Current/Opening heading when the page has one.
+                const hasSpecificChild = headingInfo.slice(index + 1).some(next =>
+                    next.level > item.level &&
+                    (next.text.includes("currentcutscene") ||
+                     next.text.includes("openingcutscene"))
+                );
+                if (!hasSpecificChild) section = "current";
+            }
+            if (!section) continue;
+
+            let nextHeading = null;
+            for (let j = index + 1; j < headingInfo.length; j++) {
+                if (headingInfo[j].level <= item.level) {
+                    nextHeading = headingInfo[j].element;
+                    break;
+                }
+            }
+            const targets = Array.from(document.querySelectorAll(
+                "video,source,a[href],iframe[src],[src],[data-src],[data-video],[data-video-url],[data-file]"
+            ));
+            for (const element of targets) {
+                if (!inSection(element, item.element, nextHeading)) continue;
+                const parentVisible = element.tagName.toLowerCase() === "source"
+                    ? visible(element.parentElement) : visible(element);
+                if (!parentVisible) continue;
+
+                const tag = element.tagName.toLowerCase();
+                if (tag === "video") {
+                    addUnique(output[section], element.currentSrc);
+                    addUnique(output[section], element.src);
+                } else if (tag === "source") {
+                    addUnique(output[section], element.src || element.getAttribute("src"));
+                } else if (tag === "iframe") {
+                    addUnique(output[section], element.src);
+                } else if (tag === "a") {
+                    const label = (element.innerText || element.textContent || "").toLowerCase();
+                    const href = element.href || element.getAttribute("href");
+                    if (label.includes("video source") || isVideoUrl(href)) {
+                        addUnique(output[section], href);
+                    }
+                } else {
+                    for (const key of ["src", "data-src", "data-video", "data-video-url", "data-file"]) {
+                        addUnique(output[section], element.getAttribute(key));
+                    }
+                }
+            }
+        }
+        return output;
+    """
+    try:
+        result = driver.execute_script(script)
+    except Exception:
+        return {"current": [], "opening": []}
+    if not isinstance(result, dict):
+        return {"current": [], "opening": []}
+    return {
+        "current": list(dict.fromkeys(result.get("current") or [])),
+        "opening": list(dict.fromkeys(result.get("opening") or [])),
+    }
+
+
 def fetch_article_cutscene_fallbacks(
     auras: list[dict],
     browser_name: str,
@@ -915,6 +1089,12 @@ def fetch_article_cutscene_fallbacks(
                     html = driver.page_source or ""
                     parser = OpeningCutsceneParser()
                     parser.feed(html)
+
+                    rendered_links = extract_rendered_cutscene_links(driver)
+                    for section in ("current", "opening"):
+                        parser.links[section] = list(dict.fromkeys(
+                            rendered_links.get(section, []) + parser.links[section]
+                        ))
 
                     if parser.links["current"] or parser.links["opening"]:
                         break
@@ -1051,6 +1231,10 @@ def build(args) -> int:
         candidates = list(candidates_by_url.values())
         usable_candidates = [item for item in candidates if not is_generic_placeholder(item)]
         chosen, strategy = choose_candidate(aura, candidates, overrides, source_links)
+        if chosen is None and strategy == "no_match":
+            chosen, alias_strategy = find_alias_or_fuzzy_match(aura, source_links)
+            if chosen is not None or alias_strategy != "no_confident_match":
+                strategy = alias_strategy
 
         if strategy == "manual_skip":
             skipped.append({**aura, "reason": "Excluded by cutscene_link_overrides.json"})
