@@ -268,8 +268,8 @@ def match_biome_text(text: str) -> str | None:
     if not raw.strip():
         return None
 
-    # The HUD also contains daytime and game-clock text. Ignore all of it:
-    # only a bracketed label such as [NORMAL] or [RAINY] can identify a biome.
+    # Only bracketed text identifies the biome. The separate Day/Night HUD
+    # label is extracted by match_time_period_text().
     bracketed_labels = re.findall(r"\[\s*([^\[\]]{1,48}?)\s*\]", raw)
     for label in bracketed_labels:
         candidate = _compact(label)
@@ -287,8 +287,8 @@ def match_biome_text(text: str) -> str | None:
 def match_time_period_text(text: str) -> str | None:
     """Extract the game's Day/Night label independently of the bracketed biome."""
     raw = re.sub(r"[^A-Z0-9]+", " ", str(text or "").upper())
-    has_day = bool(re.search(r"\\bDAY(?:\\s*TIME)?\\b", raw))
-    has_night = bool(re.search(r"\\bNIGHT(?:\\s*TIME)?\\b", raw))
+    has_day = bool(re.search(r"\bDAY(?:\s*TIME)?\b", raw))
+    has_night = bool(re.search(r"\bNIGHT(?:\s*TIME)?\b", raw))
     if has_day == has_night:
         return None
     return "DAY" if has_day else "NIGHT"
@@ -455,6 +455,8 @@ def detect_biome_from_frame(
         return result
     result["roi_size"] = [int(roi.shape[1]), int(roi.shape[0])]
     if include_preview:
+        # The OCR input itself can also be used for the preview; avoid a
+        # second full crop copy when the live preview is closed.
         result["ocr_preview"] = roi
 
     if include_preview and isinstance(frame_rgb, np.ndarray) and frame_rgb.ndim == 3:
@@ -475,6 +477,9 @@ def detect_biome_from_frame(
 
     try:
         ocr_engine = engine if engine is not None else _get_ocr_engine()
+
+        # First try the contrast-enhanced grayscale crop. If that does not
+        # identify both labels, retry a polarity-normalized binary image.
         ocr_inputs = [roi]
         gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
         _threshold, binary = cv2.threshold(
@@ -509,6 +514,8 @@ def detect_biome_from_frame(
                 use_rec=True,
             )
         except Exception as exc:
+            # A model/runtime exception is not an alternate-image miss.
+            # Retrying a broken engine can repeatedly allocate native state.
             result["reason"] = f"OCR inference failed: {exc}"[:220]
             break
 

@@ -4459,6 +4459,8 @@ class JaneWindow(QMainWindow):
             self._last_time_period_read_at = time.monotonic()
             self._time_period_tracker.observe(period)
         else:
+            # A missing label makes the state too old to trust at roll time.
+            self._last_time_period_read_at = None
             self._time_period_tracker.observe(None)
 
         preview = self._biome_ocr_preview_dialog
