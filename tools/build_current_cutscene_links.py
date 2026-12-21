@@ -1029,12 +1029,27 @@ def build(args) -> int:
         final_selected: list[dict] = []
         final_missing: list[dict] = []
         article_resolved_names: set[str] = set()
+        manually_skipped_names = {
+            normalize_name(item["name"])
+            for item in skipped
+        }
 
         for aura in auras:
             aura_key = normalize_name(aura["name"])
+            # Keep explicit exclusions out of both the selected and missing
+            # lists, even when the article page contains another video link.
+            if aura_key in manually_skipped_names:
+                continue
+
             fallback = article_fallbacks.get(aura_key, {})
             fallback_url = fallback.get("url")
             filename_match = filename_matches.get(aura_key)
+
+            # A hand-checked override is an explicit choice and must not be
+            # silently replaced by a parser's first-link guess.
+            if filename_match and filename_match.get("selection_method") == "manual_override":
+                final_selected.append(filename_match)
+                continue
 
             if fallback_url:
                 label = _cutscene_label_from_url(fallback_url)
