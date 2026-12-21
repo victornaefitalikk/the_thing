@@ -110,10 +110,12 @@ BIOME_STATS = {
     },
     "SINGULARITY": {
         "spawn": "1 in 100 chance (1%) to replace STARFALL",
+        "breakthrough_multiplier": "5x",
     },
     "THE RADIANT FOREST": {
         "spawn": "Use Condensed Memory during LOST FOREST at night",
         "duration": "15 minutes",
+        "breakthrough_multiplier": "2x",
     },
     "CYBERSPACE": {
         "spawn": "1 in 5,000 (0.02%) when using a Strange Controller or Biome Randomizer",
@@ -131,7 +133,7 @@ BIOME_STATS = {
 
 
 def format_biome_description(name: str, description: str | None = None) -> str:
-    """Format a biome summary with only the verified stats available locally."""
+    """Format the custom biome description with its breakthrough multiplier."""
     biome_name = str(name or "").strip().upper()
     summary = str(
         description
@@ -140,38 +142,32 @@ def format_biome_description(name: str, description: str | None = None) -> str:
             "A Sol's RNG biome has appeared.",
         )
     ).strip()
-    facts = BIOME_STATS.get(biome_name, {})
-    lines = []
-    if facts.get("spawn"):
-        lines.append(f"**Spawn:** {facts['spawn']}")
-    if facts.get("duration"):
-        lines.append(f"**Duration:** {facts['duration']}")
-    if facts.get("breakthrough_multiplier"):
-        lines.append(
-            f"**Breakthrough multiplier:** {facts['breakthrough_multiplier']}"
-        )
-    if lines:
-        summary += "\n\n" + "\n".join(lines)
+    multiplier = BIOME_STATS.get(biome_name, {}).get("breakthrough_multiplier")
+    if multiplier:
+        summary += f"\n\n**Breakthrough multiplier:** {multiplier}"
     return summary
 
 
 BIOME_DESCRIPTIONS = {
     "NORMAL": "The standard Sol's RNG biome. No special biome effects are active.",
-    "WINDY": "Wind moves the leaves across the island. The wind flow travels east.",
-    "SNOWY": "The ground turns white and a thin mist covers the island.",
-    "RAINY": "Rain falls across the island beneath a gray, cloudy atmosphere.",
-    "SANDSTORM": "A sandy desert-like atmosphere covers the island.",
-    "HELL": "A hell-themed atmosphere transforms the island's foliage and water.",
-    "STARFALL": "A dark blue, star-filled atmosphere covers the island.",
-    "HEAVEN": "A yellow atmosphere and mist transform the island.",
-    "LOST FOREST": "A deep green forest atmosphere surrounds the island.",
-    "CORRUPTION": "Purple fog and particles cover the island.",
-    "NULL": "A dark, unusual atmosphere takes over the island.",
-    "GLITCHED": "The island's environment and interface become corrupted.",
-    "DREAMSPACE": "A pink, dreamlike atmosphere surrounds the island.",
-    "CYBERSPACE": "A digital-themed biome with its own atmosphere.",
-    "SINGULARITY": "A rare biome associated with the Singularity Catalyst.",
-    "THE RADIANT FOREST": "A rare forest biome associated with the Lost Forest.",
+    "WINDY": "A refreshing and cool wind passes through the world..",
+    "SNOWY": "White snow and cold begin to cover the surroundings..",
+    "RAINY": "Strong winds and showers sweep through the world..",
+    "SANDSTORM": "A harsh Sand Storm blocks your path...",
+    "HELL": "A strong and violent energy of chaos overtakes the world..",
+    "STARFALL": "Beautiful and dreamy starlight pours into the world..",
+    "HEAVEN": "A hand of angel leads you into divine place...",
+    "LOST FOREST": "Leaves and bark unearth around you..",
+    "CORRUPTION": "Poisonous pollution spreads throughout the world..",
+    "NULL": "It's too dark here..",
+    "GLITCHED": "Unexpected error occurred. [Code 404]",
+    "DREAMSPACE": "You begin to feel sleepy...",
+    "CYBERSPACE": "Signal_Received | From: Island_SOL",
+    "SINGULARITY": (
+        "The Singularity pulls in everything, including you... "
+        "It seems like you have committed an act you shouldn't have."
+    ),
+    "THE RADIANT FOREST": "Yet again, THEIR Memories Begin to Let Go...",
     "PUMPKIN MOON": "A Halloween-themed event biome.",
     "GRAVEYARD": "A Halloween-themed event biome.",
     "BLAZING SUN": "A summer event biome with a blazing sun theme.",

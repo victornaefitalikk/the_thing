@@ -94,6 +94,7 @@ from tools.auto_updater import check_for_update, format_data_size
 from tools.monitor_capture import LatestFrameCaptureWorker
 from tools.discord_webhook import (
     normalize_discord_webhook_url,
+    normalize_private_server_url,
     protect_webhook_secret,
     unprotect_webhook_secret,
     send_test_notification,
@@ -103,10 +104,16 @@ from tools.discord_webhook import (
 )
 from tools.biome_detection import (
     BIOME_NAMES,
+    EVENT_BIOMES,
     BiomeStabilizer,
     classify_breakthrough,
     detect_biome_from_frame,
     is_biome_ocr_engine_error,
+)
+
+BIOME_MENTION_NAMES = tuple(
+    name for name in BIOME_NAMES
+    if name != "NORMAL" and name not in EVENT_BIOMES
 )
 
 
@@ -1541,9 +1548,8 @@ def _ambient_levels_for_mode(mode):
     if 420.0 <= minute < 840.0:
         return 1.0, 0.0
 
-    # 14:00–18:30: retain most of the daylight while a gentle orange
-    # afternoon tint builds and then softens. The final 30 minutes blend
-    # smoothly into the original dark night palette.
+    # 14:00–18:30: retain most daylight while a cool blue depth tint
+    # gradually darkens the water. The final 30 minutes blend into night.
     if 840.0 <= minute < 1110.0:
         progress = (minute - 840.0) / 270.0
         daylight = 1.0 - 0.10 * _smoothstep(progress)
@@ -2229,8 +2235,8 @@ class AmbientBackground(QOpenGLWidget):
                 )
                 base_color = _mix_color(
                     base_color,
-                    QColor("#183b45"),
-                    warmth * 0.48,
+                    QColor("#0b304d"),
+                    warmth * 0.36,
                 )
                 base_painter.fillRect(bounds, base_color)
 
@@ -2261,34 +2267,34 @@ class AmbientBackground(QOpenGLWidget):
                 base_painter.fillRect(bounds, lower)
 
                 if warmth > 0.01:
-                    warm_glow = warmth * (1.0 - 0.72 * warmth)
-                    sunset_glow = QRadialGradient(
+                    depth_glow = warmth * (1.0 - 0.72 * warmth)
+                    blue_depth_glow = QRadialGradient(
                         QPointF(width * 0.78, height * 0.12),
                         max(width, height) * 1.02,
                     )
-                    sunset_glow.setColorAt(
-                        0.0, QColor(244, 151, 91, round(82 * warm_glow))
+                    blue_depth_glow.setColorAt(
+                        0.0, QColor(8, 52, 83, round(38 * depth_glow))
                     )
-                    sunset_glow.setColorAt(
-                        0.65, QColor(201, 112, 67, round(42 * warm_glow))
+                    blue_depth_glow.setColorAt(
+                        0.65, QColor(4, 30, 54, round(26 * depth_glow))
                     )
-                    sunset_glow.setColorAt(1.0, QColor(150, 82, 54, 0))
-                    base_painter.fillRect(bounds, sunset_glow)
+                    blue_depth_glow.setColorAt(1.0, QColor(2, 18, 36, 0))
+                    base_painter.fillRect(bounds, blue_depth_glow)
 
-                    warm_water_bounce = QRadialGradient(
+                    deep_water_shade = QRadialGradient(
                         QPointF(width * 0.48, height * 0.63),
                         max(width, height) * 0.82,
                     )
-                    warm_water_bounce.setColorAt(
-                        0.0, QColor(226, 139, 86, round(34 * warm_glow))
+                    deep_water_shade.setColorAt(
+                        0.0, QColor(3, 24, 44, round(22 * depth_glow))
                     )
-                    warm_water_bounce.setColorAt(
-                        0.58, QColor(180, 99, 62, round(15 * warm_glow))
+                    deep_water_shade.setColorAt(
+                        0.58, QColor(2, 17, 34, round(14 * depth_glow))
                     )
-                    warm_water_bounce.setColorAt(
-                        1.0, QColor(150, 82, 54, 0)
+                    deep_water_shade.setColorAt(
+                        1.0, QColor(1, 10, 27, 0)
                     )
-                    base_painter.fillRect(bounds, warm_water_bounce)
+                    base_painter.fillRect(bounds, deep_water_shade)
 
                 # Keep a trace of surface light above while lower water cools
                 # and darkens progressively as afternoon moves toward night.
@@ -2409,7 +2415,7 @@ class AmbientBackground(QOpenGLWidget):
                 )
                 beam_middle = _mix_color(
                     QColor(109, 215, 239),
-                    QColor(218, 157, 116),
+                    QColor(66, 142, 185),
                     warmth_level,
                 )
                 beam_top.setAlpha(beam_alpha)
@@ -2430,7 +2436,7 @@ class AmbientBackground(QOpenGLWidget):
                 )
                 pool_mid = _mix_color(
                     QColor(116, 226, 246),
-                    QColor(232, 157, 105),
+                    QColor(58, 128, 173),
                     warmth_level,
                 )
                 pool_edge = _mix_color(
@@ -2514,7 +2520,7 @@ class AmbientBackground(QOpenGLWidget):
             warmth = self._afternoon_level
             line_color = _mix_color(
                 QColor(163, 239, 247, 92),
-                QColor(255, 190, 133, 76),
+                QColor(75, 151, 191, 76),
                 warmth,
             )
             surface_visibility = daylight * (1.0 - 0.90 * warmth)
@@ -2952,10 +2958,16 @@ class GradientPanel(QFrame):
         top_color = _mix_color(night_top, day_top, daylight)
         middle_color = _mix_color(night_middle, day_middle, daylight)
         bottom_color = _mix_color(night_bottom, day_bottom, daylight)
-        sunset_tint = QColor(244, 155, 91)
-        top_color = _mix_color(top_color, sunset_tint, warmth * 0.48)
-        middle_color = _mix_color(middle_color, sunset_tint, warmth * 0.40)
-        bottom_color = _mix_color(bottom_color, sunset_tint, warmth * 0.30)
+        afternoon_depth_tint = QColor("#062c4a")
+        top_color = _mix_color(
+            top_color, afternoon_depth_tint, warmth * 0.22
+        )
+        middle_color = _mix_color(
+            middle_color, afternoon_depth_tint, warmth * 0.32
+        )
+        bottom_color = _mix_color(
+            bottom_color, afternoon_depth_tint, warmth * 0.42
+        )
         gradient.setColorAt(0.0, top_color)
         gradient.setColorAt(0.52, middle_color)
         gradient.setColorAt(1.0, bottom_color)
@@ -3269,6 +3281,14 @@ class JaneWindow(QMainWindow):
         self._aura_session_total = 0
         self._aura_reveal_biome = None
         self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._pending_starfall_alert = False
+        self._pending_starfall_first_observation = False
+        self._starfall_alert_timer = QTimer(self)
+        self._starfall_alert_timer.setSingleShot(True)
+        self._starfall_alert_timer.setInterval(15_000)
+        self._starfall_alert_timer.timeout.connect(
+            self._send_delayed_starfall_alert
+        )
         self._biome_detection_in_flight = False
         self._biome_detection_worker = None
         self._last_biome_detection_submitted = 0.0
@@ -3970,6 +3990,7 @@ class JaneWindow(QMainWindow):
             )
             return
         self._scan_generation += 1
+        self._cancel_pending_starfall_alert()
         self.monitoring_active = True
         self._biome_tracker = BiomeStabilizer(confirmations=2)
         self._biome_ocr_error_shown = False
@@ -4032,6 +4053,7 @@ class JaneWindow(QMainWindow):
 
     def stop_monitoring(self):
         self._scan_generation += 1
+        self._cancel_pending_starfall_alert()
         self.roll_detection_timer.stop()
         self.star_scan_capture_timer.stop()
         self._star_scan_frame_buffer.clear()
@@ -4487,15 +4509,65 @@ class JaneWindow(QMainWindow):
         # monitoring mid-biome, report the biome that is already active.
         # Subsequent notifications happen only after a confirmed transition.
         if transition:
-            self.queue_discord_biome_notification(transition["biome"])
-            if self.tray_icon is not None:
-                self.tray_icon.showMessage(
-                    "Biome detected" if transition.get("first_observation")
-                    else "New biome detected",
-                    str(transition["biome"]),
-                    QSystemTrayIcon.MessageIcon.Information,
-                    5500,
-                )
+            self._handle_confirmed_biome_transition(
+                transition["biome"],
+                first_observation=transition.get("first_observation", False),
+            )
+
+    def _cancel_pending_starfall_alert(self):
+        self._starfall_alert_timer.stop()
+        self._pending_starfall_alert = False
+        self._pending_starfall_first_observation = False
+
+    def _show_biome_tray_notification(self, biome_name, *, first_observation=False):
+        if self.tray_icon is None:
+            return
+        self.tray_icon.showMessage(
+            "Biome detected" if first_observation else "New biome detected",
+            str(biome_name),
+            QSystemTrayIcon.MessageIcon.Information,
+            5500,
+        )
+
+    def _handle_confirmed_biome_transition(
+        self, biome_name, *, first_observation=False
+    ):
+        name = str(biome_name or "").strip().upper()
+        self._cancel_pending_starfall_alert()
+
+        # NORMAL is still tracked for context, but never creates an alert.
+        if name == "NORMAL" or name not in BIOME_NAMES:
+            return
+
+        # STARFALL can be replaced by SINGULARITY. Wait for the replacement
+        # window before sending either the Discord message or tray warning.
+        if name == "STARFALL":
+            self._pending_starfall_alert = True
+            self._pending_starfall_first_observation = bool(first_observation)
+            self._starfall_alert_timer.start(15_000)
+            return
+
+        self.queue_discord_biome_notification(name)
+        self._show_biome_tray_notification(
+            name, first_observation=first_observation
+        )
+
+    def _send_delayed_starfall_alert(self):
+        if not self._pending_starfall_alert:
+            return
+        first_observation = self._pending_starfall_first_observation
+        self._pending_starfall_alert = False
+        self._pending_starfall_first_observation = False
+
+        # Any newly confirmed biome transition cancels this alert. This final
+        # check also prevents sending Starfall after Singularity has replaced it.
+        if self._biome_tracker.current_biome != "STARFALL":
+            return
+
+        self.queue_discord_biome_notification("STARFALL")
+        self._show_biome_tray_notification(
+            "STARFALL", first_observation=first_observation
+        )
 
     def _on_biome_detection_failed(self, generation, message):
         self._biome_detection_worker = None
@@ -4539,7 +4611,11 @@ class JaneWindow(QMainWindow):
             }
 
     def queue_discord_biome_notification(self, biome_name):
-        """Queue a webhook only when a confirmed biome transition occurs."""
+        """Queue a webhook for a non-NORMAL confirmed biome."""
+        name = str(biome_name or "").strip().upper()
+        if name == "NORMAL" or name not in BIOME_NAMES:
+            return
+
         biome_enabled = (
             hasattr(self, "biome_notifications_checkbox")
             and self.biome_notifications_checkbox.isChecked()
@@ -4560,9 +4636,24 @@ class JaneWindow(QMainWindow):
                     "Biome notifications are enabled, but no webhook URL is saved."
                 )
             return
+        mention = ""
+        if name not in EVENT_BIOMES:
+            mention_key = (
+                "discord/biome_mentions/"
+                + name.casefold().replace(" ", "_")
+            )
+            mention = self.user_settings.value(mention_key, "", type=str).strip()
+        private_server_url = self.user_settings.value(
+            "discord/private_server_url", "", type=str
+        ).strip()
         self._start_discord_background_task(
             "biome",
-            lambda: send_biome_notification(webhook_url, biome_name),
+            lambda: send_biome_notification(
+                webhook_url,
+                name,
+                mention=mention,
+                private_server_url=private_server_url,
+            ),
         )
 
     def scan_for_roll_button(self):
@@ -5973,47 +6064,47 @@ class JaneWindow(QMainWindow):
         foreground = _mix_color(
             QColor("#d2edf7"), QColor("#a9bec8"), night_amount
         )
-        orange_mix = _smoothstep(min(1.0, warmth / 0.72))
+        depth_mix = _smoothstep(min(1.0, warmth / 0.72))
         primary_start = _mix_color(
-            primary_start, QColor("#ffc078"), orange_mix
+            primary_start, QColor("#0c4668"), depth_mix
         )
         primary_end = _mix_color(
-            primary_end, QColor("#e2762e"), orange_mix
+            primary_end, QColor("#062d4a"), depth_mix
         )
         secondary = _mix_color(
-            secondary, QColor("#58351f"), orange_mix
+            secondary, QColor("#0a2a42"), depth_mix
         )
-        quick = _mix_color(quick, QColor("#3d281b"), orange_mix)
+        quick = _mix_color(quick, QColor("#061d31"), depth_mix)
         active_nav = _mix_color(
-            active_nav, QColor("#8b4a22"), orange_mix
+            active_nav, QColor("#0c3b59"), depth_mix
         )
         border = _mix_color(
-            border, QColor("#e29a55"), orange_mix
+            border, QColor("#24607a"), depth_mix
         )
         foreground = _mix_color(
-            foreground, QColor("#fff0df"), orange_mix
+            foreground, QColor("#c7e4ef"), depth_mix
         )
 
         panel_top = _mix_color(
-            QColor("#0a2231"), QColor("#4b2b19"), orange_mix
+            QColor("#0a2231"), QColor("#0b2e47"), depth_mix
         )
         panel_bottom = _mix_color(
-            QColor("#05141f"), QColor("#28190f"), orange_mix
+            QColor("#05141f"), QColor("#061c30"), depth_mix
         )
         row_surface = _mix_color(
-            QColor("#081e2c"), QColor("#3b2416"), orange_mix
+            QColor("#081e2c"), QColor("#092a40"), depth_mix
         )
         input_surface = _mix_color(
-            QColor("#051622"), QColor("#2b1a10"), orange_mix
+            QColor("#051622"), QColor("#061d2e"), depth_mix
         )
         accent = _mix_color(
-            QColor("#91eaff"), QColor("#ffc078"), orange_mix
+            QColor("#91eaff"), QColor("#78cbe8"), depth_mix
         )
         muted_accent = _mix_color(
-            QColor("#7293a8"), QColor("#d7a06a"), orange_mix
+            QColor("#7293a8"), QColor("#79a8bd"), depth_mix
         )
         count_text = _mix_color(
-            QColor("#b5edff"), QColor("#ffd2a0"), orange_mix
+            QColor("#b5edff"), QColor("#b3e1f2"), depth_mix
         )
 
         button_styles = {
@@ -6125,9 +6216,9 @@ class JaneWindow(QMainWindow):
         if self.appearance_mode_note is None:
             return
         descriptions = {
-            "real_time": "Follows local time: daylight, a brighter orange afternoon, then night.",
+            "real_time": "Follows local time: daylight, a slightly darker blue afternoon, then night.",
             "day": "Locks the scene to daylight with subtle surface glints and sun rays.",
-            "afternoon": "Previews brighter water with warm orange afternoon sunlight.",
+            "afternoon": "Previews a cooler, slightly darker blue ocean as it sinks toward night.",
             "night": "Darkens the controls while keeping the original ocean background, with the abyss and occasional fish.",
         }
         self.appearance_mode_note.setText(
@@ -6169,14 +6260,38 @@ class JaneWindow(QMainWindow):
     def save_discord_webhook_settings(self):
         """Save the Discord webhook encrypted for the current Windows user."""
         raw_url = self.discord_webhook_input.text().strip()
+        raw_private_server_url = self.discord_private_server_input.text().strip()
         normalized_url = ""
-        if raw_url:
-            try:
+        try:
+            normalized_private_server_url = normalize_private_server_url(
+                raw_private_server_url
+            )
+            if raw_url:
                 normalized_url = normalize_discord_webhook_url(raw_url)
                 encrypted = protect_webhook_secret(normalized_url)
-            except (OSError, RuntimeError, ValueError) as exc:
-                self.discord_webhook_status_label.setText(str(exc))
-                return
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.discord_webhook_status_label.setText(str(exc))
+            return
+
+        if normalized_private_server_url:
+            self.user_settings.setValue(
+                "discord/private_server_url", normalized_private_server_url
+            )
+        else:
+            self.user_settings.remove("discord/private_server_url")
+
+        for biome_name, field in self.biome_mention_inputs.items():
+            setting_key = (
+                "discord/biome_mentions/"
+                + biome_name.casefold().replace(" ", "_")
+            )
+            mention_value = field.text().strip()
+            if mention_value:
+                self.user_settings.setValue(setting_key, mention_value)
+            else:
+                self.user_settings.remove(setting_key)
+
+        if raw_url:
             self.user_settings.setValue(
                 "discord/webhook_secret", encrypted
             )
@@ -8112,7 +8227,9 @@ class JaneWindow(QMainWindow):
             "Send recognized auras and biome detections to a Discord channel "
             "using the same saved webhook. Existing aura notifications also "
             "enable biome alerts; the biome option can enable them separately. "
-            "The webhook URL is encrypted for this Windows account."
+            "NORMAL is ignored. Set an optional Discord mention for each regular "
+            "biome below; event-exclusive biomes are intentionally excluded. "
+            "A private-server join link is optional."
         )
         discord_note.setObjectName("Muted")
         discord_note.setWordWrap(True)
@@ -8125,6 +8242,23 @@ class JaneWindow(QMainWindow):
         )
         self.discord_webhook_input.setEchoMode(QLineEdit.Password)
         self.discord_webhook_input.setText(self._discord_webhook_url)
+
+        private_server_title = QLabel("Private server link (optional)")
+        private_server_title.setObjectName("SectionLabel")
+        self.discord_private_server_input = QLineEdit()
+        self.discord_private_server_input.setObjectName("TextInput")
+        self.discord_private_server_input.setMinimumHeight(38)
+        self.discord_private_server_input.setPlaceholderText(
+            "https://www.roblox.com/share?code=…&type=Server"
+        )
+        self.discord_private_server_input.setText(
+            self.user_settings.value("discord/private_server_url", "", type=str)
+        )
+        private_server_note = QLabel(
+            "Adds a clickable Join the server link to biome notifications."
+        )
+        private_server_note.setObjectName("SmallMuted")
+        private_server_note.setWordWrap(True)
 
         self.discord_notifications_checkbox = QCheckBox(
             "Send a Discord message whenever Jane recognizes an aura"
@@ -8142,6 +8276,41 @@ class JaneWindow(QMainWindow):
                 "discord/biome_notifications_enabled", False, type=bool
             )
         )
+
+        biome_mentions_title = QLabel("Optional Discord mention per biome")
+        biome_mentions_title.setObjectName("SectionLabel")
+        biome_mentions_note = QLabel(
+            "Enter @here, @everyone, a role mention such as <@&ROLE_ID>, "
+            "or other text. Leave a field empty for no ping."
+        )
+        biome_mentions_note.setObjectName("SmallMuted")
+        biome_mentions_note.setWordWrap(True)
+        self.biome_mention_inputs = {}
+        biome_mention_grid = QGridLayout()
+        biome_mention_grid.setHorizontalSpacing(10)
+        biome_mention_grid.setVerticalSpacing(6)
+        for index, biome_name in enumerate(BIOME_MENTION_NAMES):
+            row = index // 2
+            column = (index % 2) * 2
+            label = QLabel(biome_name.title())
+            field = QLineEdit()
+            field.setObjectName("TextInput")
+            field.setMaximumHeight(34)
+            field.setMaxLength(120)
+            field.setPlaceholderText("No mention")
+            setting_key = (
+                "discord/biome_mentions/"
+                + biome_name.casefold().replace(" ", "_")
+            )
+            field.setText(
+                self.user_settings.value(setting_key, "", type=str)
+            )
+            field.setToolTip(
+                "Optional text or Discord mention sent with this biome alert."
+            )
+            self.biome_mention_inputs[biome_name] = field
+            biome_mention_grid.addWidget(label, row, column)
+            biome_mention_grid.addWidget(field, row, column + 1)
 
         discord_buttons = QHBoxLayout()
         discord_buttons.setSpacing(8)
@@ -8229,8 +8398,14 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(discord_title)
         card_layout.addWidget(discord_note)
         card_layout.addWidget(self.discord_webhook_input)
+        card_layout.addWidget(private_server_title)
+        card_layout.addWidget(self.discord_private_server_input)
+        card_layout.addWidget(private_server_note)
         card_layout.addWidget(self.discord_notifications_checkbox)
         card_layout.addWidget(self.biome_notifications_checkbox)
+        card_layout.addWidget(biome_mentions_title)
+        card_layout.addWidget(biome_mentions_note)
+        card_layout.addLayout(biome_mention_grid)
         card_layout.addLayout(discord_buttons)
         card_layout.addWidget(self.discord_webhook_status_label)
         card_layout.addSpacing(4)

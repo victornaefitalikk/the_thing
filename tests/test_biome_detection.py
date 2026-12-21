@@ -272,16 +272,27 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertIsNone(tracker.observe(None))
         self.assertIsNone(tracker.observe("SNOWY"))
 
-    def test_biome_description_includes_only_known_spawn_and_multiplier_facts(self):
+    def test_biome_description_uses_custom_copy_and_only_breakthrough_multiplier(self):
         windy = format_biome_description("WINDY")
-        self.assertIn("1 in 500 per second", windy)
-        self.assertIn("2 minutes", windy)
+        self.assertTrue(windy.startswith(
+            "A refreshing and cool wind passes through the world.."
+        ))
         self.assertIn("Breakthrough multiplier:** 3x", windy)
+        self.assertNotIn("Spawn:", windy)
+        self.assertNotIn("Duration:", windy)
+
+        singularity = format_biome_description("SINGULARITY")
+        self.assertIn("Breakthrough multiplier:** 5x", singularity)
+
+        radiant_forest = format_biome_description("THE RADIANT FOREST")
+        self.assertIn("Breakthrough multiplier:** 2x", radiant_forest)
 
         dreamspace = format_biome_description("DREAMSPACE")
-        self.assertIn("1 in 3,500,000", dreamspace)
-        self.assertIn("3 minutes 12 seconds", dreamspace)
+        self.assertIn("You begin to feel sleepy...", dreamspace)
         self.assertNotIn("Breakthrough multiplier", dreamspace)
+
+        glitched = format_biome_description("GLITCHED")
+        self.assertEqual(glitched, "Unexpected error occurred. [Code 404]")
 
         event = format_biome_description("AURORA")
         self.assertIn("aurora", event.casefold())

@@ -9,6 +9,7 @@ from tools.discord_webhook import (
     build_biome_embed,
     build_multipart_body,
     normalize_discord_webhook_url,
+    normalize_private_server_url,
     parse_wiki_aura_page,
     protect_webhook_secret,
     sample_center_star_rgb,
@@ -96,15 +97,57 @@ class DiscordWebhookTests(unittest.TestCase):
         )
 
         self.assertEqual(embed["title"], "STARFALL")
-        self.assertEqual(embed["description"], "A dark blue, star-filled atmosphere.")
+        self.assertEqual(
+            embed["description"],
+            "Beautiful and dreamy starlight pours into the world.."
+            "\n\n**Breakthrough multiplier:** 5x",
+        )
         self.assertEqual(embed["color"], 13311)
         self.assertEqual(embed["author"]["name"], "New Biome Detected...")
         self.assertEqual(embed["footer"]["text"], "Abyssal's Biome Detector")
         self.assertEqual(embed["footer"]["icon_url"], "attachment://anchor_icon.png")
         self.assertEqual(embed["timestamp"], "2026-12-19T18:00:00Z")
         self.assertEqual(embed["image"]["url"], "https://example.invalid/starfall.gif")
-        self.assertEqual(embed["thumbnail"]["url"], "attachment://biome_icon.png")
+        self.assertEqual(
+            embed["thumbnail"]["url"],
+            "https://raw.githubusercontent.com/victornaefitalikk/the_thing/main/jane_biome.png",
+        )
         self.assertEqual(embed["url"], "https://solsrngwiki.com/wiki/biomes/")
+
+    def test_biome_embed_uses_custom_description_instead_of_wiki_copy(self):
+        embed = build_biome_embed(
+            "SNOWY",
+            {"description": "Wiki text must not replace custom text."},
+        )
+        self.assertEqual(
+            embed["description"],
+            "White snow and cold begin to cover the surroundings.."
+            "\n\n**Breakthrough multiplier:** 3x",
+        )
+
+    def test_private_server_link_is_a_clickable_embed_field(self):
+        url = "https://www.roblox.com/share?code=abc123&type=Server"
+        embed = build_biome_embed("RAINY", private_server_url=url)
+        self.assertEqual(
+            embed["fields"][0]["value"],
+            f"[Join the server]({url})",
+        )
+
+    def test_private_server_url_accepts_only_roblox_private_server_links(self):
+        share = "https://www.roblox.com/share?code=abc123&type=Server"
+        legacy = "https://www.roblox.com/games/123?privateServerLinkCode=secret"
+        self.assertEqual(normalize_private_server_url(share), share)
+        self.assertEqual(normalize_private_server_url(legacy), legacy)
+        self.assertEqual(normalize_private_server_url(""), "")
+        for invalid in (
+            "http://www.roblox.com/share?code=abc123&type=Server",
+            "https://evil.example/share?code=abc123&type=Server",
+            "https://www.roblox.com/games/123",
+            "https://www.roblox.com/share?code=abc123&type=Place",
+        ):
+            with self.subTest(url=invalid):
+                with self.assertRaises(ValueError):
+                    normalize_private_server_url(invalid)
 
     def test_wiki_parser_extracts_preview_description_and_rarity(self):
         html = """

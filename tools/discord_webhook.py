@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 from urllib.request import (
     HTTPRedirectHandler,
     Request,
@@ -39,6 +39,10 @@ WIKI_AURAS_INDEX_URL = f"{WIKI_BASE_URL}/wiki/auras/"
 WIKI_USER_AGENT = "JaneSolRNGCompanion/1.0 (+https://solsrngwiki.com)"
 APP_ICON_PATH = Path(__file__).resolve().parent.parent / "anchor_icon.png"
 BIOME_ICON_PATH = Path(__file__).resolve().parent.parent / "biome_icon.png"
+BIOME_ICON_URL = (
+    "https://raw.githubusercontent.com/"
+    "victornaefitalikk/the_thing/main/jane_biome.png"
+)
 BIOME_WIKI_URL = f"{WIKI_BASE_URL}/wiki/biomes/"
 STARFALL_PREVIEW_URL = "https://static.wikia.nocookie.net/sol-rng/images/c/cd/0-3-10-26.Starfall.gif/revision/latest?cb=20261003091407"
 
@@ -162,6 +166,54 @@ def unprotect_webhook_secret(stored_value: str) -> str:
     return normalize_discord_webhook_url(decrypted)
 
 
+def normalize_private_server_url(value: str) -> str:
+    """Accept only HTTPS Roblox private-server invite/share links."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+
+    try:
+        parsed = urlsplit(text)
+        port = parsed.port
+        query = parse_qs(parsed.query)
+    except ValueError as exc:
+        raise ValueError("That Roblox private-server link is not valid.") from exc
+
+    host = (parsed.hostname or "").casefold()
+    if (
+        parsed.scheme != "https"
+        or host not in {"roblox.com", "www.roblox.com", "web.roblox.com"}
+        or port not in (None, 443)
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+    ):
+        raise ValueError(
+            "Use an HTTPS private-server link from www.roblox.com."
+        )
+
+    query_by_key = {
+        str(key).casefold(): values for key, values in query.items()
+    }
+    share_code = bool(
+        query_by_key.get("code", [""])[0].strip()
+    )
+    is_share_link = (
+        parsed.path.rstrip("/").casefold() == "/share"
+        and query_by_key.get("type", [""])[0].casefold() == "server"
+        and share_code
+    )
+    legacy_private_code = bool(
+        query_by_key.get("privateserverlinkcode", [""])[0].strip()
+    )
+    if not (is_share_link or legacy_private_code):
+        raise ValueError(
+            "Use a Roblox private-server share link, not a public game link."
+        )
+
+    return urlunsplit(("https", parsed.netloc, parsed.path, parsed.query, ""))
+
+
 def _clean_text(value: str, limit: int = 900) -> str:
     text = re.sub(r"\s+", " ", str(value or "")).strip()
     return text[:limit]
@@ -269,9 +321,10 @@ def build_biome_embed(
     *,
     app_icon_attached: bool = False,
     biome_icon_attached: bool = False,
+    private_server_url: str | None = None,
     timestamp: str | None = None,
 ) -> dict:
-    """Build the requested Discord message for a newly detected biome."""
+    """Build a biome alert with Jane's icon in Discord's upper-right thumbnail."""
     name = str(biome_name or "UNKNOWN").strip().upper()
     if name not in BIOME_NAMES:
         name = "UNKNOWN"
@@ -279,19 +332,22 @@ def build_biome_embed(
     footer = {"text": "Abyssal's Biome Detector"}
     if app_icon_attached:
         footer["icon_url"] = "attachment://anchor_icon.png"
+
+    # Keep the user's custom descriptions authoritative over fetched Wiki copy.
+    description = BIOME_DESCRIPTIONS.get(name) or wiki.get("description")
     embed = {
         "title": name,
         "description": _clean_text(
             format_biome_description(
                 name,
-                wiki.get("description") or BIOME_DESCRIPTIONS.get(name)
-                or "A new Sol's RNG biome has been detected.",
+                description or "A new Sol's RNG biome has been detected.",
             ),
             900,
         ),
         "color": 13311,
         "author": {"name": "New Biome Detected..."},
         "footer": footer,
+        "thumbnail": {"url": BIOME_ICON_URL},
         "timestamp": timestamp or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
     wiki_url = wiki.get("url")
@@ -300,8 +356,14 @@ def build_biome_embed(
         embed["url"] = wiki_url
     if wiki_image:
         embed["image"] = {"url": wiki_image}
-    if biome_icon_attached:
-        embed["thumbnail"] = {"url": "attachment://biome_icon.png"}
+
+    server_url = normalize_private_server_url(private_server_url or "")
+    if server_url:
+        embed["fields"] = [{
+            "name": "Private server",
+            "value": f"[Join the server]({server_url})",
+            "inline": False,
+        }]
     return embed
 
 
@@ -796,32 +858,47 @@ def send_test_notification(webhook_url: str) -> dict:
     return {"test": True, "app_icon_attached": bool(icon_bytes)}
 
 
-def send_biome_notification(webhook_url: str, biome_name: str) -> dict:
-    """Post a biome alert using the shared webhook and bundled detector icons."""
-    metadata = fetch_wiki_biome_metadata(biome_name)
+def send_biome_notification(
+    webhook_url: str,
+    biome_name: str,
+    *,
+    mention: str | None = None,
+    private_server_url: str | None = None,
+) -> dict:
+    """Post a biome alert with optional ping and private-server join link."""
+    name = str(biome_name or "UNKNOWN").strip().upper()
+    if name == "NORMAL" or name not in BIOME_NAMES:
+        return {"biome": name or "UNKNOWN", "skipped": True}
+
+    metadata = fetch_wiki_biome_metadata(name)
     app_icon = load_app_icon_bytes()
-    biome_icon = load_biome_icon_bytes()
     embed = build_biome_embed(
-        biome_name,
+        name,
         metadata,
         app_icon_attached=bool(app_icon),
-        biome_icon_attached=bool(biome_icon),
+        private_server_url=private_server_url,
     )
-    extra_files = {}
-    if app_icon:
-        extra_files["anchor_icon.png"] = app_icon
-    if biome_icon:
-        extra_files["biome_icon.png"] = biome_icon
+    payload = {"embeds": [embed]}
+    mention_text = _clean_text(mention or "", 160)
+    if mention_text:
+        payload["content"] = mention_text
+        payload["allowed_mentions"] = {
+            "parse": ["everyone", "roles", "users"]
+        }
+
+    extra_files = {"anchor_icon.png": app_icon} if app_icon else None
     post_discord_webhook(
         webhook_url,
-        {"embeds": [embed]},
-        extra_files=extra_files or None,
+        payload,
+        extra_files=extra_files,
     )
     return {
-        "biome": str(biome_name or "UNKNOWN").upper(),
+        "biome": name,
         "wiki_preview_attached": bool(metadata.get("image_url")),
         "app_icon_attached": bool(app_icon),
-        "biome_icon_attached": bool(biome_icon),
+        "biome_icon_attached": True,
+        "mention_included": bool(mention_text),
+        "private_server_included": bool(embed.get("fields")),
     }
 
 
