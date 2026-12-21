@@ -756,8 +756,8 @@ def build(args) -> int:
         print("\nSome aura names did not match a cutscene filename.")
         print("Review the JSON report and fill in cutscene_link_overrides.json.")
     if multi_version:
-        print("\nMultiple versions were found for some auras.")
-        print("The newest CDN revision was selected; alternatives are in the report.")
+        print("\nMultiple exact-name versions were found for some auras.")
+        print("The alternatives are in the report; the builder does not guess based on CDN upload dates.")
     return 0
 
 
