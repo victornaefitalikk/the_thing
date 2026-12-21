@@ -303,6 +303,11 @@ def main() -> int:
         action="store_true",
         help="Download again even when the file already exists.",
     )
+    parser.add_argument(
+        "--keep-open",
+        action="store_true",
+        help="Keep the browser open after successful downloads until you press Enter.",
+    )
     args = parser.parse_args()
 
     if args.timeout < 30 or args.timeout > 3600:
@@ -384,7 +389,19 @@ def main() -> int:
 
     finally:
         if driver is not None:
-            print("\nClosing the browser...")
+            # If any request failed, leave the browser visible so the user can
+            # inspect the page/error instead of having it disappear immediately.
+            if args.keep_open or failed:
+                print("\nThe browser is being kept open so you can inspect it.")
+                print("Press Enter here when you are ready to close it...")
+                try:
+                    input()
+                except EOFError:
+                    print("No interactive terminal detected; closing the browser.")
+            else:
+                print("\nAll downloads were confirmed. Closing the browser in 5 seconds...")
+                time.sleep(5)
+
             try:
                 driver.quit()
             except Exception:
