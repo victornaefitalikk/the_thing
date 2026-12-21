@@ -1,6 +1,3 @@
-ABOMITABLE_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/7/76/ABOMITABLE_Cutscene.mp4/revision/latest?cb=20250208183739
-
 APOSTOLOS_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/bf/APOSTOLOS_cutscene.mp4/revision/latest?cb=20241208061006
 
@@ -10,20 +7,8 @@ https://static.wikia.nocookie.net/sol-rng/images/8/8a/Abomination_Cutscene.mp4/r
 AbomitableCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/2/2e/AbomitableCutscene.mp4/revision/latest?cb=20250209022113
 
-Accursed_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/f1/Accursed_Cutscene.mp4/revision/latest?cb=20251018205831
-
 Accursed_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/7/75/Accursed_cutscene.mp4/revision/latest?cb=20251123092409
-
-AegisCutsceneWithGlobalEffect.mp4
-https://static.wikia.nocookie.net/sol-rng/images/3/36/AegisCutsceneWithGlobalEffect.mp4/revision/latest?cb=20250920150158
-
-AegisEggisCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/4/40/AegisEggisCutscene.mp4/revision/latest?cb=20260405222219
-
-Aegis_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/2/2a/Aegis_cutscene.mp4/revision/latest?cb=20240913223656
 
 Aether_-_Disappointment_(cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/2/2d/Aether_-_Disappointment_%28cutscene.mp4/revision/latest?cb=20260401220236
@@ -45,15 +30,6 @@ https://static.wikia.nocookie.net/sol-rng/images/e/e0/ApatiteCutscene.mp4/revisi
 
 ApexEon1Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/8/8d/ApexEon1Cutscene.mp4/revision/latest?cb=20241110120252
-
-Apostolos_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/2/2c/Apostolos_cutscene.mp4/revision/latest?cb=20240914193717
-
-Apostolos_cutscene_(Sol's_RNG).mp4
-https://static.wikia.nocookie.net/sol-rng/images/6/68/Apostolos_cutscene_%28Sol%27s_RNG%29.mp4/revision/latest?cb=20240914195233
-
-Apostolos_cutscene_.mp4
-https://static.wikia.nocookie.net/sol-rng/images/2/20/Apostolos_cutscene_.mp4/revision/latest?cb=20240914084233
 
 ApotheosisCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/e/e3/ApotheosisCutscene.mp4/revision/latest?cb=20260117144319
@@ -88,9 +64,6 @@ https://static.wikia.nocookie.net/sol-rng/images/7/7a/AstralAstraldCutscene.mp4/
 AstralLegendariumCutsceneReworked.mp4
 https://static.wikia.nocookie.net/sol-rng/images/d/d3/AstralLegendariumCutsceneReworked.mp4/revision/latest?cb=20250804220815
 
-AstralLegendariumCutsceneWithGlobalEffects.mp4
-https://static.wikia.nocookie.net/sol-rng/images/a/aa/AstralLegendariumCutsceneWithGlobalEffects.mp4/revision/latest?cb=20250723113643
-
 AstralZodiacCutsceneCurrent.mp4
 https://static.wikia.nocookie.net/sol-rng/images/4/44/AstralZodiacCutsceneCurrent.mp4/revision/latest?cb=20250816121637
 
@@ -105,15 +78,6 @@ https://static.wikia.nocookie.net/sol-rng/images/e/e9/AtlasCutsceneButActuallyBe
 
 AtlasYuletide_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/3/31/AtlasYuletide_Cutscene.mp4/revision/latest?cb=20250929150117
-
-Atlas_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/5/5d/Atlas_cutscene.mp4/revision/latest?cb=20240913222540
-
-Atlas_cutscene_EON1.mp4
-https://static.wikia.nocookie.net/sol-rng/images/e/e8/Atlas_cutscene_EON1.mp4/revision/latest?cb=20241111075502
-
-Atlas_cutscenee.mp4
-https://static.wikia.nocookie.net/sol-rng/images/0/0a/Atlas_cutscenee.mp4/revision/latest?cb=20241110180627
 
 AtomicRiboneucleicCutscene_.mp4
 https://static.wikia.nocookie.net/sol-rng/images/c/c9/AtomicRiboneucleicCutscene_.mp4/revision/latest?cb=20250927084458
@@ -151,12 +115,6 @@ https://static.wikia.nocookie.net/sol-rng/images/5/55/Blizzardous_cutscene.mp4/r
 BloatedCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/7/7c/BloatedCutscene.mp4/revision/latest?cb=20260403141333
 
-BloodLust_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/8b/BloodLust_Cutscene.mp4/revision/latest?cb=20240510191940
-
-Bloodlust_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/cf/Bloodlust_cutscene.mp4/revision/latest?cb=20240526000407
-
 Bloodlust_cutscene_new.mp4
 https://static.wikia.nocookie.net/sol-rng/images/5/58/Bloodlust_cutscene_new.mp4/revision/latest?cb=20240526000611
 
@@ -166,14 +124,8 @@ https://static.wikia.nocookie.net/sol-rng/images/e/ea/BlosomCutscene.mp4/revisio
 BorealisCutsceneFix.mp4
 https://static.wikia.nocookie.net/sol-rng/images/7/79/BorealisCutsceneFix.mp4/revision/latest?cb=20260117110305
 
-Borealis_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/cd/Borealis_Cutscene.mp4/revision/latest?cb=20260117105701
-
 BouyantCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b0/BouyantCutscene.mp4/revision/latest?cb=20260905220012
-
-BreakthroughCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/f8/BreakthroughCutscene.mp4/revision/latest?cb=20260117082335
 
 BreakthroughCutsceneV2.mp4
 https://static.wikia.nocookie.net/sol-rng/images/1/1a/BreakthroughCutsceneV2.mp4/revision/latest?cb=20260919081157
@@ -232,17 +184,11 @@ https://static.wikia.nocookie.net/sol-rng/images/7/7b/Chromatic_Genesis_EON_1_Cu
 CoconutCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/c/c4/CoconutCutscene.mp4/revision/latest?cb=20260911112652
 
-Coconut_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/c7/Coconut_Cutscene.mp4/revision/latest?cb=20260906025221
-
 Colacutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/4/42/Colacutscene.mp4/revision/latest?cb=20251004082412
 
 ConstellaCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/8/8c/ConstellaCutscene.mp4/revision/latest?cb=20260512043525
-
-Constella_opening_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/8a/Constella_opening_cutscene.mp4/revision/latest?cb=20260503175750
 
 ContentDeletedCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/c/ca/ContentDeletedCutscene.mp4/revision/latest?cb=20261005095552
@@ -301,23 +247,14 @@ https://static.wikia.nocookie.net/sol-rng/images/b/b4/Dreammetric_Cutscene_new.m
 DreamscapeCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/a1/DreamscapeCutscene.mp4/revision/latest?cb=20250623104140
 
-DreamtravelerCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/1/17/DreamtravelerCutscene.mp4/revision/latest?cb=20260114133448
-
 Dullahan_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/9/9f/Dullahan_cutscene.mp4/revision/latest?cb=20241201184703
 
 DutchmanCutsceneEon1.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/a0/DutchmanCutsceneEon1.mp4/revision/latest?cb=20241111094226
 
-EQUINOX_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/3/31/EQUINOX_cutscene.mp4/revision/latest?cb=20260209054549
-
 ERA_7_MATRIX_CUTSCENE.mp4
 https://static.wikia.nocookie.net/sol-rng/images/f/f9/ERA_7_MATRIX_CUTSCENE.mp4/revision/latest?cb=20240510192215
-
-EggisCutsceneOld.mp4
-https://static.wikia.nocookie.net/sol-rng/images/1/16/EggisCutsceneOld.mp4/revision/latest?cb=20260426161400
 
 Eggis_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/3/3c/Eggis_cutscene.mp4/revision/latest?cb=20260406053748
@@ -352,23 +289,11 @@ https://static.wikia.nocookie.net/sol-rng/images/d/dc/EnchantedCutsceneEon132.mp
 EntropyCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/7/75/EntropyCutscene.mp4/revision/latest?cb=20261114144407
 
-Eon1-25GenesisCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/cd/Eon1-25GenesisCutscene.mp4/revision/latest?cb=20260712205229
-
-Eon1-GenesisCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/0/03/Eon1-GenesisCutscene.mp4/revision/latest?cb=20241110111803
-
 EostreCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/0/0c/EostreCutscene.mp4/revision/latest?cb=20260328104603
 
-EquinoxCutsceneNewHD.mp4
-https://static.wikia.nocookie.net/sol-rng/images/3/3a/EquinoxCutsceneNewHD.mp4/revision/latest?cb=20260209054942
-
 EquinoxNewSongCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/7/77/EquinoxNewSongCutscene.mp4/revision/latest?cb=20261128085121
-
-EquinoxReworkedCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/c4/EquinoxReworkedCutscene.mp4/revision/latest?cb=20260527082814
 
 EthereaNewCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/f/fc/EthereaNewCutscene.mp4/revision/latest?cb=20261211160748
@@ -391,12 +316,6 @@ https://static.wikia.nocookie.net/sol-rng/images/0/0c/Fault_cutscene.mp4/revisio
 Felled's_Opening_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/d/d2/Felled%27s_Opening_Cutscene.mp4/revision/latest?cb=20251208111120
 
-FelledCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/87/FelledCutscene.mp4/revision/latest?cb=20251115150617
-
-Felledcutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/4/4c/Felledcutscene.mp4/revision/latest?cb=20251208085442
-
 Fish_cutscene_new.mp4
 https://static.wikia.nocookie.net/sol-rng/images/e/ed/Fish_cutscene_new.mp4/revision/latest?cb=20261003151913
 
@@ -405,9 +324,6 @@ https://static.wikia.nocookie.net/sol-rng/images/3/3d/FloatyCutscene.mp4/revisio
 
 Florest_CUTSCENE.mp4
 https://static.wikia.nocookie.net/sol-rng/images/f/fb/Florest_CUTSCENE.mp4/revision/latest?cb=20260117094136
-
-FlowedCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/8b/FlowedCutscene.mp4/revision/latest?cb=20260117141613
 
 Flowed_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/3/36/Flowed_Cutscene.mp4/revision/latest?cb=20260117141818
@@ -420,9 +336,6 @@ https://static.wikia.nocookie.net/sol-rng/images/1/1c/FormerGardensCutscene.mp4/
 
 Fragments_Of_The_Crimson_Moon_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/e/e0/Fragments_Of_The_Crimson_Moon_cutscene.mp4/revision/latest?cb=20260228221336
-
-FrostveilCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/b/b1/FrostveilCutscene.mp4/revision/latest?cb=20251220095601
 
 FrostveilCutsceneRework.mp4
 https://static.wikia.nocookie.net/sol-rng/images/9/9d/FrostveilCutsceneRework.mp4/revision/latest?cb=20251224081257
@@ -450,21 +363,6 @@ https://static.wikia.nocookie.net/sol-rng/images/8/8b/GhostCutscene.mp4/revision
 
 GildedCrownedCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b4/GildedCrownedCutscene.mp4/revision/latest?cb=20260510005437
-
-GlitchCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/83/GlitchCutscene.mp4/revision/latest?cb=20240417181858
-
-GlitchCutsceneEon1-17.mp4
-https://static.wikia.nocookie.net/sol-rng/images/7/74/GlitchCutsceneEon1-17.mp4/revision/latest?cb=20260310203334
-
-GlitchCutsceneNEW.mp4
-https://static.wikia.nocookie.net/sol-rng/images/7/78/GlitchCutsceneNEW.mp4/revision/latest?cb=20240614232016
-
-Glitch_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/4/4a/Glitch_Cutscene.mp4/revision/latest?cb=20240614230019
-
-Glitch_New_Cutscene_era_7.mp4
-https://static.wikia.nocookie.net/sol-rng/images/d/de/Glitch_New_Cutscene_era_7.mp4/revision/latest?cb=20240510200954
 
 Glock_of_the_sky_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/a5/Glock_of_the_sky_cutscene.mp4/revision/latest?cb=20250621174745
@@ -511,12 +409,6 @@ https://static.wikia.nocookie.net/sol-rng/images/9/9f/HanahakiCutscene.mp4/revis
 Harnessed-Elements-Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b5/Harnessed-Elements-Cutscene.mp4/revision/latest?cb=20250817200604
 
-Harnessed_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/a/ab/Harnessed_Cutscene.mp4/revision/latest?cb=20250514121407
-
-Harnessed_elements_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/2/26/Harnessed_elements_cutscene.mp4/revision/latest?cb=20250817172043
-
 HasuenCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/1/15/HasuenCutscene.mp4/revision/latest?cb=20261017100415
 
@@ -553,32 +445,14 @@ https://static.wikia.nocookie.net/sol-rng/images/a/a0/HollowCutscene.mp4/revisio
 HylophobiaCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/c/c3/HylophobiaCutscene.mp4/revision/latest?cb=20261118140048
 
-Hyper-VoltEver-StormCutsceneWithGlobalEffect.mp4
-https://static.wikia.nocookie.net/sol-rng/images/b/bf/Hyper-VoltEver-StormCutsceneWithGlobalEffect.mp4/revision/latest?cb=20251018101929
-
-Hyper-Volt_EVER-STORM_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/6/61/Hyper-Volt_EVER-STORM_Cutscene.mp4/revision/latest?cb=20250918163534
-
-Hyper-volt_Era7_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/1/16/Hyper-volt_Era7_Cutscene.mp4/revision/latest?cb=20240617214728
-
-Hypervolt-Everstorm_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/e/ea/Hypervolt-Everstorm_Cutscene.mp4/revision/latest?cb=20251101094014
-
 Hypervolt_Everstorm_cutscene_new.mp4
 https://static.wikia.nocookie.net/sol-rng/images/6/67/Hypervolt_Everstorm_cutscene_new.mp4/revision/latest?cb=20260510044605
 
 IllusionaryCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b3/IllusionaryCutscene.mp4/revision/latest?cb=20260220062736
 
-Impeached_Cutscene_New.mp4
-https://static.wikia.nocookie.net/sol-rng/images/d/d7/Impeached_Cutscene_New.mp4/revision/latest?cb=20250803015013
-
 Impeached_imcrine_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/e/ec/Impeached_imcrine_cutscene.mp4/revision/latest?cb=20260411192813
-
-Impeachedcutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/d/d3/Impeachedcutscene.mp4/revision/latest?cb=20240726111302
 
 IncarusCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/0/0b/IncarusCutscene.mp4/revision/latest?cb=20251206085252
@@ -613,14 +487,8 @@ https://static.wikia.nocookie.net/sol-rng/images/8/86/LamentCutscene.mp4/revisio
 LamenthyrCutsceneAftermath.mp4
 https://static.wikia.nocookie.net/sol-rng/images/0/0b/LamenthyrCutsceneAftermath.mp4/revision/latest?cb=20251207045448
 
-Lamenthyr_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/f9/Lamenthyr_Cutscene.mp4/revision/latest?cb=20251018163336
-
 LegendariumCutsceneRework.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b2/LegendariumCutsceneRework.mp4/revision/latest?cb=20250802082813
-
-Legendarium_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/8b/Legendarium_cutscene.mp4/revision/latest?cb=20250511171513
 
 LeviathanCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b3/LeviathanCutscene.mp4/revision/latest?cb=20260117091427
@@ -640,14 +508,8 @@ https://static.wikia.nocookie.net/sol-rng/images/e/e4/LostSoulWanderCutscene.mp4
 LotusfallCutsceneWithGlobalEffect.mp4
 https://static.wikia.nocookie.net/sol-rng/images/1/1d/LotusfallCutsceneWithGlobalEffect.mp4/revision/latest?cb=20250806032527
 
-Lotusfallcutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/b/b5/Lotusfallcutscene.mp4/revision/latest?cb=20250727173913
-
 LullabyEon121Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/ac/LullabyEon121Cutscene.mp4/revision/latest?cb=20260512042636
-
-Lullaby_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/6/68/Lullaby_Cutscene.mp4/revision/latest?cb=20250727174357
 
 Lumenfloor_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/d/d8/Lumenfloor_cutscene.mp4/revision/latest?cb=20251115201509
@@ -655,32 +517,14 @@ https://static.wikia.nocookie.net/sol-rng/images/d/d8/Lumenfloor_cutscene.mp4/re
 Lumenpool_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/f/fc/Lumenpool_cutscene.mp4/revision/latest?cb=20251123090256
 
-LuminosityCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/6/6d/LuminosityCutscene.mp4/revision/latest?cb=20241111164008
-
-Luminosity_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/5/5d/Luminosity_cutscene.mp4/revision/latest?cb=20241112135110
-
 Luminosity_cutscene_by_@tkcor.mp4
 https://static.wikia.nocookie.net/sol-rng/images/8/8b/Luminosity_cutscene_by_%40tkcor.mp4/revision/latest?cb=20241117210043
-
-Lunar_-_Cultist_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/4/4b/Lunar_-_Cultist_Cutscene.mp4/revision/latest?cb=20251102145450
-
-Lunar_-_Cultist_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/7/7d/Lunar_-_Cultist_cutscene.mp4/revision/latest?cb=20251102151009
 
 Lunar_cultist_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/3/3f/Lunar_cultist_cutscene.mp4/revision/latest?cb=20251102155007
 
-MaelstromCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/b/b3/MaelstromCutscene.mp4/revision/latest?cb=20250809093947
-
 MaelstromCutsceneBetterQuality.mp4
 https://static.wikia.nocookie.net/sol-rng/images/7/73/MaelstromCutsceneBetterQuality.mp4/revision/latest?cb=20250906235437
-
-MaelstromNEWCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/5/57/MaelstromNEWCutscene.mp4/revision/latest?cb=20250823105155
 
 Malediction_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/0/00/Malediction_Cutscene.mp4/revision/latest?cb=20251018142328
@@ -688,20 +532,11 @@ https://static.wikia.nocookie.net/sol-rng/images/0/00/Malediction_Cutscene.mp4/r
 Manta's_cutscene_new.mp4
 https://static.wikia.nocookie.net/sol-rng/images/4/43/Manta%27s_cutscene_new.mp4/revision/latest?cb=20250802173812
 
-MantaCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/c7/MantaCutscene.mp4/revision/latest?cb=20250707164247
-
 MarshCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/2/29/MarshCutscene.mp4/revision/latest?cb=20260509121249
 
-MatrixRealityOldCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/fa/MatrixRealityOldCutscene.mp4/revision/latest?cb=20261216120613
-
 Matrix_Opening_Cutscene_-_ERA_7.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/ac/Matrix_Opening_Cutscene_-_ERA_7.mp4/revision/latest?cb=20260511121849
-
-Matrix_overdrive_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/b/b3/Matrix_overdrive_cutscene.mp4/revision/latest?cb=20240913213016
 
 Matrix_overdrive_cutscene_new_eon_1.mp4
 https://static.wikia.nocookie.net/sol-rng/images/c/cd/Matrix_overdrive_cutscene_new_eon_1.mp4/revision/latest?cb=20241110183648
@@ -757,9 +592,6 @@ https://static.wikia.nocookie.net/sol-rng/images/7/7d/NewPlayer_cutscene.mp4/rev
 New_Arcane_Legacy_opening_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/4/4b/New_Arcane_Legacy_opening_cutscene.mp4/revision/latest?cb=20240429190534
 
-New_lotus_fall_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/d/de/New_lotus_fall_cutscene.mp4/revision/latest?cb=20250802122847
-
 New_oblivion_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b1/New_oblivion_cutscene.mp4/revision/latest?cb=20240711201620
 
@@ -775,9 +607,6 @@ https://static.wikia.nocookie.net/sol-rng/images/0/07/NightlightCutscene.mp4/rev
 NightmareSkyCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/6/69/NightmareSkyCutscene.mp4/revision/latest?cb=20241130214544
 
-NightshadeCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/e/e0/NightshadeCutscene.mp4/revision/latest?cb=20261109142337
-
 NightshadeNewCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/8/8b/NightshadeNewCutscene.mp4/revision/latest?cb=20261211155232
 
@@ -787,9 +616,6 @@ https://static.wikia.nocookie.net/sol-rng/images/3/31/NihilityCutscene.mp4/revis
 North_pole_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/9/90/North_pole_cutscene.mp4/revision/latest?cb=20251220134107
 
-Northern_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/fb/Northern_Cutscene.mp4/revision/latest?cb=20251222103139
-
 Northern_CutsceneMP4FIX.mp4
 https://static.wikia.nocookie.net/sol-rng/images/d/d7/Northern_CutsceneMP4FIX.mp4/revision/latest?cb=20251222105949
 
@@ -798,18 +624,6 @@ https://static.wikia.nocookie.net/sol-rng/images/7/79/NucleusCutscene.mp4/revisi
 
 Nyctophobiacutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/9/90/Nyctophobiacutscene.mp4/revision/latest?cb=20260806013840
-
-OblivionCutscene1.mp4
-https://static.wikia.nocookie.net/sol-rng/images/4/47/OblivionCutscene1.mp4/revision/latest?cb=20240714184810
-
-OblivionCutsceneNew.mp4
-https://static.wikia.nocookie.net/sol-rng/images/9/9d/OblivionCutsceneNew.mp4/revision/latest?cb=20260711163929
-
-Oblivion_1-28_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/d/d0/Oblivion_1-28_cutscene.mp4/revision/latest?cb=20260924102914
-
-Oblivion_Full_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/3/36/Oblivion_Full_Cutscene.mp4/revision/latest?cb=20240712115620
 
 Oblivion_cutscene_eon_1-32.mp4
 https://static.wikia.nocookie.net/sol-rng/images/d/d1/Oblivion_cutscene_eon_1-32.mp4/revision/latest?cb=20261124054159
@@ -829,14 +643,8 @@ https://static.wikia.nocookie.net/sol-rng/images/c/c5/OotCMCutscene.mp4/revision
 Opening_Cutscene_Carriage.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/a3/Opening_Cutscene_Carriage.mp4/revision/latest?cb=20250616204300
 
-OppressionCutsceneNew.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/fb/OppressionCutsceneNew.mp4/revision/latest?cb=20240630102932
-
 Oppression_Cutscene_Eon_1_Audio_Fix.mp4
 https://static.wikia.nocookie.net/sol-rng/images/9/9d/Oppression_Cutscene_Eon_1_Audio_Fix.mp4/revision/latest?cb=20241203205844
-
-Oppression_cutscene_Eon1.mp4
-https://static.wikia.nocookie.net/sol-rng/images/d/d0/Oppression_cutscene_Eon1.mp4/revision/latest?cb=20241203205229
 
 Orchestra_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/8/8d/Orchestra_Cutscene.mp4/revision/latest?cb=20250419202257
@@ -844,14 +652,8 @@ https://static.wikia.nocookie.net/sol-rng/images/8/8d/Orchestra_Cutscene.mp4/rev
 Origin_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/3/38/Origin_Cutscene.mp4/revision/latest?cb=20240921140414
 
-OverseerCutsceneEon125.mp4
-https://static.wikia.nocookie.net/sol-rng/images/e/ec/OverseerCutsceneEon125.mp4/revision/latest?cb=20260711114636
-
 OverseerCutsceneEon132.mp4
 https://static.wikia.nocookie.net/sol-rng/images/1/1e/OverseerCutsceneEon132.mp4/revision/latest?cb=20261211161214
-
-Overseer_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/0/0b/Overseer_cutscene.mp4/revision/latest?cb=20240913220039
 
 OvertureEon1-20Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/8/80/OvertureEon1-20Cutscene.mp4/revision/latest?cb=20260429121434
@@ -880,20 +682,11 @@ https://static.wikia.nocookie.net/sol-rng/images/7/78/PenumbraCutscene.mp4/revis
 Perpetualcutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/9/9b/Perpetualcutscene.mp4/revision/latest?cb=20260131092801
 
-Perpetualcutscenewooww.mp4
-https://static.wikia.nocookie.net/sol-rng/images/9/9d/Perpetualcutscenewooww.mp4/revision/latest?cb=20260131092142
-
 Phantasma_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/4/4d/Phantasma_Cutscene.mp4/revision/latest?cb=20251019015049
 
-Pixelation_Cutscene_Collections.mp4
-https://static.wikia.nocookie.net/sol-rng/images/9/9b/Pixelation_Cutscene_Collections.mp4/revision/latest?cb=20250717142630
-
 Pixelation_cutsceneafterework.mp4
 https://static.wikia.nocookie.net/sol-rng/images/3/38/Pixelation_cutsceneafterework.mp4/revision/latest?cb=20250804214824
-
-Pixelation_new_cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/87/Pixelation_new_cutscene.mp4/revision/latest?cb=20250802114501
 
 Player_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/2/2d/Player_cutscene.mp4/revision/latest?cb=20240913235349
@@ -979,14 +772,8 @@ https://static.wikia.nocookie.net/sol-rng/images/6/65/Ruins_cutscene.mp4/revisio
 RunicCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/6/63/RunicCutscene.mp4/revision/latest?cb=20261211162108
 
-RunicWiltCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/e/e5/RunicWiltCutscene.mp4/revision/latest?cb=20260627103032
-
 RunicWiltCutsceneEon132.mp4
 https://static.wikia.nocookie.net/sol-rng/images/6/6d/RunicWiltCutsceneEon132.mp4/revision/latest?cb=20261211162454
-
-Sailor_Breakthrough_Cutscene_1.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/f3/Sailor_Breakthrough_Cutscene_1.mp4/revision/latest?cb=20241026032017
 
 SaviorCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/a9/SaviorCutscene.mp4/revision/latest?cb=20240913173846
@@ -1000,23 +787,14 @@ https://static.wikia.nocookie.net/sol-rng/images/0/04/Sentinel_cutscene.mp4/revi
 SerenadeCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/ad/SerenadeCutscene.mp4/revision/latest?cb=20260411110908
 
-SharkynCutsceneJan18.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/85/SharkynCutsceneJan18.mp4/revision/latest?cb=20260118203850
-
 Sharkyn_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/9/96/Sharkyn_Cutscene.mp4/revision/latest?cb=20260206150904
-
-Sharkyn_Opening_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/e/ed/Sharkyn_Opening_Cutscene.mp4/revision/latest?cb=20260201004316
 
 ShiftlockCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/0/0f/ShiftlockCutscene.mp4/revision/latest?cb=20251004084112
 
 ShowCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/e/eb/ShowCutscene.mp4/revision/latest?cb=20261128105451
-
-Sinister_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/c5/Sinister_Cutscene.mp4/revision/latest?cb=20251018163257
 
 Sinister_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b9/Sinister_cutscene.mp4/revision/latest?cb=20251029231457
@@ -1027,14 +805,8 @@ https://static.wikia.nocookie.net/sol-rng/images/5/59/Sky_Festival_Cutscene.mp4/
 SkyburstCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/9/91/SkyburstCutscene.mp4/revision/latest?cb=20251230061722
 
-SlothCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/85/SlothCutscene.mp4/revision/latest?cb=20260614221319
-
 SlothCutsceneACTUALLYFIXED.mp4
 https://static.wikia.nocookie.net/sol-rng/images/6/6e/SlothCutsceneACTUALLYFIXED.mp4/revision/latest?cb=20260614222122
-
-SlothCutsceneFixed.mp4
-https://static.wikia.nocookie.net/sol-rng/images/7/70/SlothCutsceneFixed.mp4/revision/latest?cb=20260614221719
 
 Snowball_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/6/6b/Snowball_Cutscene.mp4/revision/latest?cb=20260103082204
@@ -1051,20 +823,8 @@ https://static.wikia.nocookie.net/sol-rng/images/0/0d/SophyraCutsceneWithGlobalE
 SoultornCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/ad/SoultornCutscene.mp4/revision/latest?cb=20260616135320
 
-SovereignCutsceneEon1-6.mp4
-https://static.wikia.nocookie.net/sol-rng/images/5/5e/SovereignCutsceneEon1-6.mp4/revision/latest?cb=20250723112144
-
-SovereignCutsceneEon1.mp4
-https://static.wikia.nocookie.net/sol-rng/images/1/1b/SovereignCutsceneEon1.mp4/revision/latest?cb=20241110161745
-
 SovereignCutsceneRework.mp4
 https://static.wikia.nocookie.net/sol-rng/images/6/6e/SovereignCutsceneRework.mp4/revision/latest?cb=20251224081059
-
-SovereignIngameCutscene_(1).mp4
-https://static.wikia.nocookie.net/sol-rng/images/6/69/SovereignIngameCutscene_%281%29.mp4/revision/latest?cb=20240630135003
-
-Sovereign_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/1/15/Sovereign_Cutscene.mp4/revision/latest?cb=20240606141843
 
 SpectreRequiemCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b0/SpectreRequiemCutscene.mp4/revision/latest?cb=20260711111829
@@ -1077,9 +837,6 @@ https://static.wikia.nocookie.net/sol-rng/images/1/10/Starborn_cutscene.mp4/revi
 
 StarscourgeEon1-20Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/a/ab/StarscourgeEon1-20Cutscene.mp4/revision/latest?cb=20260429124022
-
-StarscourgeRadiantActualBetterQualityCutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/8c/StarscourgeRadiantActualBetterQualityCutscene.mp4/revision/latest?cb=20250829155403
 
 Starscourge_-_Radiant's_Eon_1-17_cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/0/0f/Starscourge_-_Radiant%27s_Eon_1-17_cutscene.mp4/revision/latest?cb=20260314085711
@@ -1095,9 +852,6 @@ https://static.wikia.nocookie.net/sol-rng/images/7/75/SurferSymphonyCutscene.mp4
 
 SymbiosisCutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/f/f7/SymbiosisCutscene.mp4/revision/latest?cb=20260214193352
-
-SymphonyEon1Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/cb/SymphonyEon1Cutscene.mp4/revision/latest?cb=20241110120711
 
 Symphonycutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/c/c3/Symphonycutscene.mp4/revision/latest?cb=20260413004105
@@ -1201,9 +955,6 @@ https://static.wikia.nocookie.net/sol-rng/images/9/96/Virtual_-_Fatal_Error_Cuts
 Virtual_-_Full_Control_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/3/3d/Virtual_-_Full_Control_Cutscene.mp4/revision/latest?cb=20260131164857
 
-Virtual_-_Worldwide_Cutscene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/9/9e/Virtual_-_Worldwide_Cutscene.mp4/revision/latest?cb=20250914013611
-
 Virtual_WORLDWIDE_Cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/7/7d/Virtual_WORLDWIDE_Cutscene.mp4/revision/latest?cb=20250914013816
 
@@ -1266,6 +1017,7 @@ https://static.wikia.nocookie.net/sol-rng/images/0/06/ZeusEon23Cutscene.mp4/revi
 
 ZodiacEon23cutscene.mp4
 https://static.wikia.nocookie.net/sol-rng/images/b/b8/ZodiacEon23cutscene.mp4/revision/latest?cb=20260613091813
+
 ArcaneEon1Cs.mp4
 https://static.wikia.nocookie.net/sol-rng/images/0/07/ArcaneEon1Cs.mp4/revision/latest
 
@@ -1326,68 +1078,6 @@ https://static.wikia.nocookie.net/sol-rng/images/1/1d/Winter_Fantasy_Opening.mp4
 Sol's_Sirius.mp4
 https://static.wikia.nocookie.net/sol-rng/images/2/26/Sol%27s_Sirius.mp4/revision/latest?cb=20241111020253
 
-ArcaneEon1Cs.mp4
-https://static.wikia.nocookie.net/sol-rng/images/0/07/ArcaneEon1Cs.mp4/revision/latest
-
-AstralOpeningEon1.mp4
-https://static.wikia.nocookie.net/sol-rng/images/6/6a/AstralOpeningEon1.mp4/revision/latest
-
-ReversePolarityEon1Cs.mp4
-https://static.wikia.nocookie.net/sol-rng/images/a/a3/ReversePolarityEon1Cs.mp4/revision/latest
-
-UnboundEon1Cs.mp4
-https://static.wikia.nocookie.net/sol-rng/images/e/ef/UnboundEon1Cs.mp4/revision/latest
-
-CosmosOpening.mp4
-https://static.wikia.nocookie.net/sol-rng/images/7/7a/CosmosOpening.mp4/revision/latest
-
-CosmosAliceOpening.mp4
-https://static.wikia.nocookie.net/sol-rng/images/8/80/CosmosAliceOpening.mp4/revision/latest
-
-GalaxyOpeningEon1.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/fc/GalaxyOpeningEon1.mp4/revision/latest
-
-HeliosOpening.mp4
-https://static.wikia.nocookie.net/sol-rng/images/5/58/HeliosOpening.mp4/revision/latest
-
-Obsidian.mp4
-https://static.wikia.nocookie.net/sol-rng/images/5/53/Obsidian.mp4/revision/latest
-
-PlayerRespawnOpening.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/f7/PlayerRespawnOpening.mp4/revision/latest
-
-DivinusGuardianCutsene.mp4
-https://static.wikia.nocookie.net/sol-rng/images/c/c6/DivinusGuardianCutsene.mp4/revision/latest
-
-Stargazeropening.mp4
-https://static.wikia.nocookie.net/sol-rng/images/7/78/Stargazeropening.mp4/revision/latest
-
-LarcaneEon1Cs.mp4
-https://static.wikia.nocookie.net/sol-rng/images/a/a2/LarcaneEon1Cs.mp4/revision/latest
-
-Imaginaryopening.mp4
-https://static.wikia.nocookie.net/sol-rng/images/e/e2/Imaginaryopening.mp4/revision/latest
-
-HurricaneEon1Cs.mp4
-https://static.wikia.nocookie.net/sol-rng/images/3/3a/HurricaneEon1Cs.mp4/revision/latest
-
-Screen_Recording_2026-02-28_225930.mp4
-https://static.wikia.nocookie.net/sol-rng/images/f/f2/Screen_Recording_2026-02-28_225930.mp4/revision/latest
-
-AviatorCs.mp4
-https://static.wikia.nocookie.net/sol-rng/images/5/55/AviatorCs.mp4/revision/latest
-
-AquariaOpening.mp4
-https://static.wikia.nocookie.net/sol-rng/images/6/69/AquariaOpening.mp4/revision/latest
-
-Winter_Fantasy_Opening.mp4
-https://static.wikia.nocookie.net/sol-rng/images/1/1d/Winter_Fantasy_Opening.mp4/revision/latest
-
-# User-supplied Sirius URL
-Sol's_Sirius.mp4
-https://static.wikia.nocookie.net/sol-rng/images/2/26/Sol%27s_Sirius.mp4/revision/latest?cb=20241111020253
-
-# User-supplied links for the four previously identified omissions
 OrionOpening.mp4
 https://static.wikia.nocookie.net/sol-rng/images/2/2b/OrionOpening.mp4/revision/latest?cb=20260314093340
 
