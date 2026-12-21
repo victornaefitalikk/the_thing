@@ -14,6 +14,15 @@ import cv2
 import numpy as np
 
 
+def should_flag_unknown_aura(frames, recognition_result) -> bool:
+    """Flag a completed reveal only when it has enough frames but no match."""
+    try:
+        has_minimum_frames = len(frames) >= 4
+    except TypeError:
+        return False
+    return has_minimum_frames and recognition_result is None
+
+
 def _center_crops(frame: np.ndarray) -> list[np.ndarray]:
     height, width = frame.shape[:2]
     crops = []

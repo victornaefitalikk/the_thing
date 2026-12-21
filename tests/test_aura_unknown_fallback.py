@@ -1,92 +1,25 @@
-"""Tests for the Unknown Aura fallback when local reference data is unavailable."""
+"""Tests for deciding when a reveal should use the Unknown Aura fallback."""
 import unittest
-from unittest.mock import patch
 
-import numpy as np
-
-from main import recognize_chromatic_or_library
+from aura_recognition import should_flag_unknown_aura
 
 
 class UnknownAuraFallbackTests(unittest.TestCase):
-    def setUp(self):
-        self.frames = [
-            np.zeros((32, 32, 3), dtype=np.uint8)
-            for _ in range(4)
-        ]
+    def test_flags_unmatched_reveal_after_minimum_capture(self):
+        self.assertTrue(should_flag_unknown_aura([object()] * 4, None))
 
-    @patch(
-        "main.detect_chromatic_center_color",
-        return_value={"detected": False, "chromatic_candidate": False},
-    )
-    @patch(
-        "main.detect_virtual_fatal_error_center_color",
-        return_value={"detected": False},
-    )
-    def test_marks_reveal_unknown_when_local_library_is_unavailable(
-        self, _virtual_detector, _chromatic_detector
-    ):
-        result = recognize_chromatic_or_library(self.frames, library=None)
+    def test_does_not_flag_incomplete_capture(self):
+        self.assertFalse(should_flag_unknown_aura([object()] * 3, None))
 
-        self.assertIsNone(result["name"])
-        self.assertTrue(result["_unknown_aura_reference_miss"])
-
-    @patch(
-        "main.detect_chromatic_center_color",
-        return_value={"detected": False, "chromatic_candidate": False},
-    )
-    @patch(
-        "main.detect_virtual_fatal_error_center_color",
-        return_value={"detected": False},
-    )
-    def test_marks_reveal_unknown_when_ready_library_has_no_match(
-        self, _virtual_detector, _chromatic_detector
-    ):
-        class UnmatchedLibrary:
-            ready = True
-
-            def recognize(self, _frames):
-                return None
-
-        result = recognize_chromatic_or_library(
-            self.frames, library=UnmatchedLibrary()
+    def test_does_not_flag_when_an_aura_was_recognized(self):
+        self.assertFalse(
+            should_flag_unknown_aura([object()] * 4, {"name": "Sirius"})
         )
 
-        self.assertIsNone(result["name"])
-        self.assertTrue(result["_unknown_aura_reference_miss"])
+    def test_does_not_flag_empty_or_invalid_capture(self):
+        self.assertFalse(should_flag_unknown_aura([], None))
+        self.assertFalse(should_flag_unknown_aura(None, None))
 
-    @patch(
-        "main.detect_chromatic_center_color",
-        return_value={"detected": False, "chromatic_candidate": False},
-    )
-    @patch(
-        "main.detect_virtual_fatal_error_center_color",
-        return_value={"detected": False},
-    )
-    def test_does_not_mark_short_capture_as_unknown(
-        self, _virtual_detector, _chromatic_detector
-    ):
-        result = recognize_chromatic_or_library(
-            self.frames[:3], library=None
-        )
 
-        self.assertFalse(result["_unknown_aura_reference_miss"])
-
-    @patch(
-        "main.detect_chromatic_center_color",
-        return_value={
-            "detected": True,
-            "name": "Chromatic",
-            "recognition_basis": "chromatic_center_color_sequence",
-        },
-    )
-    @patch(
-        "main.detect_virtual_fatal_error_center_color",
-        return_value={"detected": False},
-    )
-    def test_does_not_mark_successfully_recognized_chromatic_as_unknown(
-        self, _virtual_detector, _chromatic_detector
-    ):
-        result = recognize_chromatic_or_library(self.frames, library=None)
-
-        self.assertEqual(result["name"], "Chromatic")
-        self.assertNotIn("_unknown_aura_reference_miss", result)
+if __name__ == "__main__":
+    unittest.main()

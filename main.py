@@ -76,7 +76,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from aura_recognition import AuraReferenceLibrary
+from aura_recognition import (
+    AuraReferenceLibrary,
+    should_flag_unknown_aura,
+)
 from tools.aura_data_collection import (
     add_record as save_aura_data_record,
     export_collection as export_aura_data_collection,
@@ -187,11 +190,6 @@ def recognize_chromatic_or_library(
     final_check=False,
 ):
     """Check for a white opening sample followed by a delayed blue/green change."""
-    try:
-        has_minimum_reference_frames = len(frames) >= 4
-    except TypeError:
-        has_minimum_reference_frames = False
-
     virtual_fatal = detect_virtual_fatal_error_center_color(
         frames,
         frame_times=frame_times,
@@ -307,7 +305,7 @@ def recognize_chromatic_or_library(
                 chromatic if chromatic.get("center_color_samples") else None
             ),
             "_virtual_fatal_error_diagnostics": virtual_debug,
-            "_unknown_aura_reference_miss": has_minimum_reference_frames,
+            "_unknown_aura_reference_miss": should_flag_unknown_aura(frames, None),
         }
 
     result = library.recognize(frames)
@@ -323,7 +321,7 @@ def recognize_chromatic_or_library(
             chromatic if chromatic.get("center_color_samples") else None
         ),
         "_virtual_fatal_error_diagnostics": virtual_debug,
-        "_unknown_aura_reference_miss": has_minimum_reference_frames,
+        "_unknown_aura_reference_miss": should_flag_unknown_aura(frames, result),
     }
 
 
