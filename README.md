@@ -18,6 +18,26 @@ py -m pip install -r requirements.txt
 py main.py
 ```
 
+## Download cutscenes
+
+The cutscene downloader uses a real browser session instead of Python's direct HTTP requests, which can be rejected by the Fandom CDN.
+
+Install its optional dependency once:
+
+```powershell
+py -m pip install -r requirements-download.txt
+```
+
+Then run:
+
+```powershell
+py download_cutscenes.py
+```
+
+The downloader opens a separate controlled Firefox, Chrome, or Edge window, loads the Sol's RNG Wiki, downloads the URLs in `all_cutscene_links.txt`, and closes that window when finished. Lines beginning with `#` are treated as comments, so the aura labels are ignored. Videos are saved in `cutscene_downloads`; existing non-empty files are skipped.
+
+Choose a browser explicitly with `--browser firefox`, `--browser chrome`, or `--browser edge`. Add `--force` to download files again. Selenium Manager may need internet access the first time it starts the browser to obtain the matching browser driver.
+
 ## Current features
 
 - Dark desktop interface with Overview, Auras, Inventory and Settings sections
@@ -86,4 +106,3 @@ Jane can check the `main` branch of this repository when it starts. When a newer
 In **Settings → Jane updates**, you can disable automatic update checks or press **Check for updates now** to check manually. The size is an estimate based on the changed files; Git's compression can make the actual transfer smaller or slightly different.
 
 Automatic updating is for the Git checkout used to run `py main.py`. Git must be installed and signed in to the same GitHub account that can access this private repository. The updater refuses to overwrite locally edited project code and temporarily moves `assets/aura_library` out of the way so custom aura references, imported cutscenes, and local metadata survive the update.
-
