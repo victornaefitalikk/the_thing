@@ -225,21 +225,21 @@ class AuraTierParser(HTMLParser):
         if slug in NON_AURA_ARTICLE_SLUGS:
             return
 
-        text = re.sub(r"\\s+", " ", " ".join(anchor["text"])).strip()
+        text = re.sub(r"\s+", " ", " ".join(anchor["text"])).strip()
         # Prefer the linked article title, then image alt text, then link text.
         label = anchor.get("title", "").strip() or " ".join(anchor["alt"]).strip() or text
-        label = re.sub(r"\\s+", " ", label).strip()
+        label = re.sub(r"\s+", " ", label).strip()
         if not label or label.casefold() in IGNORED_ANCHOR_LABELS:
             return
-        label = re.sub(r"\\([^)]*\\)", " ", label)
-        label = re.sub(r"\\b1\\s*(?:/|in)\\s*[\\d,._]+", " ", label, flags=re.IGNORECASE)
+        label = re.sub(r"\([^)]*\)", " ", label)
+        label = re.sub(r"\b1\s*(?:/|in)\s*[\d,._]+", " ", label, flags=re.IGNORECASE)
         label = re.split(
-            r"\\b(?:obtainable|obtained)\\s+(?:after|through)\\b",
+            r"\b(?:obtainable|obtained)\s+(?:after|through)\b",
             label,
             maxsplit=1,
             flags=re.IGNORECASE,
         )[0]
-        label = re.sub(r"\\s+", " ", label).strip(" |·,:;.-")
+        label = re.sub(r"\s+", " ", label).strip(" |·,:;.-")
         if not label or len(label) > 100:
             return
 
