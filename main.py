@@ -117,6 +117,7 @@ from tools.biome_detection import (
     RARE_BIOMES,
     EVENT_BIOMES,
     BiomeStabilizer,
+    TimePeriodStabilizer,
     classify_breakthrough,
     normalize_native_biomes,
     normalize_time_periods,
@@ -3301,7 +3302,9 @@ class JaneWindow(QMainWindow):
         self._aura_session_counts = {}
         self._aura_session_total = 0
         self._aura_reveal_biome = None
+        self._aura_reveal_time_period = None
         self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._time_period_tracker = TimePeriodStabilizer(confirmations=2)
         self._pending_starfall_alert = False
         self._pending_starfall_first_observation = False
         self._starfall_alert_timer = QTimer(self)
@@ -3314,6 +3317,7 @@ class JaneWindow(QMainWindow):
         self._biome_detection_worker = None
         self._last_biome_detection_submitted = 0.0
         self._last_biome_read_at = None
+        self._last_time_period_read_at = None
         self._biome_ocr_error_shown = False
         self._last_biome_ocr_result = None
         self._biome_ocr_preview_dialog = None
@@ -4014,9 +4018,12 @@ class JaneWindow(QMainWindow):
         self._cancel_pending_starfall_alert()
         self.monitoring_active = True
         self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._time_period_tracker = TimePeriodStabilizer(confirmations=2)
         self._biome_ocr_error_shown = False
         self._last_biome_detection_submitted = 0.0
         self._last_biome_read_at = None
+        self._last_time_period_read_at = None
+        self._aura_reveal_time_period = None
         self._last_biome_ocr_result = None
         # Do not enqueue a second OCR task if a previous session is still
         # finishing its one outstanding request.
@@ -4447,6 +4454,13 @@ class JaneWindow(QMainWindow):
             return
 
         result = result if isinstance(result, dict) else {}
+        period = result.get("time_period")
+        if period in ("DAY", "NIGHT"):
+            self._last_time_period_read_at = time.monotonic()
+            self._time_period_tracker.observe(period)
+        else:
+            self._time_period_tracker.observe(None)
+
         preview = self._biome_ocr_preview_dialog
         if preview is not None and preview.isVisible():
             self._last_biome_ocr_result = result
@@ -4496,10 +4510,11 @@ class JaneWindow(QMainWindow):
 
             if hasattr(self, "current_biome_label"):
                 if self._biome_tracker.current_biome:
-                    display_text = (
-                        f"BIOME · {self._biome_tracker.current_biome} "
-                        f"· latest read failed"
-                    )
+                    display_text = f"BIOME · {self._biome_tracker.current_biome}"
+                    current_period = self._time_period_tracker.current_period
+                    if current_period:
+                        display_text += f" · {current_period}"
+                    display_text += " · latest read failed"
                 self.current_biome_label.setText(display_text)
                 self.current_biome_label.setToolTip(
                     f"Biome OCR diagnostics\n"
@@ -4520,9 +4535,13 @@ class JaneWindow(QMainWindow):
         transition = self._biome_tracker.observe(biome)
         current = self._biome_tracker.current_biome
         if current and hasattr(self, "current_biome_label"):
-            self.current_biome_label.setText(f"BIOME · {current}")
+            current_period = self._time_period_tracker.current_period
+            status = f"BIOME · {current}"
+            if current_period:
+                status += f" · {current_period}"
+            self.current_biome_label.setText(status)
             self.current_biome_label.setToolTip(
-                "Recognized from the persistent Roblox biome label. "
+                "Recognized from the Roblox HUD biome and separate Day/Night labels. "
                 f"OCR text: {result.get('raw_text') or 'unavailable'}"
             )
 
@@ -5478,6 +5497,20 @@ class JaneWindow(QMainWindow):
             )
             else None
         )
+        last_period_read = self._last_time_period_read_at
+        period_read_is_fresh = (
+            isinstance(last_period_read, (int, float))
+            and time.monotonic() - float(last_period_read) <= 4.5
+        )
+        self._aura_reveal_time_period = (
+            self._time_period_tracker.current_period
+            if (
+                self._time_period_tracker is not None
+                and period_read_is_fresh
+                and not self._time_period_tracker.pending_period
+            )
+            else None
+        )
         pre_roll_frames = list(pre_roll_frames or [])
         self._aura_reveal_frames = [
             item["color"]
@@ -6040,6 +6073,7 @@ class JaneWindow(QMainWindow):
         # Keep the biome from the reveal's first frame; never classify with a
         # later OCR reading that may belong to the next biome.
         result["biome_at_roll"] = self._aura_reveal_biome
+        result["time_period_at_roll"] = self._aura_reveal_time_period
         first_capture = self._first_aura_capture_bytes()
         count = self.record_aura_found(
             result,
@@ -6047,6 +6081,7 @@ class JaneWindow(QMainWindow):
         )
         self.queue_discord_aura_notification(result, count)
         self._aura_reveal_biome = None
+        self._aura_reveal_time_period = None
         rarity = result.get("rarity")
         rarity_text = f" · 1 in {int(rarity):,}" if rarity else ""
         if result.get("recognition_basis") in (
@@ -7292,6 +7327,10 @@ class JaneWindow(QMainWindow):
                 pass
         if result.get("biome_at_roll"):
             facts.append(f"Biome · {result['biome_at_roll']}")
+        if result.get("time_period_at_roll"):
+            facts.append(
+                f"Time at roll · {str(result['time_period_at_roll']).title()}"
+            )
         native_biome_value = result.get("native_biomes")
         if native_biome_value is None:
             native_biome_value = result.get("native_biome")

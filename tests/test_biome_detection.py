@@ -12,12 +12,14 @@ import tools.biome_detection as biome_module
 from tools.biome_detection import (
     BIOME_NAMES,
     BiomeStabilizer,
+    TimePeriodStabilizer,
     classify_breakthrough,
     normalize_native_biomes,
     normalize_time_periods,
     detect_biome_from_frame,
     format_biome_description,
     match_biome_text,
+    match_time_period_text,
     extract_biome_roi,
     _ocr_engine_params,
     is_biome_ocr_engine_error,
@@ -82,6 +84,19 @@ class BiomeDetectionTests(unittest.TestCase):
     def test_unrecognized_text_does_not_become_a_biome(self):
         self.assertIsNone(match_biome_text("ROLL SPEED 1.2x"))
         self.assertIsNone(match_biome_text(""))
+
+    def test_matches_day_and_night_as_separate_hud_labels(self):
+        self.assertEqual(
+            match_time_period_text("DAYTIME 12:30 GAME TIME 08:15 [NORMAL]"),
+            "DAY",
+        )
+        self.assertEqual(
+            match_time_period_text("[RAINY] NIGHTTIME 18:00"),
+            "NIGHT",
+        )
+        self.assertEqual(match_time_period_text("NIGHT TIME"), "NIGHT")
+        self.assertIsNone(match_time_period_text("GAME TIME 08:15"))
+        self.assertIsNone(match_time_period_text("DAYTIME NIGHTTIME"))
 
     def test_ocr_engine_failures_are_latched_but_empty_reads_are_not(self):
         self.assertTrue(is_biome_ocr_engine_error(
@@ -176,12 +191,35 @@ class BiomeDetectionTests(unittest.TestCase):
                         frame.shape[0] * frame.shape[1])
         self.assertFalse(engine.last_options["use_cls"])
 
+    def test_detect_biome_also_extracts_day_night_from_same_ocr_text(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        result = detect_biome_from_frame(
+            frame, engine=FakeOCREngine(["DAYTIME 12:30 [SNOWY]"])
+        )
+        self.assertEqual(result["biome"], "SNOWY")
+        self.assertEqual(result["time_period"], "DAY")
+
+        night_result = detect_biome_from_frame(
+            frame, engine=FakeOCREngine(["[HELL] NIGHTTIME 20:00"])
+        )
+        self.assertEqual(night_result["biome"], "HELL")
+        self.assertEqual(night_result["time_period"], "NIGHT")
+
+    def test_time_period_can_be_detected_even_when_biome_label_is_not_read(self):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        result = detect_biome_from_frame(
+            frame, engine=FakeOCREngine(["NIGHTTIME 20:00"])
+        )
+        self.assertIsNone(result["biome"])
+        self.assertEqual(result["time_period"], "NIGHT")
+
     def test_normal_detection_does_not_allocate_preview_images(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         result = detect_biome_from_frame(
             frame, engine=FakeOCREngine(["[SNOWY]"])
         )
         self.assertEqual(result["biome"], "SNOWY")
+        self.assertIsNone(result["time_period"])
         self.assertIsNone(result["frame_preview"])
         self.assertIsNone(result["ocr_preview"])
         self.assertIsNone(result["binary_preview"])
@@ -317,6 +355,24 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertIsNone(tracker.pending_biome)
         self.assertEqual(tracker.pending_count, 0)
 
+    def test_day_night_stabilizer_requires_two_matching_reads(self):
+        tracker = TimePeriodStabilizer(confirmations=2)
+        self.assertIsNone(tracker.observe("DAY"))
+        first = tracker.observe("DAY")
+        self.assertEqual(first["period"], "DAY")
+        self.assertFalse(first["changed"])
+        self.assertIsNone(tracker.observe("DAY"))
+
+        self.assertIsNone(tracker.observe("NIGHT"))
+        self.assertEqual(tracker.current_period, "DAY")
+        self.assertIsNone(tracker.observe(None))
+        self.assertIsNone(tracker.pending_period)
+        self.assertIsNone(tracker.observe("NIGHT"))
+        change = tracker.observe("NIGHT")
+        self.assertEqual(change["previous_period"], "DAY")
+        self.assertEqual(change["period"], "NIGHT")
+        self.assertTrue(change["changed"])
+
     def test_breakthrough_requires_native_exclusive_aura_and_other_biome(self):
         self.assertTrue(
             classify_breakthrough("HELL", True, "RAINY")
@@ -360,7 +416,7 @@ class BiomeDetectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_native_biomes(["HELL", "NOT A BIOME"], strict=True)
 
-    def test_time_restricted_native_biomes_need_a_known_game_period(self):
+    def test_time_restricted_aura_needs_a_known_game_period(self):
         native = ["HELL", "RAINY", "SNOWY"]
         self.assertIsNone(
             classify_breakthrough(

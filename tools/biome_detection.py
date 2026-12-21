@@ -284,6 +284,16 @@ def match_biome_text(text: str) -> str | None:
 
     return None
 
+def match_time_period_text(text: str) -> str | None:
+    """Extract the game's Day/Night label independently of the bracketed biome."""
+    raw = re.sub(r"[^A-Z0-9]+", " ", str(text or "").upper())
+    has_day = bool(re.search(r"\\bDAY(?:\\s*TIME)?\\b", raw))
+    has_night = bool(re.search(r"\\bNIGHT(?:\\s*TIME)?\\b", raw))
+    if has_day == has_night:
+        return None
+    return "DAY" if has_day else "NIGHT"
+
+
 def extract_biome_roi(frame_rgb: np.ndarray) -> np.ndarray | None:
     """Crop and enlarge the lower-left biome label for reliable small-text OCR."""
     if (
@@ -422,12 +432,13 @@ def detect_biome_from_frame(
     engine=None,
     include_preview: bool = False,
 ) -> dict:
-    """Read the bracketed biome label from an enlarged lower-left RGB crop."""
+    """Read the bracketed biome and separate Day/Night label from the lower-left HUD."""
     result = {
         "biome": None,
+        "time_period": None,
         "raw_text": "",
         "confidence": 0.0,
-        "reason": "No biome text found in the lower-left status area.",
+        "reason": "No biome or in-game time text found in the lower-left status area.",
         "frame_size": None,
         "roi_size": None,
         "frame_preview": None,
@@ -444,8 +455,6 @@ def detect_biome_from_frame(
         return result
     result["roi_size"] = [int(roi.shape[1]), int(roi.shape[0])]
     if include_preview:
-        # The OCR input itself can also be used for the preview; avoid a
-        # second full crop copy when the live preview is closed.
         result["ocr_preview"] = roi
 
     if include_preview and isinstance(frame_rgb, np.ndarray) and frame_rgb.ndim == 3:
@@ -466,10 +475,6 @@ def detect_biome_from_frame(
 
     try:
         ocr_engine = engine if engine is not None else _get_ocr_engine()
-
-        # First try the contrast-enhanced grayscale crop. If that does not
-        # identify a known label, retry a polarity-normalized binary image.
-        # This helps when the HUD text is thin/bright on a dark background.
         ocr_inputs = [roi]
         gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
         _threshold, binary = cv2.threshold(
@@ -488,6 +493,13 @@ def detect_biome_from_frame(
 
     best_raw_text = ""
     best_confidence = 0.0
+    best_biome = None
+    best_biome_raw = ""
+    best_biome_confidence = 0.0
+    best_period = None
+    best_period_raw = ""
+    best_period_confidence = 0.0
+
     for ocr_image in ocr_inputs:
         try:
             output = ocr_engine(
@@ -497,9 +509,6 @@ def detect_biome_from_frame(
                 use_rec=True,
             )
         except Exception as exc:
-            # A model/runtime exception is not an alternate-image miss.
-            # Retrying the same broken engine on a second image can repeatedly
-            # allocate native inference state without producing new evidence.
             result["reason"] = f"OCR inference failed: {exc}"[:220]
             break
 
@@ -525,28 +534,58 @@ def detect_biome_from_frame(
         )
 
         biome = match_biome_text(raw_text)
-        if biome:
-            result.update({
-                "biome": biome,
-                "raw_text": raw_text[:240],
-                "confidence": confidence,
-                "reason": (
-                    f"Detected [{biome}] from the enlarged lower-left biome label."
-                ),
-            })
-            return result
-
+        period = match_time_period_text(raw_text)
+        if biome and (best_biome is None or confidence > best_biome_confidence):
+            best_biome = biome
+            best_biome_raw = raw_text
+            best_biome_confidence = confidence
+        if period and (best_period is None or confidence > best_period_confidence):
+            best_period = period
+            best_period_raw = raw_text
+            best_period_confidence = confidence
         if raw_text and (not best_raw_text or confidence > best_confidence):
             best_raw_text = raw_text
             best_confidence = confidence
+
+        if best_biome and best_period:
+            break
+
+    if best_biome:
+        result.update({
+            "biome": best_biome,
+            "time_period": best_period,
+            "raw_text": best_biome_raw[:240],
+            "confidence": best_biome_confidence,
+            "reason": (
+                f"Detected [{best_biome}] and the in-game "
+                f"{best_period} label from the lower-left HUD."
+                if best_period
+                else f"Detected [{best_biome}] from the lower-left biome label."
+            ),
+        })
+        return result
+
+    if best_period:
+        result.update({
+            "time_period": best_period,
+            "raw_text": best_period_raw[:240],
+            "confidence": best_period_confidence,
+            "reason": (
+                f"Detected the in-game {best_period} label, "
+                "but no bracketed biome label was recognized."
+            ),
+        })
+        return result
 
     if best_raw_text:
         result["raw_text"] = best_raw_text[:240]
         result["confidence"] = best_confidence
         result["reason"] = (
-            "OCR read the biome area but did not match a known biome label."
+            "OCR read the biome area but did not match a known biome or time label."
         )
-    elif result["reason"] == "No biome text found in the lower-left status area.":
+    elif result["reason"] == (
+        "No biome or in-game time text found in the lower-left status area."
+    ):
         result["reason"] = (
             "OCR ran successfully but found no text in the biome area."
         )
@@ -594,6 +633,47 @@ class BiomeStabilizer:
         return {
             "biome": candidate,
             "previous_biome": previous,
+            "changed": previous is not None,
+            "first_observation": previous is None,
+        }
+
+
+
+class TimePeriodStabilizer:
+    """Require consecutive OCR reads before changing the active in-game period."""
+
+    def __init__(self, confirmations: int = 2):
+        self.confirmations = max(1, int(confirmations))
+        self.current_period: str | None = None
+        self.pending_period: str | None = None
+        self.pending_count = 0
+
+    def reset_pending(self) -> None:
+        self.pending_period = None
+        self.pending_count = 0
+
+    def observe(self, candidate: str | None) -> dict | None:
+        normalized = normalize_time_periods(candidate)
+        candidate_period = normalized[0] if len(normalized) == 1 else None
+        if candidate_period is None:
+            self.reset_pending()
+            return None
+        if candidate_period == self.current_period:
+            self.reset_pending()
+            return None
+        if candidate_period == self.pending_period:
+            self.pending_count += 1
+        else:
+            self.pending_period = candidate_period
+            self.pending_count = 1
+        if self.pending_count < self.confirmations:
+            return None
+        previous = self.current_period
+        self.current_period = candidate_period
+        self.reset_pending()
+        return {
+            "period": candidate_period,
+            "previous_period": previous,
             "changed": previous is not None,
             "first_observation": previous is None,
         }
