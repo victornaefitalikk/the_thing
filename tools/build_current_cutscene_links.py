@@ -1135,7 +1135,7 @@ def build(args) -> int:
             "multiple_version_matches": len(multi_version),
             "missing_matches": len(missing),
             "manual_skips": len(skipped),
-            "generic_placeholder_matches": sum(1 for item in missing if item["match_status"] == "generic_placeholder"),
+            "generic_placeholder_matches": sum(1 for item in missing if item["match_status"] == "generic_placeholder" or (item.get("article_page_fallback") or {}).get("status") == "generic_placeholder"),
             "article_page_placeholder_blocks": sum(1 for item in missing if (item.get("article_page_fallback") or {}).get("status") == "generic_placeholder"),
             "article_page_fallback_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene"),
             "current_cutscene_section_matches": sum(1 for item in selected if item["selection_method"] == "wiki_current_cutscene" and item.get("article_cutscene_section") == "current"),
@@ -1174,6 +1174,7 @@ def build(args) -> int:
     print(f"Current cutscenes selected from aura pages: {report['counts']['article_page_fallback_matches']}")
     print(f"  Cutscenes > Current links: {report['counts']['current_cutscene_section_matches']}")
     print(f"  Opening Cutscene > first (Current) tab links: {report['counts']['opening_cutscene_current_tab_matches']}")
+    print(f"Article-page Current placeholders blocked: {report['counts']['article_page_placeholder_blocks']}")
     print(f"Filtered links: {args.output}")
     print(f"Review report: {args.report}")
     if args.overrides.exists():
