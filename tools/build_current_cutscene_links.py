@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""Build a cutscene list for currently obtainable high-tier Sol's RNG auras.
+
+The current aura index is the source of truth for membership. Only entries in
+MYTHIC, EXALTED, GLORIOUS, CHALLENGED and CHALLENGED+ are included.
+
+Cutscene URLs are matched against the existing all_cutscene_links.txt file.
+When multiple files match an aura, the newest Fandom CDN revision timestamp
+(cb=...) is selected and every alternative is recorded in the JSON report.
+This timestamp is a version-selection heuristic, not proof of the in-game
+animation; manual overrides can be supplied in cutscene_link_overrides.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import re
+import sys
+import unicodedata
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_WIKI_URL = "https://solsrngwiki.com/wiki/auras/"
+DEFAULT_SOURCE_LINKS = ROOT / "all_cutscene_links.txt"
+DEFAULT_OUTPUT = ROOT / "current_cutscene_links.txt"
+DEFAULT_REPORT = ROOT / "current_cutscene_link_report.json"
+DEFAULT_OVERRIDES = ROOT / "cutscene_link_overrides.json"
+
+TARGET_TIERS = ("MYTHIC", "EXALTED", "GLORIOUS", "CHALLENGED", "CHALLENGED+")
+USER_AGENT = "JaneSolRNGCompanion/1.0 (current cutscene list builder)"
+MAX_PAGE_BYTES = 5_000_000
+
+# These are file-name decorations, not part of the aura's name.
+FILE_MARKERS = {
+    "cutscene", "cutscenes", "opening", "intro", "video", "clip", "cs",
+    "new", "newest", "current", "latest", "fixed", "fix", "rework",
+    "reworked", "afterework", "better", "quality", "global", "effect",
+    "leak", "short", "placeholder", "actuallyfixed", "orig", "original",
+    "with",
+}
+IGNORED_ANCHOR_LABELS = {
+    "click on an image of an aura to view its associated article",
+    "edit", "read more", "view source",
+}
+
+
+def clean_heading(value: str) -> str:
+    value = re.sub(r"\[[^\]]*\]", " ", value)
+    value = re.sub(r"\bedit\b", " ", value, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", value).strip().upper()
+
+
+def tier_from_heading(value: str) -> str | None:
+    heading = clean_heading(value)
+    for tier in TARGET_TIERS:
+        if heading == tier or heading == f"{tier} AURAS":
+            return tier
+    return None
+
+
+def normalize_name(value: str, *, filename: bool = False) -> str:
+    """Normalize display names and cutscene filenames for conservative matching."""
+    text = str(value or "")
+    if filename:
+        text = re.sub(r"\.mp4$", "", text, flags=re.IGNORECASE)
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    tokens = re.findall(r"[a-z0-9]+", text.casefold())
+
+    result: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "eon":
+            index += 1
+            # Eon tags may appear as Eon1, Eon 1.32, or Eon 1-32.
+            while index < len(tokens) and tokens[index].isdigit():
+                index += 1
+            continue
+        if re.fullmatch(r"eon\d+(?:\d+)?", token):
+            index += 1
+            continue
+        if token in FILE_MARKERS:
+            index += 1
+            continue
+        if re.fullmatch(r"v\d+", token):
+            index += 1
+            continue
+        result.append(token)
+        index += 1
+    return "".join(result)
+
+
+class AuraTierParser(HTMLParser):
+    """Collect aura article links while inside the five requested tier sections."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.auras: list[dict] = []
+        self.current_tier: str | None = None
+        self.tier_heading_level: int | None = None
+        self.heading_tag: str | None = None
+        self.heading_level: int | None = None
+        self.heading_parts: list[str] = []
+        self.anchor: dict | None = None
+        self.skip_depth = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        attrs_dict = dict(attrs)
+        if tag in ("script", "style", "noscript", "svg"):
+            self.skip_depth += 1
+            return
+        if self.skip_depth:
+            return
+
+        if re.fullmatch(r"h[1-6]", tag):
+            self.heading_tag = tag
+            self.heading_level = int(tag[1])
+            self.heading_parts = []
+            return
+
+        if tag == "a":
+            if self.anchor is not None:
+                self._finish_anchor()
+            self.anchor = {
+                "href": attrs_dict.get("href") or "",
+                "title": attrs_dict.get("title") or "",
+                "text": [],
+                "alt": [],
+            }
+            return
+
+        if tag == "img" and self.anchor is not None:
+            alt = attrs_dict.get("alt") or attrs_dict.get("title") or ""
+            if alt:
+                self.anchor["alt"].append(alt)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style", "noscript", "svg") and self.skip_depth:
+            self.skip_depth -= 1
+            return
+        if self.skip_depth:
+            return
+
+        if self.heading_tag == tag and self.heading_tag:
+            self._finish_heading()
+            self.heading_tag = None
+            self.heading_level = None
+            self.heading_parts = []
+            return
+
+        if tag == "a" and self.anchor is not None:
+            self._finish_anchor()
+
+    def handle_data(self, data: str) -> None:
+        if self.skip_depth:
+            return
+        if self.heading_tag:
+            self.heading_parts.append(data)
+        if self.anchor is not None:
+            self.anchor["text"].append(data)
+
+    def _finish_heading(self) -> None:
+        text = " ".join(self.heading_parts)
+        tier = tier_from_heading(text)
+        level = self.heading_level or 6
+
+        if tier:
+            self.current_tier = tier
+            self.tier_heading_level = level
+        elif (
+            self.current_tier is not None
+            and self.tier_heading_level is not None
+            and level <= self.tier_heading_level
+        ):
+            self.current_tier = None
+            self.tier_heading_level = None
+
+    def _finish_anchor(self) -> None:
+        anchor = self.anchor
+        self.anchor = None
+        if not anchor or not self.current_tier:
+            return
+
+        href = str(anchor.get("href") or "").strip()
+        if not href or href.startswith(("#", "javascript:", "mailto:")):
+            return
+
+        text = re.sub(r"\s+", " ", " ".join(anchor["text"])).strip()
+        label = text or " ".join(anchor["alt"]).strip() or anchor.get("title", "").strip()
+        label = re.sub(r"\s+", " ", label).strip()
+        if not label or label.casefold() in IGNORED_ANCHOR_LABELS:
+            return
+        if len(label) > 100 or re.search(r"\b\d{1,3}/\d{1,3}\b", label):
+            # Skip rarity-only/table-navigation links; aura names are short.
+            if len(label) > 100:
+                return
+            label = re.sub(r"\b\d{1,3}/\d{1,3}\b", "", label).strip()
+        if not label:
+            return
+
+        self.auras.append({
+            "name": label,
+            "tier": self.current_tier,
+            "article_url": href,
+        })
+
+
+def fetch_page(url: str, timeout: float) -> str:
+    request = Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml",
+        },
+    )
+    with urlopen(request, timeout=timeout) as response:
+        body = response.read(MAX_PAGE_BYTES + 1)
+    if len(body) > MAX_PAGE_BYTES:
+        raise ValueError(f"Wiki page exceeded {MAX_PAGE_BYTES:,} bytes.")
+    return body.decode("utf-8", errors="replace")
+
+
+def read_wiki_auras(html: str, page_url: str) -> list[dict]:
+    parser = AuraTierParser()
+    parser.feed(html)
+    found_tiers = {item["tier"] for item in parser.auras}
+    missing_tiers = [tier for tier in TARGET_TIERS if tier not in found_tiers]
+    if missing_tiers:
+        raise RuntimeError(
+            "Could not find aura links in these wiki sections: "
+            + ", ".join(missing_tiers)
+            + ". The page layout may have changed; no output files were replaced."
+        )
+
+    unique: dict[tuple[str, str], dict] = {}
+    for item in parser.auras:
+        key = (item["tier"], normalize_name(item["name"]))
+        if not key[1]:
+            continue
+        item["article_url"] = urljoin(page_url, item["article_url"])
+        unique.setdefault(key, item)
+
+    return sorted(
+        unique.values(),
+        key=lambda item: (TARGET_TIERS.index(item["tier"]), item["name"].casefold()),
+    )
+
+
+def read_cutscene_links(path: Path) -> list[dict]:
+    if not path.is_file():
+        raise FileNotFoundError(f"Cutscene source file not found: {path}")
+
+    entries: list[dict] = []
+    pending_label = ""
+    seen_urls: set[str] = set()
+    for line_number, raw_line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            pending_label = line[1:].strip()
+            continue
+        if not line.lower().startswith(("https://", "http://")):
+            print(f"[WARN] Ignoring non-URL line {line_number}: {line}")
+            continue
+        if line in seen_urls:
+            pending_label = ""
+            continue
+        seen_urls.add(line)
+        label = pending_label or Path(unquote(urlsplit(line).path)).name
+        label = re.sub(r"\.mp4$", "", label, flags=re.IGNORECASE)
+        query = parse_qs(urlsplit(line).query)
+        cb_values = query.get("cb", [])
+        timestamp = 0
+        if cb_values and cb_values[0].isdigit():
+            timestamp = int(cb_values[0])
+        entries.append({
+            "label": label,
+            "url": line,
+            "normalized": normalize_name(label, filename=True),
+            "revision_timestamp": timestamp,
+        })
+        pending_label = ""
+    return entries
+
+
+def load_overrides(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Could not read override file {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError("Override file must be a JSON object mapping aura names to cutscene labels.")
+    return {str(key): str(value) for key, value in data.items()}
+
+
+def choose_candidate(aura: dict, candidates: list[dict], overrides: dict[str, str]) -> tuple[dict | None, str]:
+    override_value = next(
+        (
+            value for key, value in overrides.items()
+            if normalize_name(key) == normalize_name(aura["name"])
+        ),
+        None,
+    )
+    if override_value is not None:
+        if override_value.strip().casefold() in {"skip", "none", "exclude"}:
+            return None, "manual_skip"
+        wanted = normalize_name(override_value, filename=True)
+        selected = next(
+            (
+                candidate for candidate in candidates
+                if wanted in {
+                    normalize_name(candidate["label"], filename=True),
+                    normalize_name(Path(unquote(urlsplit(candidate["url"]).path)).name, filename=True),
+                }
+                or override_value.strip().casefold() == candidate["label"].casefold()
+            ),
+            None,
+        )
+        if selected is None:
+            raise RuntimeError(
+                f"Override for {aura['name']!r} does not match a cutscene label: {override_value!r}"
+            )
+        return selected, "manual_override"
+
+    if not candidates:
+        return None, "no_match"
+
+    ranked = sorted(
+        candidates,
+        key=lambda item: (
+            int(item["revision_timestamp"]),
+            item["label"].casefold(),
+        ),
+        reverse=True,
+    )
+    return ranked[0], "only_match" if len(ranked) == 1 else "newest_cdn_revision"
+
+
+def find_suggestions(aura: dict, links: list[dict], limit: int = 5) -> list[dict]:
+    wanted = normalize_name(aura["name"])
+    if not wanted:
+        return []
+    scored = []
+    for item in links:
+        candidate = item["normalized"]
+        if not candidate:
+            continue
+        ratio = difflib.SequenceMatcher(None, wanted, candidate).ratio()
+        if wanted in candidate or candidate in wanted:
+            ratio = max(ratio, min(len(wanted), len(candidate)) / max(len(wanted), len(candidate)))
+        if ratio >= 0.48:
+            scored.append({**item, "similarity": round(ratio, 3)})
+    return sorted(
+        scored,
+        key=lambda item: (item["similarity"], item["revision_timestamp"]),
+        reverse=True,
+    )[:limit]
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
+
+
+def build(args) -> int:
+    wiki_html = fetch_page(args.wiki_url, args.timeout)
+    auras = read_wiki_auras(wiki_html, args.wiki_url)
+    source_links = read_cutscene_links(args.source_links)
+    overrides = load_overrides(args.overrides)
+
+    selected: list[dict] = []
+    missing: list[dict] = []
+    skipped: list[dict] = []
+    multi_version: list[dict] = []
+
+    by_name: dict[str, list[dict]] = {}
+    for link in source_links:
+        if link["normalized"]:
+            by_name.setdefault(link["normalized"], []).append(link)
+
+    for aura in auras:
+        key = normalize_name(aura["name"])
+        candidates = by_name.get(key, [])
+        chosen, strategy = choose_candidate(aura, candidates, overrides)
+
+        if strategy == "manual_skip":
+            skipped.append({**aura, "reason": "Excluded by cutscene_link_overrides.json"})
+            continue
+
+        if chosen is None:
+            missing.append({
+                **aura,
+                "suggestions": find_suggestions(aura, source_links),
+            })
+            continue
+
+        alternatives = [
+            {
+                "label": item["label"],
+                "url": item["url"],
+                "revision_timestamp": item["revision_timestamp"],
+            }
+            for item in sorted(
+                candidates,
+                key=lambda item: item["revision_timestamp"],
+                reverse=True,
+            )
+            if item["url"] != chosen["url"]
+        ]
+        record = {
+            **aura,
+            "cutscene_label": chosen["label"],
+            "url": chosen["url"],
+            "revision_timestamp": chosen["revision_timestamp"],
+            "selection_method": strategy,
+            "alternative_versions": alternatives,
+        }
+        selected.append(record)
+        if alternatives:
+            multi_version.append(record)
+
+    # Do not overwrite a previously generated list if the wiki parser found
+    # fewer links than expected or if the source data appears empty.
+    if len(auras) < 10 or not selected:
+        raise RuntimeError(
+            f"Only {len(auras)} auras and {len(selected)} cutscenes were parsed. "
+            "No output files were replaced."
+        )
+
+    lines = [
+        "# Generated from the current aura index: " + args.wiki_url,
+        "# Included tiers: " + ", ".join(TARGET_TIERS),
+        "# Generated at: " + datetime.now(timezone.utc).isoformat(),
+        "# Review current_cutscene_link_report.json for missing or multiple versions.",
+        "",
+    ]
+    for item in selected:
+        lines.extend([
+            f"# {item['name']}",
+            item["url"],
+            "",
+        ])
+
+    report = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source_wiki_url": args.wiki_url,
+        "source_links_file": str(args.source_links),
+        "selected_tiers": list(TARGET_TIERS),
+        "counts": {
+            "wiki_auras": len(auras),
+            "source_cutscene_urls": len(source_links),
+            "selected_cutscenes": len(selected),
+            "multiple_version_matches": len(multi_version),
+            "missing_matches": len(missing),
+            "manual_skips": len(skipped),
+        },
+        "selected": selected,
+        "multiple_versions": multi_version,
+        "missing": missing,
+        "skipped": skipped,
+    }
+
+    atomic_write_text(args.output, "\n".join(lines).rstrip() + "\n")
+    atomic_write_text(
+        args.report,
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+    )
+
+    # Create an editable override template only once; never overwrite the user's choices.
+    if not args.overrides.exists():
+        template = {
+            item["name"]: (
+                item["suggestions"][0]["label"]
+                if item.get("suggestions") else ""
+            )
+            for item in missing
+        }
+        atomic_write_text(
+            args.overrides,
+            json.dumps(template, ensure_ascii=False, indent=2) + "\n",
+        )
+
+    print(f"Wiki auras in selected tiers: {len(auras)}")
+    print(f"Cutscenes selected: {len(selected)}")
+    print(f"Auras with multiple matching versions: {len(multi_version)}")
+    print(f"Auras without a confident filename match: {len(missing)}")
+    print(f"Manual skips: {len(skipped)}")
+    print(f"Filtered links: {args.output}")
+    print(f"Review report: {args.report}")
+    if args.overrides.exists():
+        print(f"Manual overrides: {args.overrides}")
+    if missing:
+        print("\nSome aura names did not match a cutscene filename.")
+        print("Review the JSON report and fill in cutscene_link_overrides.json.")
+    if multi_version:
+        print("\nMultiple versions were found for some auras.")
+        print("The newest CDN revision was selected; alternatives are in the report.")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Build a cutscene URL list from the current MYTHIC, EXALTED, GLORIOUS, CHALLENGED and CHALLENGED+ aura sections."
+    )
+    parser.add_argument("--wiki-url", default=DEFAULT_WIKI_URL)
+    parser.add_argument("--source-links", type=Path, default=DEFAULT_SOURCE_LINKS)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
+    parser.add_argument("--overrides", type=Path, default=DEFAULT_OVERRIDES)
+    parser.add_argument("--timeout", type=float, default=30.0)
+    args = parser.parse_args()
+
+    if args.timeout < 5 or args.timeout > 180:
+        parser.error("--timeout must be between 5 and 180 seconds.")
+
+    try:
+        return build(args)
+    except (OSError, ValueError, RuntimeError, HTTPError, URLError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
