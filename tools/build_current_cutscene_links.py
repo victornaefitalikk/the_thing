@@ -480,10 +480,18 @@ def fetch_page(url: str, timeout: float, browser_name: str) -> str:
                     "just a moment",
                     "checking your browser",
                     "verify you are human",
+                    "verify that you are human",
                     "performing security verification",
                     "please wait while we verify",
+                    "complete the security check",
+                    "additional verification is required",
                 )):
-                    message = "Fandom verification is active; complete it in the browser."
+                    wait_for_fandom_verification(driver, "the Auras index")
+                    # Give the verified article a fresh render window; the
+                    # original timeout must not expire during human verification.
+                    deadline = time.monotonic() + timeout
+                    last_message = None
+                    continue
                 elif "403" in title.casefold() or "forbidden" in combined[:500]:
                     message = "Fandom returned a forbidden page in the browser; waiting for it to clear."
                 else:
