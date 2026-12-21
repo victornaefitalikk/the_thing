@@ -104,6 +104,7 @@ from tools.discord_webhook import (
 )
 from tools.biome_detection import (
     BIOME_NAMES,
+    RARE_BIOMES,
     EVENT_BIOMES,
     BiomeStabilizer,
     classify_breakthrough,
@@ -111,9 +112,13 @@ from tools.biome_detection import (
     is_biome_ocr_engine_error,
 )
 
-BIOME_MENTION_NAMES = tuple(
+BIOME_MENTION_REGULAR_NAMES = tuple(
     name for name in BIOME_NAMES
-    if name != "NORMAL" and name not in EVENT_BIOMES
+    if name != "NORMAL" and name not in EVENT_BIOMES and name not in RARE_BIOMES
+)
+BIOME_MENTION_RARE_NAMES = tuple(
+    name for name in BIOME_NAMES
+    if name in RARE_BIOMES and name not in EVENT_BIOMES
 )
 
 
@@ -8303,31 +8308,46 @@ class JaneWindow(QMainWindow):
         biome_mentions_note.setObjectName("SmallMuted")
         biome_mentions_note.setWordWrap(True)
         self.biome_mention_inputs = {}
-        biome_mention_grid = QGridLayout()
-        biome_mention_grid.setHorizontalSpacing(10)
-        biome_mention_grid.setVerticalSpacing(6)
-        for index, biome_name in enumerate(BIOME_MENTION_NAMES):
-            row = index // 2
-            column = (index % 2) * 2
-            label = QLabel(biome_name.title())
-            field = QLineEdit()
-            field.setObjectName("TextInput")
-            field.setMaximumHeight(34)
-            field.setMaxLength(120)
-            field.setPlaceholderText("No mention")
-            setting_key = (
-                "discord/biome_mentions/"
-                + biome_name.casefold().replace(" ", "_")
-            )
-            field.setText(
-                self.user_settings.value(setting_key, "", type=str)
-            )
-            field.setToolTip(
-                "Optional text or Discord mention sent with this biome alert."
-            )
-            self.biome_mention_inputs[biome_name] = field
-            biome_mention_grid.addWidget(label, row, column)
-            biome_mention_grid.addWidget(field, row, column + 1)
+
+        def add_biome_mention_fields(grid, biome_names):
+            grid.setHorizontalSpacing(10)
+            grid.setVerticalSpacing(6)
+            for index, biome_name in enumerate(biome_names):
+                row = index // 2
+                column = (index % 2) * 2
+                label = QLabel(biome_name.title())
+                field = QLineEdit()
+                field.setObjectName("TextInput")
+                field.setMaximumHeight(34)
+                field.setMaxLength(120)
+                field.setPlaceholderText("No mention")
+                setting_key = (
+                    "discord/biome_mentions/"
+                    + biome_name.casefold().replace(" ", "_")
+                )
+                field.setText(
+                    self.user_settings.value(setting_key, "", type=str)
+                )
+                field.setToolTip(
+                    "Optional text or Discord mention sent with this biome alert."
+                )
+                self.biome_mention_inputs[biome_name] = field
+                grid.addWidget(label, row, column)
+                grid.addWidget(field, row, column + 1)
+
+        regular_biomes_title = QLabel("Regular biomes")
+        regular_biomes_title.setObjectName("SectionLabel")
+        regular_biome_mention_grid = QGridLayout()
+        add_biome_mention_fields(
+            regular_biome_mention_grid, BIOME_MENTION_REGULAR_NAMES
+        )
+
+        rare_biomes_title = QLabel("Rare biomes")
+        rare_biomes_title.setObjectName("SectionLabel")
+        rare_biome_mention_grid = QGridLayout()
+        add_biome_mention_fields(
+            rare_biome_mention_grid, BIOME_MENTION_RARE_NAMES
+        )
 
         discord_buttons = QHBoxLayout()
         discord_buttons.setSpacing(8)
@@ -8426,7 +8446,10 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(self.biome_notifications_checkbox)
         card_layout.addWidget(biome_mentions_title)
         card_layout.addWidget(biome_mentions_note)
-        card_layout.addLayout(biome_mention_grid)
+        card_layout.addWidget(regular_biomes_title)
+        card_layout.addLayout(regular_biome_mention_grid)
+        card_layout.addWidget(rare_biomes_title)
+        card_layout.addLayout(rare_biome_mention_grid)
         card_layout.addLayout(discord_buttons)
         card_layout.addWidget(self.discord_webhook_status_label)
         card_layout.addSpacing(4)
