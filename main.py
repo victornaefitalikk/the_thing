@@ -5282,7 +5282,7 @@ class JaneWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 "Aura data export failed",
-                f"Could not export the collected aura data.\\n\\n{exc}",
+                f"Could not export the collected aura data.\n\n{exc}",
             )
             return
 

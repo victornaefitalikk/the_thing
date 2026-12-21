@@ -178,7 +178,7 @@ def export_collection(
                     f"Aura record {record_index} is missing its {field_name} path."
                 )
 
-            posix_path = PurePosixPath(relative_value.replace("\\\\", "/"))
+            posix_path = PurePosixPath(relative_value.replace("\\", "/"))
             windows_path = PureWindowsPath(relative_value)
             if (
                 posix_path.is_absolute()
@@ -206,6 +206,9 @@ def export_collection(
                 )
             archive_name = PurePosixPath(*posix_path.parts).as_posix()
             referenced_images[archive_name] = image_path
+
+    if destination.resolve() in set(referenced_images.values()):
+        raise ValueError("The export archive cannot replace one of the collected images.")
 
     temporary_archive = destination.with_name(destination.name + ".tmp")
     try:
