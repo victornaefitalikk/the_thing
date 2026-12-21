@@ -13,6 +13,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from tools.biome_detection import normalize_native_biomes
+
 
 def should_flag_unknown_aura(frames, recognition_result) -> bool:
     """Flag a completed reveal only when it has enough frames but no match."""
@@ -649,12 +651,19 @@ class AuraReferenceLibrary:
                 })
 
             if references:
+                native_biome_value = metadata.get("native_biomes")
+                if native_biome_value is None:
+                    native_biome_value = metadata.get("native_biome")
+                native_biomes = normalize_native_biomes(native_biome_value)
                 self.auras.append({
                     "name": metadata.get("name") or aura_name,
                     "slug": entry.get("slug", ""),
                     "tier": metadata.get("tier") or entry.get("tier"),
                     "rarity": metadata.get("rarity"),
-                    "native_biome": metadata.get("native_biome"),
+                    "native_biome": (
+                        native_biomes[0] if len(native_biomes) == 1 else None
+                    ),
+                    "native_biomes": native_biomes,
                     "biome_exclusive": (
                         metadata.get("biome_exclusive")
                         if isinstance(metadata.get("biome_exclusive"), bool)

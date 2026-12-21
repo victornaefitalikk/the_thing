@@ -45,6 +45,35 @@ class AuraDataCollectionTests(unittest.TestCase):
             self.assertEqual(record["notes"], "Observed during a normal roll.")
             self.assertFalse((collection / "catalog.json").exists())
 
+    def test_saves_multiple_native_biomes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            star = root / "star.png"
+            context = root / "context.png"
+            star.write_bytes(b"star-image")
+            context.write_bytes(b"context-image")
+            collection = root / "collection"
+
+            result = add_record(
+                star,
+                context,
+                "Three Biome Aura",
+                45000000,
+                collection,
+                native_biomes=["HELL", "RAINY", "SNOWY"],
+                biome_exclusive=True,
+            )
+            payload = json.loads(
+                (collection / "aura_data.json").read_text(encoding="utf-8")
+            )
+            record = payload["records"][0]
+
+        self.assertIsNone(result["native_biome"])
+        self.assertEqual(result["native_biomes"], ["HELL", "RAINY", "SNOWY"])
+        self.assertIsNone(record["native_biome"])
+        self.assertEqual(record["native_biomes"], ["HELL", "RAINY", "SNOWY"])
+        self.assertTrue(record["biome_exclusive"])
+
     def test_readding_same_aura_updates_record_instead_of_duplicating(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

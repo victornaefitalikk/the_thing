@@ -127,7 +127,41 @@ class CustomAuraReferenceTests(unittest.TestCase):
 
         self.assertTrue(library.ready)
         self.assertEqual(library.auras[0]["native_biome"], "HELL")
+        self.assertEqual(library.auras[0]["native_biomes"], ["HELL"])
         self.assertTrue(library.auras[0]["biome_exclusive"])
+
+    def test_custom_reference_saves_and_loads_multiple_native_biomes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "star.png"
+            image = np.zeros((120, 120, 3), dtype=np.uint8)
+            cv2.circle(image, (60, 60), 35, (230, 100, 190), -1)
+            self.assertTrue(cv2.imwrite(str(source), image))
+            library_dir = root / "library"
+
+            result = add_reference(
+                source,
+                "Three Biome Aura",
+                1234567,
+                library_dir,
+                native_biomes=["HELL", "RAINY", "SNOWY"],
+                biome_exclusive=True,
+            )
+            names = json.loads(
+                (library_dir / "aura_names.json").read_text(encoding="utf-8")
+            )
+            library = AuraReferenceLibrary(library_dir)
+
+        self.assertIsNone(result["native_biome"])
+        self.assertEqual(result["native_biomes"], ["HELL", "RAINY", "SNOWY"])
+        self.assertEqual(
+            names["auras"][0]["native_biomes"], ["HELL", "RAINY", "SNOWY"]
+        )
+        self.assertTrue(library.ready)
+        self.assertIsNone(library.auras[0]["native_biome"])
+        self.assertEqual(
+            library.auras[0]["native_biomes"], ["HELL", "RAINY", "SNOWY"]
+        )
 
     def test_custom_reference_can_leave_exclusivity_unknown(self):
         with tempfile.TemporaryDirectory() as temporary:

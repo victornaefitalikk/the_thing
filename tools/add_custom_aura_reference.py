@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 
-from tools.biome_detection import BIOME_NAMES
+from tools.biome_detection import normalize_native_biomes
 
 
 DEFAULT_LIBRARY = (
@@ -66,8 +66,9 @@ def add_reference(
     rarity_denominator: int,
     library_dir: str | Path = DEFAULT_LIBRARY,
     *,
-    native_biome: str | None = None,
+    native_biome: str | list[str] | tuple[str, ...] | None = None,
     biome_exclusive: bool | None = None,
+    native_biomes: list[str] | tuple[str, ...] | None = None,
 ) -> dict:
     """Add or replace one custom aura star reference and persist its rarity."""
     source = Path(image_path).expanduser()
@@ -77,12 +78,12 @@ def add_reference(
     if not source.is_file():
         raise FileNotFoundError(f"Image file was not found: {source}")
     rarity = parse_rarity_denominator(str(rarity_denominator))
-    normalized_biome = str(native_biome or "").strip().upper() or None
-    if normalized_biome is not None and normalized_biome not in BIOME_NAMES:
-        raise ValueError(
-            "Choose a valid native biome from Jane's biome list."
-        )
-    if normalized_biome is None:
+    biome_value = native_biomes if native_biomes is not None else native_biome
+    normalized_biomes = normalize_native_biomes(biome_value, strict=True)
+    normalized_biome = (
+        normalized_biomes[0] if len(normalized_biomes) == 1 else None
+    )
+    if not normalized_biomes:
         biome_exclusive = None
     elif biome_exclusive not in (True, False, None):
         biome_exclusive = None
@@ -240,6 +241,7 @@ def add_reference(
     metadata["rarity"] = rarity
     metadata["source"] = "user supplied"
     metadata["native_biome"] = normalized_biome
+    metadata["native_biomes"] = normalized_biomes
     metadata["biome_exclusive"] = biome_exclusive
 
     catalog["aura_count"] = len(auras)
@@ -259,6 +261,7 @@ def add_reference(
         "slug": slug,
         "rarity": rarity,
         "native_biome": normalized_biome,
+        "native_biomes": normalized_biomes,
         "biome_exclusive": biome_exclusive,
         "image_path": output,
         "relative_path": relative.as_posix(),

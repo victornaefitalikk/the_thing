@@ -118,6 +118,7 @@ from tools.biome_detection import (
     EVENT_BIOMES,
     BiomeStabilizer,
     classify_breakthrough,
+    normalize_native_biomes,
     detect_biome_from_frame,
     is_biome_ocr_engine_error,
 )
@@ -5208,11 +5209,19 @@ class JaneWindow(QMainWindow):
             add_image_picker(context_path_input, "Choose the full reveal screenshot"),
         )
 
-        biome_input = QComboBox()
-        biome_input.addItem("Not biome-specific", "")
+        native_biomes_input = QListWidget()
+        native_biomes_input.setMinimumHeight(112)
+        native_biomes_input.setMaximumHeight(156)
+        native_biomes_input.setToolTip(
+            "Select every biome where this aura can be obtained. "
+            "Leave all unchecked when it is not biome-specific."
+        )
         for biome_name in BIOME_NAMES:
-            biome_input.addItem(biome_name, biome_name)
-        form.addRow("Native biome", biome_input)
+            item = QListWidgetItem(biome_name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            native_biomes_input.addItem(item)
+        form.addRow("Native biomes (select all that apply)", native_biomes_input)
 
         exclusive_input = QComboBox()
         exclusive_input.addItem("Unknown / not checked", None)
@@ -5254,6 +5263,12 @@ class JaneWindow(QMainWindow):
             )
             return
 
+        selected_native_biomes = [
+            native_biomes_input.item(index).text()
+            for index in range(native_biomes_input.count())
+            if native_biomes_input.item(index).checkState()
+            == Qt.CheckState.Checked
+        ]
         try:
             result = save_aura_data_record(
                 star_path,
@@ -5261,7 +5276,7 @@ class JaneWindow(QMainWindow):
                 aura_name,
                 rarity_text,
                 BASE_DIR / "assets" / "aura_data_collection",
-                native_biome=biome_input.currentData() or None,
+                native_biomes=selected_native_biomes,
                 biome_exclusive=exclusive_input.currentData(),
                 notes=notes_input.text(),
             )
@@ -7061,15 +7076,18 @@ class JaneWindow(QMainWindow):
                 parts.append(f"1 in {int(rarity):,}")
             except (TypeError, ValueError, OverflowError):
                 pass
-        native_biome = result.get("native_biome")
-        if native_biome:
-            parts.append(f"Native · {native_biome}")
+        native_biome_value = result.get("native_biomes")
+        if native_biome_value is None:
+            native_biome_value = result.get("native_biome")
+        native_biomes = normalize_native_biomes(native_biome_value)
+        if native_biomes:
+            parts.append(f"Native · {', '.join(native_biomes)}")
         breakdown = entry.get("breakthrough_counts") or {}
         if breakdown.get("breakthrough"):
             parts.append(f"Breakthrough ×{breakdown['breakthrough']}")
         if breakdown.get("regular"):
             parts.append(f"Non-breakthrough ×{breakdown['regular']}")
-        if native_biome and not (
+        if native_biomes and not (
             breakdown.get("breakthrough") or breakdown.get("regular")
         ):
             if result.get("biome_exclusive") is None:
@@ -7085,9 +7103,17 @@ class JaneWindow(QMainWindow):
         key = name.casefold()
         reference = self._aura_reference_metadata(name)
         result = dict(result or {})
+        native_biome_value = result.get("native_biomes")
+        if native_biome_value is None:
+            native_biome_value = result.get("native_biome")
+        native_biomes = normalize_native_biomes(native_biome_value)
+        if not native_biomes:
+            reference_biome_value = reference.get("native_biomes")
+            if reference_biome_value is None:
+                reference_biome_value = reference.get("native_biome")
+            native_biomes = normalize_native_biomes(reference_biome_value)
         native_biome = (
-            result.get("native_biome")
-            or reference.get("native_biome")
+            native_biomes[0] if len(native_biomes) == 1 else None
         )
         biome_exclusive = (
             result.get("biome_exclusive")
@@ -7096,10 +7122,11 @@ class JaneWindow(QMainWindow):
         )
         biome_at_roll = result.get("biome_at_roll")
         result["native_biome"] = native_biome
+        result["native_biomes"] = native_biomes
         result["biome_exclusive"] = biome_exclusive
         result["biome_at_roll"] = biome_at_roll
         result["breakthrough"] = classify_breakthrough(
-            native_biome,
+            native_biomes,
             biome_exclusive,
             biome_at_roll,
         )
@@ -7229,14 +7256,18 @@ class JaneWindow(QMainWindow):
                 pass
         if result.get("biome_at_roll"):
             facts.append(f"Biome · {result['biome_at_roll']}")
-        if result.get("native_biome"):
-            facts.append(f"Native biome · {result['native_biome']}")
+        native_biome_value = result.get("native_biomes")
+        if native_biome_value is None:
+            native_biome_value = result.get("native_biome")
+        native_biomes = normalize_native_biomes(native_biome_value)
+        if native_biomes:
+            facts.append(f"Native biomes · {', '.join(native_biomes)}")
         if result.get("breakthrough") is True:
             facts.append("BREAKTHROUGH")
-        elif result.get("breakthrough") is False and result.get("native_biome"):
+        elif result.get("breakthrough") is False and native_biomes:
             facts.append("NON-BREAKTHROUGH")
         else:
-            if result.get("native_biome") and not result.get("biome_at_roll"):
+            if native_biomes and not result.get("biome_at_roll"):
                 facts.append("Breakthrough status · biome unavailable")
             else:
                 facts.append("Breakthrough status · not configured")

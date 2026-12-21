@@ -187,6 +187,46 @@ _ALIASES = {
     "BLOODRAIN": "BLOOD RAIN",
 }
 
+
+def normalize_native_biomes(value, *, strict: bool = False) -> list[str]:
+    """Normalize legacy single-biome values and new multi-biome lists."""
+    if value is None:
+        values = []
+    elif isinstance(value, str):
+        values = [value]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        values = sorted(value) if isinstance(value, (set, frozenset)) else list(value)
+    else:
+        if strict:
+            raise ValueError("Native biomes must be a biome name or a list of names.")
+        return []
+
+    normalized = []
+    invalid = []
+    aliases = {key.casefold(): item for key, item in _ALIASES.items()}
+    known = {name.casefold(): name for name in BIOME_NAMES}
+    for raw in values:
+        if not isinstance(raw, str) or not raw.strip():
+            invalid.append(str(raw))
+            continue
+        candidate = raw.strip().upper()
+        canonical = known.get(candidate.casefold())
+        if canonical is None:
+            canonical = aliases.get(candidate.casefold())
+        if canonical is None:
+            invalid.append(candidate)
+            continue
+        if canonical not in normalized:
+            normalized.append(canonical)
+
+    if strict and invalid:
+        raise ValueError(
+            "Choose valid native biomes from Jane's biome list: "
+            + ", ".join(invalid[:5])
+        )
+    return normalized
+
+
 _OCR_ENGINE = None
 _OCR_ENGINE_ERROR: str | None = None
 _OCR_ENGINE_INITIALIZATION_ATTEMPTED = False
@@ -558,18 +598,14 @@ class BiomeStabilizer:
 
 
 def classify_breakthrough(
-    native_biome: str | None,
+    native_biome: str | list[str] | tuple[str, ...] | None,
     biome_exclusive: bool | None,
     current_biome: str | None,
 ) -> bool | None:
-    """Classify only known biome-exclusive auras against their native biome.
-
-    A biome-exclusive aura is a breakthrough when it is obtained outside its
-    native biome. None means the local reference/current biome is incomplete.
-    """
-    native = str(native_biome or "").strip().upper()
+    """Classify a biome-exclusive aura against one or more native biomes."""
+    native_biomes = normalize_native_biomes(native_biome)
     current = str(current_biome or "").strip().upper()
-    if native not in BIOME_NAMES:
+    if not native_biomes:
         return None
     if biome_exclusive is None:
         return None
@@ -579,4 +615,4 @@ def classify_breakthrough(
         return False
     if current not in BIOME_NAMES:
         return None
-    return current != native
+    return current not in native_biomes

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from tools.add_custom_aura_reference import parse_rarity_denominator
-from tools.biome_detection import BIOME_NAMES
+from tools.biome_detection import normalize_native_biomes
 
 
 DEFAULT_COLLECTION = (
@@ -41,9 +41,10 @@ def add_record(
     rarity_denominator: str | int,
     collection_dir: str | Path = DEFAULT_COLLECTION,
     *,
-    native_biome: str | None = None,
+    native_biome: str | list[str] | tuple[str, ...] | None = None,
     biome_exclusive: bool | None = None,
     notes: str = "",
+    native_biomes: list[str] | tuple[str, ...] | None = None,
 ) -> dict:
     """Store star crop + full reveal context as a temporary data-only record.
 
@@ -63,10 +64,10 @@ def add_record(
         raise ValueError("Choose separate star and full-context images.")
 
     rarity = parse_rarity_denominator(str(rarity_denominator))
-    biome = str(native_biome or "").strip().upper() or None
-    if biome is not None and biome not in BIOME_NAMES:
-        raise ValueError("Choose a valid native biome.")
-    if biome is None:
+    biome_value = native_biomes if native_biomes is not None else native_biome
+    normalized_biomes = normalize_native_biomes(biome_value, strict=True)
+    biome = normalized_biomes[0] if len(normalized_biomes) == 1 else None
+    if not normalized_biomes:
         biome_exclusive = None
     elif biome_exclusive not in (True, False, None):
         biome_exclusive = None
@@ -103,6 +104,7 @@ def add_record(
         "slug": slug,
         "rarity": rarity,
         "native_biome": biome,
+        "native_biomes": normalized_biomes,
         "biome_exclusive": biome_exclusive,
         "star_image": star_relative.as_posix(),
         "full_context_image": context_relative.as_posix(),
@@ -130,6 +132,9 @@ def add_record(
 
     return {
         **record,
+        "native_biome": biome,
+        "native_biomes": normalized_biomes,
+        "biome_exclusive": biome_exclusive,
         "star_path": star_output,
         "context_path": context_output,
         "record_count": len(records),

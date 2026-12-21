@@ -13,6 +13,7 @@ from tools.biome_detection import (
     BIOME_NAMES,
     BiomeStabilizer,
     classify_breakthrough,
+    normalize_native_biomes,
     detect_biome_from_frame,
     format_biome_description,
     match_biome_text,
@@ -337,6 +338,25 @@ class BiomeDetectionTests(unittest.TestCase):
         self.assertIsNone(
             classify_breakthrough("HELL", True, None)
         )
+
+    def test_multi_biome_aura_is_regular_in_any_native_biome(self):
+        native = ["HELL", "RAINY", "SNOWY"]
+        self.assertFalse(classify_breakthrough(native, True, "HELL"))
+        self.assertFalse(classify_breakthrough(native, True, "RAINY"))
+        self.assertFalse(classify_breakthrough(native, True, "SNOWY"))
+        self.assertTrue(classify_breakthrough(native, True, "WINDY"))
+
+    def test_breakthrough_accepts_legacy_scalar_and_normalizes_lists(self):
+        self.assertFalse(classify_breakthrough("HELL", True, "HELL"))
+        self.assertEqual(
+            normalize_native_biomes(["hell", "RAINY", "hell", "SNOWY"]),
+            ["HELL", "RAINY", "SNOWY"],
+        )
+        self.assertEqual(normalize_native_biomes("RAINY"), ["RAINY"])
+
+    def test_invalid_native_biomes_can_be_rejected_for_new_data(self):
+        with self.assertRaises(ValueError):
+            normalize_native_biomes(["HELL", "NOT A BIOME"], strict=True)
 
 
 if __name__ == "__main__":
