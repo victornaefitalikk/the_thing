@@ -452,9 +452,8 @@ def scan_cutscene_reveal(
             ):
                 best = candidate
 
-    if best is not None:
-        return best
-
+    # The user identified Unknown's real reveal at 25s as an eye, so this
+    # exact frame takes priority over unrelated star-like shapes elsewhere.
     if special_sample is not None:
         return {
             "status": "SPECIAL_REVEAL",
@@ -466,6 +465,9 @@ def scan_cutscene_reveal(
                 "it is not required to pass the star-contour detector."
             ),
         }
+
+    if best is not None:
+        return best
 
     return {
         "status": "NO_STAR",
