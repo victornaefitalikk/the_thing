@@ -34,7 +34,7 @@ def key_for(value: Any) -> str:
 
 
 def readable(value: Any) -> str:
-    if value is None:
+    if value is None or value == "":
         return "Unknown"
     if isinstance(value, bool):
         return "Yes" if value else "No"
