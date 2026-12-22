@@ -1,5 +1,5 @@
 {
   "schema_version": 1,
-  "description": "User-managed aura names and their local visual references. Rarity is the denominator.",
+  "description": "User-managed aura names, rarity, biome conditions, and obtainment context. Rarity is the denominator.",
   "auras": []
 }
