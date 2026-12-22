@@ -80,34 +80,37 @@ py download_cutscenes.py --links current_cutscene_links.txt --browser librewolf
 
 The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
 
-## Screenshot aura wiki pages from a TXT link list
+## Capture screenshots of aura wiki pages from the cutscene report
 
-Use this when you want to send Jane's aura wiki pages as screenshots so their rarity and obtainment information can be transcribed into metadata. This is for **wiki article page links**, not the direct MP4 cutscene URLs in `all_cutscene_links.txt`.
+The screenshot tool reads `current_cutscene_link_report.json` directly. It uses the report's **article page URLs**, not its MP4 cutscene URLs, so you do not need a separate TXT link list.
 
-1. Open `aura_wiki_links.txt` in the repository root.
-2. Add one article URL per line. You can optionally name a page using either `# Aura Name` on the line before its URL, or `Aura Name | https://.../` on one line.
-3. Install the existing optional browser dependencies if you have not already:
+It includes unique aura pages from the report's `selected`, `missing`, and `multiple_versions` sections. Pages under `skipped` are also included by default; use `--exclude-skipped` to omit them. Duplicate article URLs are captured only once.
+
+For older report formats, if an entry has no valid wiki `article_url`, the tool builds the article page path from the aura's `normalized`/slug field. It never opens the direct MP4 `url` as a wiki page. Any count mismatch between the report's stated aura total and the rows it actually contains is reported rather than guessed.
+
+Install the existing optional browser dependencies if needed:
 
 ```powershell
 py -m pip install -r requirements-download.txt
 ```
 
-4. Run:
+Run from the repository root:
 
 ```powershell
 py tools/capture_aura_wiki_pages.py
 ```
 
-LibreWolf opens visibly. If a human-verification page appears, complete it in the browser; the script resumes automatically after it clears. The script scrolls through each article and saves overlapping, readable viewport screenshots as compressed JPEGs under `aura_page_screenshots`. Longer pages become multiple numbered images. It also writes `capture_manifest.json` with each page URL, title, image path, and capture status.
+LibreWolf opens visibly. If a human-verification page appears, complete it in the browser; the script resumes automatically after the challenge clears. The script scrolls through each article and saves overlapping, readable viewport screenshots as compressed JPEGs under `aura_page_screenshots`. Long pages become multiple numbered images. It also writes `capture_manifest.json` with the page URL, aura name, tier, image paths, and capture status.
 
 Optional arguments:
 
 ```powershell
-py tools/capture_aura_wiki_pages.py --input my_aura_links.txt --browser librewolf
+py tools/capture_aura_wiki_pages.py --report current_cutscene_link_report.json --browser librewolf
+py tools/capture_aura_wiki_pages.py --exclude-skipped
 py tools/capture_aura_wiki_pages.py --max-segments 100 --delay 0.7
 ```
 
-Send the saved images in smaller groups. The screenshot tool does not try to interpret rarity or biome information; it only captures the article clearly for review.
+Send the saved screenshots in smaller groups. This tool only captures the wiki pages clearly; Jane's existing wiki metadata handling remains responsible for the descriptions and links.
 
 ## Aura rarity and biome context batches
 
