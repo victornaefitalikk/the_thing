@@ -4113,6 +4113,7 @@ class JaneWindow(QMainWindow):
                     screenshot, template, display_scale=scale
                 )
             star_hits = []
+            full_frame_capture_hits = []
             center_candidate_seen = False
             baseline_transition_seen = False
             cutscene_obscured_seen = False
@@ -4143,6 +4144,17 @@ class JaneWindow(QMainWindow):
                     baseline_hold_started_at = float(
                         record.get("captured_at") or time.monotonic()
                     )
+
+                # Full-frame cutscene references must also work for auras
+                # whose reveal has no star at all. Keep every obscured,
+                # transitioned frame as a possible full-scene capture start;
+                # the reference matcher makes the final aura decision later.
+                full_frame_capture_hits.append({
+                    "index": index,
+                    "captured_at": record["captured_at"],
+                    "transition": transition,
+                    "obscuration": obscuration,
+                })
 
                 star_shape = detect_star_cutscene(
                     record["gray"],
@@ -4217,6 +4229,37 @@ class JaneWindow(QMainWindow):
                     "batch_hits": len(star_hits),
                 }
                 star_capture_started_at = star_hits[0]["captured_at"]
+                star_capture_frames = [
+                    {
+                        "captured_at": record["captured_at"],
+                        "color": frame_rgb_for_analysis(record),
+                    }
+                    for record in buffered_records[first_index:]
+                ]
+                star_capture_frames = [
+                    item for item in star_capture_frames
+                    if isinstance(item.get("color"), np.ndarray)
+                    and item["color"].size
+                ]
+            elif full_frame_capture_hits:
+                # Some valid aura cutscenes do not contain a star silhouette.
+                # Start a conservative capture after the same obscuration and
+                # gameplay-transition gates, then let the full-frame matcher
+                # identify the aura from the actual cutscene context.
+                first_hit = full_frame_capture_hits[0]
+                first_index = first_hit["index"]
+                star_cutscene = {
+                    "detected": True,
+                    "reason": (
+                        "Obscured reveal backdrop and scene transition confirmed; "
+                        "using full-frame aura references without requiring a star."
+                    ),
+                    "trigger_mode": "full_frame_context",
+                    "batch_hits": len(full_frame_capture_hits),
+                    "transition": first_hit["transition"],
+                    "obscuration": first_hit["obscuration"],
+                }
+                star_capture_started_at = first_hit["captured_at"]
                 star_capture_frames = [
                     {
                         "captured_at": record["captured_at"],
@@ -4373,8 +4416,17 @@ class JaneWindow(QMainWindow):
                 star.get("trigger_mode") == "star_template"
                 and int(star.get("batch_hits") or 0) >= 2
             )
+            full_frame_confirmation = (
+                star.get("trigger_mode") == "full_frame_context"
+                and int(star.get("batch_hits") or 0) >= 3
+            )
             if (
-                (self._star_cutscene_streak >= 2 or strong_single_frame or buffered_confirmation)
+                (
+                    self._star_cutscene_streak >= 2
+                    or strong_single_frame
+                    or buffered_confirmation
+                    or full_frame_confirmation
+                )
                 and not self._star_cutscene_latched
                 and not self._aura_reveal_pending
             ):
@@ -4392,18 +4444,30 @@ class JaneWindow(QMainWindow):
                     " · center RGB " + ", ".join(str(int(value)) for value in center_rgb)
                     if len(center_rgb) >= 3 else ""
                 )
-                self.set_star_detection_status(
-                    f"STAR DETECTED · {template_name} silhouette · "
-                    f"template {score}% · shape {shape_score}%"
-                )
-                self.aura_result_label.setText(
-                    f"Reveal star confirmed · {template_name} silhouette · "
-                    f"template {score}% · shape {shape_score}%"
-                    f"{color_text} · checking aura color across frames"
-                )
-                self.set_monitor_status(
-                    "Reveal cutscene detected · sampling star/RGB frames"
-                )
+                if star.get("trigger_mode") == "full_frame_context":
+                    self.set_star_detection_status(
+                        "CUTSCENE DETECTED · full-frame context scan"
+                    )
+                    self.aura_result_label.setText(
+                        "Reveal scene confirmed · no star silhouette required · "
+                        "comparing the full cutscene against local aura references"
+                    )
+                    self.set_monitor_status(
+                        "Non-star reveal detected · sampling full cutscene"
+                    )
+                else:
+                    self.set_star_detection_status(
+                        f"STAR DETECTED · {template_name} silhouette · "
+                        f"template {score}% · shape {shape_score}%"
+                    )
+                    self.aura_result_label.setText(
+                        f"Reveal star confirmed · {template_name} silhouette · "
+                        f"template {score}% · shape {shape_score}%"
+                        f"{color_text} · checking aura color across frames"
+                    )
+                    self.set_monitor_status(
+                        "Reveal cutscene detected · sampling star/RGB frames"
+                    )
                 # Keep the detected frame and all newer pre-roll frames. The
                 # opening white star can vanish before the worker returns.
                 pre_roll = list(result.get("star_capture_frames") or [])
@@ -4478,9 +4542,9 @@ class JaneWindow(QMainWindow):
         star_reason = star.get("reason", "waiting for a matching star silhouette")
         self.set_monitor_status(f"Waiting for star silhouette · {star_reason}")
         self.aura_result_label.setText(
-            "Star-silhouette scan: " + star_reason + ". Jane requires a matching "
-            "star shape, an obscured reveal backdrop, and a scene transition; "
-            "the Roll button is only additional context."
+            "Reveal scan: " + star_reason + ". Jane checks for a star silhouette "
+            "when one is present; cutscenes without a star can still be captured "
+            "after an obscured scene transition and matched against full-frame references."
         )
 
     def on_roll_scan_failed(self, message):
@@ -4500,6 +4564,9 @@ class JaneWindow(QMainWindow):
     def load_aura_library_async(self):
         if self._aura_library_loading:
             return
+        # Rebuild the separately cached full-frame matcher whenever the local
+        # catalog changes (for example, after importing references in Settings).
+        get_cutscene_reference_detector.cache_clear()
         self._aura_library_loading = True
         self._set_aura_library_status("Loading local aura references…")
         worker = FunctionWorker(
