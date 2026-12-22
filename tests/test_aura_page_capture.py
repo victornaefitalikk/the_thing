@@ -118,14 +118,14 @@ class AuraWikiPageReportTests(unittest.TestCase):
         self.assertEqual([entry["name"] for entry in entries], ["A"])
         self.assertFalse(metadata["included_skipped"])
 
-    def test_ignores_rows_without_article_urls_and_bad_urls(self):
+    def test_derives_page_urls_for_missing_and_invalid_article_urls(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "report.json"
             path.write_text(json.dumps({
                 "selected": [
                     {"name": "No article", "url": "https://cdn.example/cutscene.mp4"},
                     {"name": "Bad article", "article_url": "not-a-url"},
-                    {"name": "Good", "article_url": "https://example.com/wiki/Good"},
+                    {"name": "Good", "article_url": "https://sol-rng.fandom.com/wiki/Good"},
                 ],
                 "missing": [],
                 "skipped": [],
@@ -133,8 +133,19 @@ class AuraWikiPageReportTests(unittest.TestCase):
 
             entries, metadata = read_report_entries(path)
 
-        self.assertEqual([entry["name"] for entry in entries], ["Good"])
-        self.assertEqual(len(metadata["ignored_rows"]), 2)
+        self.assertEqual(
+            [entry["article_url"] for entry in entries],
+            [
+                "https://sol-rng.fandom.com/wiki/No_article",
+                "https://sol-rng.fandom.com/wiki/Bad_article",
+                "https://sol-rng.fandom.com/wiki/Good",
+            ],
+        )
+        self.assertEqual(
+            [entry["article_url_derived"] for entry in entries],
+            [True, True, False],
+        )
+        self.assertEqual(metadata["ignored_rows"], [])
 
     def test_requires_selected_list(self):
         with tempfile.TemporaryDirectory() as temporary:
