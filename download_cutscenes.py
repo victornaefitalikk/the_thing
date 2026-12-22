@@ -42,6 +42,48 @@ SNAPSHOT_TIME_SECONDS = 5.0
 DEFAULT_MIN_SCORE = 0.48
 DETECTION_MAX_SIDE = 960
 
+# These cutscenes reveal late, so scan them beyond the usual 5-second snapshot.
+EXTENDED_SCAN_AURAS = {
+    "overturehistory",
+    "matrixoverdrive",
+    "prologue",
+    "unknown",
+}
+EXTENDED_SCAN_END_SECONDS = 35.0
+EXTENDED_SCAN_INTERVAL_SECONDS = 1.0
+
+# User-verified cutscenes that do not contain a star reveal.
+KNOWN_NO_STAR_AURAS = {
+    "oblivion",
+    "ascendant",
+    "matrixreality",
+}
+
+# Unknown uses an eye-shaped reveal at 25 seconds rather than a star contour.
+SPECIAL_REVEAL_TIMES = {"unknown": 25.0}
+
+
+def normalize_aura_key(name: str) -> str:
+    """Normalize aura labels for the small set of cutscene-specific rules."""
+    return re.sub(r"[^a-z0-9]+", "", str(name or "").casefold())
+
+
+def scan_timestamps_for_aura(aura_name: str, duration: float) -> list[float]:
+    """Return the timestamps to inspect, using extended scans only where needed."""
+    key = normalize_aura_key(aura_name)
+    if key in KNOWN_NO_STAR_AURAS or duration <= SNAPSHOT_TIME_SECONDS:
+        return []
+    if key not in EXTENDED_SCAN_AURAS:
+        return [SNAPSHOT_TIME_SECONDS]
+
+    end = min(EXTENDED_SCAN_END_SECONDS, max(0.0, duration - 0.10))
+    timestamps = []
+    current = SNAPSHOT_TIME_SECONDS
+    while current <= end + 1e-6:
+        timestamps.append(round(current, 2))
+        current += EXTENDED_SCAN_INTERVAL_SECONDS
+    return timestamps
+
 
 def filename_from_url(url: str) -> str:
     """Extract a safe video filename from a Fandom CDN URL."""
@@ -271,12 +313,12 @@ def open_video(driver, url: str, timeout: int) -> tuple[object, float]:
     )
 
 
-def seek_to_five_seconds(driver, video) -> float:
-    """Seek to exactly 5.0 seconds and wait until that frame is decoded."""
+def seek_to_timestamp(driver, video, target_seconds: float) -> float:
+    """Seek to a requested timestamp and wait until that frame is decoded."""
     script = r"""
         const video = arguments[0];
+        const target = Number(arguments[1]);
         const finish = arguments[arguments.length - 1];
-        const target = 5.0;
 
         const waitFor = (eventName, milliseconds) => new Promise((resolve, reject) => {
             let done = false;
@@ -302,8 +344,8 @@ def seek_to_five_seconds(driver, video) -> float:
         (async () => {
             try {
                 video.pause();
-                if (video.duration <= target) {
-                    throw new Error("Video does not reach 5.0 seconds.");
+                if (!Number.isFinite(target) || target < 0 || video.duration <= target) {
+                    throw new Error("Video does not reach " + target + " seconds.");
                 }
 
                 if (Math.abs(video.currentTime - target) > 0.01) {
@@ -328,18 +370,103 @@ def seek_to_five_seconds(driver, video) -> float:
     """
 
     driver.set_script_timeout(25)
-    result = driver.execute_async_script(script, video)
+    result = driver.execute_async_script(script, video, float(target_seconds))
     if not isinstance(result, dict) or not result.get("ok"):
-        reason = result.get("error", "Could not seek to 5 seconds") if isinstance(result, dict) else str(result)
+        reason = result.get("error", "Could not seek to requested timestamp") if isinstance(result, dict) else str(result)
         raise RuntimeError(reason)
 
     actual_time = float(result.get("time", 0.0))
-    if abs(actual_time - SNAPSHOT_TIME_SECONDS) > 0.10:
+    if abs(actual_time - float(target_seconds)) > 0.10:
         raise RuntimeError(
-            f"Browser landed at {actual_time:.3f}s instead of 5.0s."
+            f"Browser landed at {actual_time:.3f}s instead of {target_seconds:.1f}s."
         )
     return actual_time
 
+
+def scan_cutscene_reveal(
+    driver,
+    video,
+    duration: float,
+    aura_name: str,
+    minimum_score: float,
+) -> dict:
+    """Find the strongest star frame, or preserve the known eye-shaped reveal."""
+    key = normalize_aura_key(aura_name)
+    if key in KNOWN_NO_STAR_AURAS:
+        return {
+            "status": "KNOWN_NO_STAR",
+            "timestamp": None,
+            "png_data": None,
+            "detection": None,
+            "dimensions": (0, 0),
+            "sampled_timestamps": [],
+            "reason": "User-verified cutscene has no star reveal.",
+        }
+
+    timestamps = scan_timestamps_for_aura(aura_name, duration)
+    best = None
+    special_sample = None
+
+    for target in timestamps:
+        actual_time = seek_to_timestamp(driver, video, target)
+        png_data, detection, dimensions = take_snapshot_and_detect(
+            video,
+            minimum_score,
+        )
+
+        if key in SPECIAL_REVEAL_TIMES and abs(
+            target - SPECIAL_REVEAL_TIMES[key]
+        ) < 0.01:
+            special_sample = {
+                "timestamp": actual_time,
+                "png_data": png_data,
+                "dimensions": dimensions,
+            }
+
+        if detection is not None:
+            candidate = {
+                "status": "STAR_FOUND",
+                "timestamp": actual_time,
+                "png_data": png_data,
+                "detection": detection,
+                "dimensions": dimensions,
+                "sampled_timestamps": timestamps,
+                "reason": None,
+            }
+            if (
+                best is None
+                or float(detection.get("score") or 0.0)
+                > float(best["detection"].get("score") or 0.0)
+            ):
+                best = candidate
+
+    if best is not None:
+        return best
+
+    if special_sample is not None:
+        return {
+            "status": "SPECIAL_REVEAL",
+            **special_sample,
+            "detection": None,
+            "sampled_timestamps": timestamps,
+            "reason": (
+                "Saved the user-identified eye-shaped reveal at 25 seconds; "
+                "it is not required to pass the star-contour detector."
+            ),
+        }
+
+    return {
+        "status": "NO_STAR",
+        "timestamp": None,
+        "png_data": None,
+        "detection": None,
+        "dimensions": (0, 0),
+        "sampled_timestamps": timestamps,
+        "reason": (
+            "No star-shaped contour passed the detector threshold in the "
+            "timestamps sampled."
+        ),
+    }
 
 def take_snapshot_and_detect(video, minimum_score: float) -> tuple[bytes, dict | None, tuple[int, int]]:
     """Take the full-resolution screenshot and run Jane's detector on a resized copy."""
@@ -383,7 +510,7 @@ def append_report(item: dict) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Check every cutscene at exactly 5 seconds and save a snapshot only if a star is detected."
+        description="Scan the usual 5-second frame plus selected delayed reveals and save detected cutscenes."
     )
     parser.add_argument(
         "--links",
@@ -444,7 +571,14 @@ def main() -> int:
 
     print(f"Input link list: {links_file}")
     print(f"Found {len(jobs)} unique cutscene links.")
-    print(f"Checking exactly {SNAPSHOT_TIME_SECONDS:.1f} seconds in every video.")
+    print(
+        f"Checking {SNAPSHOT_TIME_SECONDS:.1f}s by default; "
+        f"extended cutscenes scan up to {EXTENDED_SCAN_END_SECONDS:.1f}s."
+    )
+    print(
+        "Known no-star cutscenes: "
+        + ", ".join(sorted(KNOWN_NO_STAR_AURAS))
+    )
     print(f"Star threshold: {args.min_score:.2f}")
     print(f"PNG snapshots: {OUTPUT_DIR}")
     print(f"Auras without a star: {NO_STAR_FILE}")
@@ -452,6 +586,7 @@ def main() -> int:
     driver = None
     captured = 0
     no_star = 0
+    special_reveals = 0
     failed = 0
     no_star_names: list[str] = []
     keep_browser_open = False
@@ -465,56 +600,65 @@ def main() -> int:
             print(f"[{index}/{len(jobs)}] {aura_name}")
             try:
                 video, duration = open_video(driver, url, args.timeout)
-                too_short = duration <= SNAPSHOT_TIME_SECONDS
-                if too_short:
-                    actual_time = SNAPSHOT_TIME_SECONDS
-                    png_data = None
-                    detection = None
-                    dimensions = (0, 0)
-                    print("  Video is shorter than 5 seconds; no frame exists at the requested time.")
-                else:
-                    actual_time = seek_to_five_seconds(driver, video)
-                    png_data, detection, dimensions = take_snapshot_and_detect(
-                        video,
-                        args.min_score,
-                    )
+                result = scan_cutscene_reveal(
+                    driver,
+                    video,
+                    duration,
+                    aura_name,
+                    args.min_score,
+                )
+                status = result["status"]
+                detection = result.get("detection")
+                actual_time = result.get("timestamp")
+                png_data = result.get("png_data")
+                dimensions = result.get("dimensions") or (0, 0)
 
-                if detection is not None:
+                if status in {"STAR_FOUND", "SPECIAL_REVEAL"}:
                     destination.write_bytes(png_data)
                     captured += 1
-                    status = "STAR_FOUND"
-                    print(
-                        f"  STAR FOUND at {actual_time:.2f}s "
-                        f"(score {float(detection['score']):.3f}; "
-                        f"{dimensions[0]}x{dimensions[1]})"
-                    )
+                    if status == "STAR_FOUND":
+                        print(
+                            f"  STAR FOUND at {actual_time:.2f}s "
+                            f"(score {float(detection['score']):.3f}; "
+                            f"{dimensions[0]}x{dimensions[1]})"
+                        )
+                    else:
+                        special_reveals += 1
+                        print(
+                            f"  SPECIAL REVEAL saved at {actual_time:.2f}s "
+                            f"(user-identified eye-shaped reveal; "
+                            f"{dimensions[0]}x{dimensions[1]})"
+                        )
                 else:
-                    # A previous snapshot is stale if no star is present at 5s.
+                    # A stale star snapshot must not survive a no-star result.
                     destination.unlink(missing_ok=True)
                     no_star_names.append(aura_name)
                     write_no_star_list(no_star_names)
                     no_star += 1
-                    status = "NO_STAR"
-                    print("  NO STAR AT 5.0s — old snapshot deleted")
+                    if status == "KNOWN_NO_STAR":
+                        print("  KNOWN NO-STAR CUTSCENE — skipped star detection")
+                    else:
+                        print(
+                            "  NO STAR FOUND in sampled frames "
+                            f"({len(result.get('sampled_timestamps', []))} timestamps)"
+                        )
 
                 append_report({
                     "aura": aura_name,
-                    "file": destination.name,
+                    "file": destination.name if png_data is not None else None,
                     "url": url,
                     "status": status,
-                    "timestamp_seconds": round(actual_time, 3),
+                    "timestamp_seconds": (
+                        round(actual_time, 3) if actual_time is not None else None
+                    ),
                     "video_duration_seconds": round(duration, 3),
                     "score": (
                         round(float(detection["score"]), 4)
                         if detection is not None else None
                     ),
                     "dimensions": list(dimensions),
-                    "reason": (
-                        "Video is shorter than 5 seconds."
-                        if too_short else
-                        "No star-shaped contour passed the detector threshold."
-                        if detection is None else None
-                    ),
+                    "sampled_timestamps_seconds": result.get("sampled_timestamps", []),
+                    "reason": result.get("reason"),
                 })
 
             except Exception as error:
@@ -553,8 +697,8 @@ def main() -> int:
 
     print("\nFinished.")
     print(
-        f"Snapshots saved: {captured} | No star at 5s: {no_star} | "
-        f"Errors: {failed}"
+        f"Snapshots saved: {captured} | No-star cutscenes: {no_star} | "
+        f"Special reveals: {special_reveals} | Errors: {failed}"
     )
     print(f"Aura list written to: {NO_STAR_FILE}")
     return 1 if failed else 0
