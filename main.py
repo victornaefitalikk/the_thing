@@ -5412,21 +5412,27 @@ class JaneWindow(QMainWindow):
             "PrimaryButton": f"""
                 QPushButton#PrimaryButton {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 {primary_start.name()}, stop:1 {primary_end.name()});
-                    color: {foreground.name()}; border-color: {border.name()}; }}
+                    color: {foreground.name()}; border: 1px solid {border.name()};
+                    border-radius: 8px; padding: 10px 14px; min-height: 40px;
+                    font-family: 'Segoe UI'; font-size: 10pt; font-weight: 750; }}
                 QPushButton#PrimaryButton:hover {{ background: {primary_start.lighter(112).name()};
                     border-color: {border.lighter(118).name()}; }}
                 QPushButton#PrimaryButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "SecondaryButton": f"""
                 QPushButton#SecondaryButton {{ background: {secondary.name()};
-                    color: {foreground.name()}; border-color: {border.name()}; }}
+                    color: {foreground.name()}; border: 1px solid {border.name()};
+                    border-radius: 8px; padding: 10px 12px; min-height: 40px;
+                    font-family: 'Segoe UI'; font-size: 10pt; font-weight: 650; }}
                 QPushButton#SecondaryButton:hover {{ background: {secondary.lighter(118).name()};
                     border-color: {border.lighter(118).name()}; }}
                 QPushButton#SecondaryButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "AppearanceModeButton": f"""
                 QPushButton#AppearanceModeButton {{ background: {secondary.name()};
-                    color: {foreground.name()}; border-color: {border.name()}; }}
+                    color: {foreground.name()}; border: 1px solid {border.name()};
+                    border-radius: 9px; padding: 9px 10px; min-height: 40px;
+                    font-family: 'Segoe UI'; font-size: 10pt; font-weight: 650; }}
                 QPushButton#AppearanceModeButton:hover {{ background: {secondary.lighter(118).name()};
                     border-color: {border.lighter(118).name()}; }}
                 QPushButton#AppearanceModeButton:checked {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
@@ -5436,14 +5442,18 @@ class JaneWindow(QMainWindow):
             """,
             "StopButton": f"""
                 QPushButton#StopButton {{ background: {primary_end.name()};
-                    color: {foreground.name()}; border-color: {border.name()}; }}
+                    color: {foreground.name()}; border: 1px solid {border.name()};
+                    border-radius: 8px; padding: 10px 12px; min-height: 40px;
+                    font-family: 'Segoe UI'; font-size: 10pt; font-weight: 750; }}
                 QPushButton#StopButton:hover {{ background: {primary_start.name()};
                     border-color: {border.lighter(118).name()}; }}
                 QPushButton#StopButton:pressed {{ background: {primary_end.darker(108).name()}; }}
             """,
             "QuickButton": f"""
                 QPushButton#QuickButton {{ background: {quick.name()};
-                    color: {foreground.name()}; border-color: {border.name()}; }}
+                    color: {foreground.name()}; border: 1px solid {border.name()};
+                    border-radius: 9px; padding: 12px; min-height: 40px;
+                    font-family: 'Segoe UI'; font-size: 10pt; font-weight: 650; }}
                 QPushButton#QuickButton:hover {{ background: {secondary.lighter(115).name()};
                     border-color: {border.lighter(118).name()}; }}
                 QPushButton#QuickButton:pressed {{ background: {primary_end.darker(108).name()}; }}
@@ -7049,6 +7059,7 @@ class JaneWindow(QMainWindow):
         add_aura_button.setObjectName("PrimaryButton")
         add_aura_button.set_motion_icon_size(16)
         add_aura_button.setFixedWidth(250)
+        add_aura_button.setMinimumHeight(44)
         add_aura_button.clicked.connect(self.add_custom_aura_reference)
 
         add_aura_note = QLabel(
@@ -7062,6 +7073,7 @@ class JaneWindow(QMainWindow):
         import_cutscene_button.setObjectName("SecondaryButton")
         import_cutscene_button.set_motion_icon_size(16)
         import_cutscene_button.setFixedWidth(250)
+        import_cutscene_button.setMinimumHeight(44)
         import_cutscene_button.clicked.connect(self.start_cutscene_import)
 
         import_cutscene_note = QLabel(
@@ -7108,6 +7120,7 @@ class JaneWindow(QMainWindow):
         save_discord_button.setObjectName("PrimaryButton")
         save_discord_button.set_motion_icon_size(16)
         save_discord_button.setFixedWidth(170)
+        save_discord_button.setMinimumHeight(44)
         save_discord_button.clicked.connect(
             self.save_discord_webhook_settings
         )
@@ -7115,6 +7128,7 @@ class JaneWindow(QMainWindow):
         self.discord_test_button.setObjectName("SecondaryButton")
         self.discord_test_button.set_motion_icon_size(16)
         self.discord_test_button.setFixedWidth(190)
+        self.discord_test_button.setMinimumHeight(44)
         self.discord_test_button.clicked.connect(self.test_discord_webhook)
         discord_buttons.addWidget(save_discord_button)
         discord_buttons.addWidget(self.discord_test_button)
@@ -7152,6 +7166,7 @@ class JaneWindow(QMainWindow):
         check_updates_button.setObjectName("SecondaryButton")
         check_updates_button.set_motion_icon_size(16)
         check_updates_button.setFixedWidth(230)
+        check_updates_button.setMinimumHeight(44)
         check_updates_button.clicked.connect(
             lambda: self.check_for_updates(manual=True)
         )
@@ -7167,6 +7182,7 @@ class JaneWindow(QMainWindow):
         save_button.setObjectName("PrimaryButton")
         save_button.set_motion_icon_size(16)
         save_button.setFixedWidth(190)
+        save_button.setMinimumHeight(44)
         save_button.clicked.connect(self.save_macro_configuration)
 
         card_layout.addWidget(appearance_title)
