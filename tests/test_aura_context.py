@@ -69,6 +69,36 @@ class AuraContextTests(unittest.TestCase):
             self.assertIs(aura["obtained_in_native_biome"], False)
             self.assertIs(aura["event_exclusive"], False)
 
+    def test_explicit_null_and_empty_list_clear_old_context(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = root / "library"
+            first = root / "first.json"
+            correction = root / "correction.json"
+            first.write_text(json.dumps({
+                "auras": [{
+                    "name": "Aura C",
+                    "native_biome": "Rainy",
+                    "obtained_in_native_biome": True,
+                    "biome_conditions": ["Rainy", "Night"],
+                }]
+            }), encoding="utf-8")
+            correction.write_text(json.dumps({
+                "auras": [{
+                    "name": "Aura C",
+                    "native_biome": None,
+                    "obtained_in_native_biome": None,
+                    "biome_conditions": [],
+                }]
+            }), encoding="utf-8")
+
+            result = merge_batches([first, correction], library)
+            payload = json.loads(result["path"].read_text(encoding="utf-8"))
+            aura = payload["auras"][0]
+            self.assertIsNone(aura["native_biome"])
+            self.assertIsNone(aura["obtained_in_native_biome"])
+            self.assertEqual(aura["biome_conditions"], [])
+
     def test_export_combines_metadata_and_local_star_references(self):
         with tempfile.TemporaryDirectory() as temporary:
             library = Path(temporary)
