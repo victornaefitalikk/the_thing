@@ -41,14 +41,6 @@ SNAPSHOT_TIME_SECONDS = 6.0
 DEFAULT_MIN_SCORE = 0.48
 DETECTION_MAX_SIDE = 960
 
-# Previously identified unusual cutscenes are also captured at this same timestamp.
-KNOWN_NO_STAR_AURAS = {
-    "oblivion",
-    "ascendant",
-    "matrixreality",
-}
-
-
 def filename_from_url(url: str) -> str:
     """Extract a safe video filename from a Fandom CDN URL."""
     parts = [unquote(part) for part in urlsplit(url).path.split("/") if part]
@@ -84,15 +76,31 @@ def read_report_entries(report_path: Path) -> tuple[list[tuple[str, str]], dict[
     if not isinstance(report, dict) or not isinstance(report.get("selected"), list):
         raise ValueError("The report must contain a 'selected' list.")
 
-    report_path = args.report.expanduser()
-    if not report_path.is_absolute():
-        report_path = BASE_DIR / report_path
-    try:
-        entries, tiers_by_url, report_metadata = read_report_entries(report_path)
-    except (OSError, UnicodeError, ValueError) as error:
-        print(f"[ERROR] {error}")
-        return 1
-    source_label = f"Cutscene report: {report_path}"
+    entries: list[tuple[str, str]] = []
+    tiers_by_url: dict[str, str] = {}
+    seen_urls: set[str] = set()
+    ignored = []
+    for row in report["selected"]:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        url = str(row.get("url") or "").strip()
+        if not name or not url:
+            ignored.append(name or "(unnamed row)")
+            continue
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or re.search(r"\.(?:mp4|webm|mov)(?:/|$)", parsed.path.lower()) is None
+        ):
+            ignored.append(name)
+            continue
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+        entries.append((name, url))
+        tiers_by_url[url] = str(row.get("tier") or "Unknown")
 
     if not entries:
         raise ValueError(
@@ -100,11 +108,11 @@ def read_report_entries(report_path: Path) -> tuple[list[tuple[str, str]], dict[
             "The scanner does not use article_url or suggestion candidates."
         )
 
+    counts = report.get("counts")
     metadata = {
         "generated_at": str(report.get("generated_at") or ""),
         "wiki_auras": (
-            report.get("counts", {}).get("wiki_auras")
-            if isinstance(report.get("counts"), dict) else None
+            counts.get("wiki_auras") if isinstance(counts, dict) else None
         ),
         "ignored_rows": ignored,
     }
@@ -484,29 +492,15 @@ def main() -> int:
     if args.timeout < 30 or args.timeout > 3600:
         parser.error("--timeout must be between 30 and 3600 seconds.")
 
-    entries: list[tuple[str, str]]
-    tiers_by_url: dict[str, str] = {}
-    report_metadata = {}
-    if args.links is not None:
-        links_file = args.links.expanduser()
-        if not links_file.is_absolute():
-            links_file = BASE_DIR / links_file
-        try:
-            entries = read_entries(links_file)
-        except (OSError, UnicodeError) as error:
-            print(f"[ERROR] {error}")
-            return 1
-        source_label = f"TXT link list: {links_file}"
-    else:
-        report_path = args.report.expanduser()
-        if not report_path.is_absolute():
-            report_path = BASE_DIR / report_path
-        try:
-            entries, tiers_by_url, report_metadata = read_report_entries(report_path)
-        except (OSError, UnicodeError, ValueError) as error:
-            print(f"[ERROR] {error}")
-            return 1
-        source_label = f"Cutscene report: {report_path}"
+    report_path = args.report.expanduser()
+    if not report_path.is_absolute():
+        report_path = BASE_DIR / report_path
+    try:
+        entries, tiers_by_url, report_metadata = read_report_entries(report_path)
+    except (OSError, UnicodeError, ValueError) as error:
+        print(f"[ERROR] {error}")
+        return 1
+    source_label = f"Cutscene report: {report_path}"
 
     if not entries:
         print("[ERROR] No direct cutscene video URLs were found.")
@@ -601,7 +595,6 @@ def main() -> int:
                     ),
                     "dimensions": list(dimensions),
                     "sampled_timestamps_seconds": result.get("sampled_timestamps", []),
-                    "color_transition": result.get("color_transition"),
                     "reason": result.get("reason"),
                 })
 
