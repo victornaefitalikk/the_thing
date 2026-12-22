@@ -45,13 +45,21 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
     def test_short_video_has_no_valid_five_second_sample(self):
         self.assertEqual(scan_timestamps_for_aura("Amethyst", 4.9), [])
     
-    def test_unknown_eye_frame_is_saved_as_a_special_reveal(self):
+    def test_unknown_eye_frame_overrides_unrelated_earlier_shape_match(self):
+        captures = {"count": 0}
+
+        def fake_capture(_video, _minimum_score):
+            captures["count"] += 1
+            if captures["count"] == 1:
+                return b"unrelated-frame", {"score": 0.99}, (1280, 720)
+            return b"eye-frame", None, (1280, 720)
+
         with patch(
             "download_cutscenes.seek_to_timestamp",
             side_effect=lambda _driver, _video, timestamp: timestamp,
         ), patch(
             "download_cutscenes.take_snapshot_and_detect",
-            return_value=(b"eye-frame", None, (1280, 720)),
+            side_effect=fake_capture,
         ):
             result = scan_cutscene_reveal(
                 object(), object(), 40.0, "Unknown", 0.48
