@@ -4235,13 +4235,15 @@ class JaneWindow(QMainWindow):
             cutscene_obscured_seen = False
             baseline_hold_started_at = None
             star_match_debug = None
-            # Roll visibility, HUD disappearance, and a dark backdrop are
-            # corroborating signals only. Search every buffered frame for the
-            # actual star silhouette, even while normal gameplay/UI remains visible.
+            # The HUD/background must be obscured before star matching.
+            # Roll-button visibility is not required: it is only supporting evidence.
             for index, record in enumerate(buffered_records):
                 obscuration = detect_cutscene_obscuration(record["gray"])
-                if obscuration.get("detected"):
-                    cutscene_obscured_seen = True
+                if not obscuration.get("detected"):
+                    # Normal gameplay and its visible HUD are a hard stop for
+                    # star detection, preventing ordinary map effects matching.
+                    continue
+                cutscene_obscured_seen = True
 
                 transition = {}
                 if baseline_reference is not None:
@@ -4254,20 +4256,18 @@ class JaneWindow(QMainWindow):
                             baseline_hold_started_at = float(
                                 record.get("captured_at") or time.monotonic()
                             )
+                        # The no-star/full-scene reference fallback still needs
+                        # both an obscured HUD and a broad gameplay transition.
+                        full_frame_capture_hits.append({
+                            "index": index,
+                            "captured_at": record["captured_at"],
+                            "transition": transition,
+                            "obscuration": obscuration,
+                        })
 
-                # Auras without star silhouettes may still start from a
-                # full-scene reference, but retain the conservative context
-                # checks for that fallback only.
-                if obscuration.get("detected") and transition.get("detected"):
-                    full_frame_capture_hits.append({
-                        "index": index,
-                        "captured_at": record["captured_at"],
-                        "transition": transition,
-                        "obscuration": obscuration,
-                    })
-
-                # Star matching is intentionally independent of the Roll UI,
-                # the global backdrop, and whether the game HUD is still shown.
+                # A star is searched as soon as the cutscene backdrop hides
+                # normal gameplay/UI. Do not wait for a Roll-template match
+                # or require the full-screen transition to complete first.
                 star_shape = detect_star_cutscene(
                     record["gray"],
                     search_phase=search_phase,
