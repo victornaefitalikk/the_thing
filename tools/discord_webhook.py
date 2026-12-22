@@ -158,6 +158,37 @@ def _clean_text(value: str, limit: int = 900) -> str:
     return text[:limit]
 
 
+def _context_field_value(value, limit: int = 1000) -> str:
+    """Render structured aura context as a compact Discord field value."""
+    if isinstance(value, bool):
+        text = "Yes" if value else "No"
+    elif isinstance(value, list):
+        parts = []
+        for item in value:
+            if isinstance(item, dict):
+                biome = str(item.get("biome") or "Biome unspecified")
+                conditions = item.get("conditions") or []
+                part = biome
+                if conditions:
+                    part += " — " + ", ".join(str(condition) for condition in conditions)
+                extra = [
+                    f"{key}: {item_value}" for key, item_value in item.items()
+                    if key not in {"biome", "conditions"}
+                    and item_value not in (None, "", [], {})
+                ]
+                if extra:
+                    part += " (" + "; ".join(extra) + ")"
+                parts.append(part)
+            else:
+                parts.append(str(item))
+        text = "; ".join(parts)
+    elif isinstance(value, dict):
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    else:
+        text = str(value or "")
+    return _clean_text(text, limit) or "Not recorded"
+
+
 def _normalized_name(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").casefold())
 
@@ -483,6 +514,22 @@ def build_aura_embed(
         fields.append({"name": "Tier", "value": tier, "inline": True})
     if rarity_text:
         fields.append({"name": "Rarity", "value": rarity_text, "inline": True})
+    context_fields = (
+        ("native_biome", "Native biome", True),
+        ("obtained_in_native_biome", "Obtained in native biome", True),
+        ("biome_conditions", "Biome conditions", False),
+        ("other_conditions", "Other conditions", False),
+        ("obtainment_method", "Obtainment", False),
+        ("event_exclusive", "Event exclusive", True),
+        ("notes", "Notes", False),
+    )
+    for key, label, inline in context_fields:
+        if key in aura and aura.get(key) not in (None, "", [], {}):
+            fields.append({
+                "name": label,
+                "value": _context_field_value(aura[key]),
+                "inline": inline,
+            })
     if session_count is not None:
         fields.append({
             "name": "Session copies",
