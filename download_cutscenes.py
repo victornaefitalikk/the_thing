@@ -89,6 +89,211 @@ def scan_timestamps_for_aura(aura_name: str, duration: float) -> list[float]:
     return timestamps
 
 
+def _sample_star_color(sample: dict) -> tuple[float, float, float] | None:
+    """Read a detector-confirmed star's center HSV values."""
+    detection = sample.get("detection") if isinstance(sample, dict) else None
+    hsv = detection.get("center_hsv") if isinstance(detection, dict) else None
+    if not isinstance(hsv, (list, tuple)) or len(hsv) < 3:
+        return None
+    try:
+        hue, saturation, value = (float(component) for component in hsv[:3])
+    except (TypeError, ValueError):
+        return None
+    if saturation < 50.0 or value < 65.0:
+        return None
+    return hue, saturation, value
+
+
+def _sample_star_center_percent(sample: dict) -> tuple[float, float] | None:
+    """Convert a detector box center to percentages of its source frame."""
+    detection = sample.get("detection") if isinstance(sample, dict) else None
+    box = detection.get("bbox") if isinstance(detection, dict) else None
+    dimensions = sample.get("dimensions") if isinstance(sample, dict) else None
+    if not isinstance(box, (list, tuple)) or len(box) < 4:
+        return None
+    if not isinstance(dimensions, (list, tuple)) or len(dimensions) < 2:
+        return None
+    try:
+        width, height = float(dimensions[0]), float(dimensions[1])
+        x, y, box_width, box_height = (float(value) for value in box[:4])
+    except (TypeError, ValueError):
+        return None
+    if width <= 0 or height <= 0:
+        return None
+
+    scale = min(1.0, DETECTION_MAX_SIDE / max(width, height))
+    detector_width = max(1.0, round(width * scale))
+    detector_height = max(1.0, round(height * scale))
+    return (
+        (x + box_width / 2.0) / detector_width * 100.0,
+        (y + box_height / 2.0) / detector_height * 100.0,
+    )
+
+
+def detect_overture_history_transition(samples: list[dict]) -> dict:
+    """Confirm Overture : History's detector-verified blue-to-green star."""
+    result = {
+        "detected": False,
+        "reason": "no blue-to-green star-color sequence found",
+        "blue_samples": 0,
+        "green_samples": 0,
+        "color_trace": [],
+        "selected_sample": None,
+    }
+    observations = []
+    for sample in samples if isinstance(samples, (list, tuple)) else []:
+        color = _sample_star_color(sample)
+        center = _sample_star_center_percent(sample)
+        if color is None or center is None:
+            continue
+        hue, saturation, value = color
+        label = (
+            "blue" if 96.0 <= hue <= 145.0 else
+            "green" if 35.0 <= hue <= 86.0 else
+            None
+        )
+        if label is None:
+            continue
+        try:
+            timestamp = float(sample.get("timestamp"))
+        except (TypeError, ValueError):
+            continue
+        observations.append({
+            "sample": sample,
+            "timestamp": timestamp,
+            "hue": hue,
+            "saturation": saturation,
+            "value": value,
+            "label": label,
+            "center": center,
+        })
+
+    blue = [item for item in observations if item["label"] == "blue"]
+    green = [item for item in observations if item["label"] == "green"]
+    result["blue_samples"] = len(blue)
+    result["green_samples"] = len(green)
+    result["color_trace"] = [
+        {
+            "timestamp_seconds": round(item["timestamp"], 2),
+            "color": item["label"],
+            "hue": round(item["hue"], 1),
+            "saturation": round(item["saturation"], 1),
+        }
+        for item in observations
+    ][:40]
+
+    if not blue or not green:
+        result["reason"] = "blue opening phase or green finishing phase was not found"
+        return result
+
+    first = observations[0]
+    last = observations[-1]
+    blue_center = np.median(
+        np.asarray([item["center"] for item in blue], dtype=np.float32),
+        axis=0,
+    )
+    green_center = np.median(
+        np.asarray([item["center"] for item in green], dtype=np.float32),
+        axis=0,
+    )
+    center_drift = float(np.linalg.norm(blue_center - green_center))
+    ordered = (
+        first["label"] == "blue"
+        and last["label"] == "green"
+        and green[0]["timestamp"] > blue[0]["timestamp"]
+    )
+    same_star = center_drift <= 12.0
+    confirmed = ordered and same_star
+    result.update({
+        "detected": bool(confirmed),
+        "reason": (
+            "detector-confirmed star changed from blue to green"
+            if confirmed else
+            "blue/green colors did not form an ordered transition on the same centered star"
+        ),
+        "center_drift_percent": round(center_drift, 2),
+        "selected_sample": green[-1]["sample"] if confirmed else None,
+    })
+    return result
+
+
+def detect_matrix_overdrive_transition(
+    frames_rgb: list[np.ndarray],
+    samples: list[dict],
+) -> dict:
+    """Reuse Jane's Matrix detector and require a red star on the tracked center."""
+    result = {
+        "detected": False,
+        "reason": "Matrix baseline or delayed red star sample unavailable",
+        "color_trace": [],
+        "selected_sample": None,
+        "red_star_samples": 0,
+    }
+    valid = []
+    for sample in samples if isinstance(samples, (list, tuple)) else []:
+        color = _sample_star_color(sample)
+        center = _sample_star_center_percent(sample)
+        if color is None or center is None:
+            continue
+        try:
+            timestamp = float(sample.get("timestamp"))
+        except (TypeError, ValueError):
+            continue
+        valid.append({
+            "sample": sample,
+            "timestamp": timestamp,
+            "color": color,
+            "center": center,
+        })
+    if not valid:
+        return result
+
+    baseline = valid[0]
+    baseline_hsv = baseline["sample"]["detection"].get("center_hsv")
+    try:
+        from tools.session_detection import detect_matrix_overdrive
+        matrix_result = detect_matrix_overdrive(
+            frames_rgb,
+            baseline_hsv,
+            baseline["center"],
+        )
+    except Exception as error:
+        result["reason"] = f"Matrix color detector failed: {error}"
+        return result
+
+    red = [
+        item for item in valid
+        if item["color"][0] <= 10.0 or item["color"][0] >= 170.0
+    ]
+    baseline_center = np.asarray(baseline["center"], dtype=np.float32)
+    red_same_star = [
+        item for item in red
+        if float(np.linalg.norm(
+            np.asarray(item["center"], dtype=np.float32) - baseline_center
+        )) <= 12.0
+        and item["timestamp"] > baseline["timestamp"]
+    ]
+    result.update({
+        "red_star_samples": len(red_same_star),
+        "color_trace": matrix_result.get("rgb_trace", []),
+        "matrix_detector": {
+            key: value for key, value in matrix_result.items()
+            if key not in {"detected", "rgb_trace"}
+        },
+    })
+    confirmed = bool(matrix_result.get("detected")) and bool(red_same_star)
+    result.update({
+        "detected": confirmed,
+        "reason": (
+            "Matrix-like opening star followed by a sustained red phase"
+            if confirmed else
+            matrix_result.get("reason", result["reason"])
+        ),
+        "selected_sample": red_same_star[-1]["sample"] if confirmed else None,
+    })
+    return result
+
+
 def filename_from_url(url: str) -> str:
     """Extract a safe video filename from a Fandom CDN URL."""
     parts = [unquote(part) for part in urlsplit(url).path.split("/") if part]
@@ -421,6 +626,8 @@ def scan_cutscene_reveal(
     timestamps = scan_timestamps_for_aura(aura_name, duration)
     best = None
     special_sample = None
+    star_samples = []
+    matrix_frames_rgb = []
 
     for target in timestamps:
         actual_time = seek_to_timestamp(driver, video, target)
@@ -428,6 +635,23 @@ def scan_cutscene_reveal(
             video,
             minimum_score,
         )
+
+        if key == "matrixoverdrive":
+            encoded = np.frombuffer(png_data, dtype=np.uint8)
+            frame_bgr = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+            if frame_bgr is not None and frame_bgr.size:
+                height, width = frame_bgr.shape[:2]
+                max_side = max(width, height)
+                if max_side > 480:
+                    scale = 480.0 / float(max_side)
+                    frame_bgr = cv2.resize(
+                        frame_bgr,
+                        (max(1, round(width * scale)), max(1, round(height * scale))),
+                        interpolation=cv2.INTER_AREA,
+                    )
+                matrix_frames_rgb.append(
+                    cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+                )
 
         if key in SPECIAL_REVEAL_TIMES and abs(
             target - SPECIAL_REVEAL_TIMES[key]
@@ -448,12 +672,58 @@ def scan_cutscene_reveal(
                 "sampled_timestamps": timestamps,
                 "reason": None,
             }
+            star_sample = {
+                "timestamp": actual_time,
+                "png_data": png_data,
+                "dimensions": dimensions,
+                "detection": detection,
+            }
+            star_samples.append(star_sample)
             if (
                 best is None
                 or float(detection.get("score") or 0.0)
                 > float(best["detection"].get("score") or 0.0)
             ):
                 best = candidate
+
+    if key == "overturehistory":
+        transition = detect_overture_history_transition(star_samples)
+        if transition["detected"]:
+            selected = transition["selected_sample"]
+            return {
+                "status": "COLOR_TRANSITION_FOUND",
+                "timestamp": selected["timestamp"],
+                "png_data": selected["png_data"],
+                "detection": selected["detection"],
+                "dimensions": selected["dimensions"],
+                "sampled_timestamps": timestamps,
+                "color_transition": {
+                    item: value for item, value in transition.items()
+                    if item != "selected_sample"
+                },
+                "reason": transition["reason"],
+            }
+
+    if key == "matrixoverdrive":
+        transition = detect_matrix_overdrive_transition(
+            matrix_frames_rgb,
+            star_samples,
+        )
+        if transition["detected"]:
+            selected = transition["selected_sample"]
+            return {
+                "status": "COLOR_TRANSITION_FOUND",
+                "timestamp": selected["timestamp"],
+                "png_data": selected["png_data"],
+                "detection": selected["detection"],
+                "dimensions": selected["dimensions"],
+                "sampled_timestamps": timestamps,
+                "color_transition": {
+                    item: value for item, value in transition.items()
+                    if item != "selected_sample"
+                },
+                "reason": transition["reason"],
+            }
 
     # The user identified Unknown's real reveal at 25s as an eye, so this
     # exact frame takes priority over unrelated star-like shapes elsewhere.
