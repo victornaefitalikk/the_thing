@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """
-Capture a cutscene snapshot at exactly 5 seconds, only when Jane detects a star.
+Capture reveal snapshots from cutscene videos using aura-specific scan policies.
+
+Most cutscenes are checked at 5 seconds. Selected unusual reveals are scanned
+through 35 seconds, Unknown's eye-shaped reveal is saved at 25 seconds, and
+known no-star cutscenes are recorded without forcing a star detection.
 
 Aura labels in comments in all_cutscene_links.txt are paired with the following
-URL. Videos with no detected star at 5 seconds have any old PNG deleted and
-their aura label is written to auras_without_star.txt.
+URL. Results and the no-star list are rewritten for each fresh scan.
 """
 
 from __future__ import annotations
