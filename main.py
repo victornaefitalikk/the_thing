@@ -5320,7 +5320,7 @@ class JaneWindow(QMainWindow):
         context_text = "\n" + "\n".join(context_lines) if context_lines else ""
         self.aura_result_label.setText(
             f"Aura found: {name} · {tier}{rarity_text}\n"
-            f"{detail}{context_text} · session count x{count}"
+            f"{detail}{context_text}\\nSession count: x{count}"
         )
         self.set_monitor_status(f"Aura found · {name} (x{count})")
 
