@@ -1,11 +1,13 @@
 """Tests for cutscene-specific scan timing and known no-star policies."""
 
 import unittest
+from unittest.mock import patch
 
 from download_cutscenes import (
     KNOWN_NO_STAR_AURAS,
     SPECIAL_REVEAL_TIMES,
     scan_timestamps_for_aura,
+    scan_cutscene_reveal,
     normalize_aura_key,
 )
 
@@ -42,6 +44,35 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
 
     def test_short_video_has_no_valid_five_second_sample(self):
         self.assertEqual(scan_timestamps_for_aura("Amethyst", 4.9), [])
+    
+    def test_unknown_eye_frame_is_saved_as_a_special_reveal(self):
+        with patch(
+            "download_cutscenes.seek_to_timestamp",
+            side_effect=lambda _driver, _video, timestamp: timestamp,
+        ), patch(
+            "download_cutscenes.take_snapshot_and_detect",
+            return_value=(b"eye-frame", None, (1280, 720)),
+        ):
+            result = scan_cutscene_reveal(
+                object(), object(), 40.0, "Unknown", 0.48
+            )
+
+        self.assertEqual(result["status"], "SPECIAL_REVEAL")
+        self.assertEqual(result["timestamp"], 25.0)
+        self.assertEqual(result["png_data"], b"eye-frame")
+        self.assertIsNone(result["detection"])
+
+    def test_known_no_star_aura_skips_detector_calls(self):
+        with patch("download_cutscenes.seek_to_timestamp") as seek, patch(
+            "download_cutscenes.take_snapshot_and_detect"
+        ) as capture:
+            result = scan_cutscene_reveal(
+                object(), object(), 60.0, "Matrix : Reality", 0.48
+            )
+
+        self.assertEqual(result["status"], "KNOWN_NO_STAR")
+        seek.assert_not_called()
+        capture.assert_not_called()
 
 
 if __name__ == "__main__":
