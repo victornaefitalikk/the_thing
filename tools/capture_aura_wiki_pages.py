@@ -65,6 +65,7 @@ def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[li
         wiki_base = f"{source_wiki.scheme}://{source_wiki.netloc}{wiki_base_path}"
     else:
         wiki_host = "sol-rng.fandom.com"
+        wiki_base_path = "/wiki/"
         wiki_base = "https://sol-rng.fandom.com/wiki/"
 
     sections = ["selected", "missing", "multiple_versions"]
@@ -99,7 +100,9 @@ def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[li
                 and parsed.path.startswith(wiki_base_path)
             )
 
+            article_url_derived = False
             if not valid_article_url:
+                article_url_derived = True
                 slug = (
                     row.get("article_slug")
                     or row.get("normalized")
@@ -121,7 +124,7 @@ def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[li
                 "article_url": article_url,
                 "report_section": section,
                 "match_status": row.get("match_status") or row.get("selection_method"),
-                "article_url_derived": name in derived_urls,
+                "article_url_derived": article_url_derived,
             })
 
     if not entries:
