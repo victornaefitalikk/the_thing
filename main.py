@@ -685,20 +685,14 @@ def icon(name: str) -> QIcon:
 
 
 def find_roblox_window():
-    """Return (window_handle, title) for a visible Roblox Player window.
-
-    Roblox can change the visible title across client versions. Prefer the
-    Player process executable when available, with title matching as a fallback.
-    """
+    """Return (window_handle, title) for a visible Roblox game window."""
     if sys.platform != "win32":
         return None, None
 
     try:
         from ctypes import wintypes
 
-        user32, _gdi32 = _get_win32_apis()
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
         user32.IsWindowVisible.restype = wintypes.BOOL
         user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
@@ -707,60 +701,6 @@ def find_roblox_window():
             wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
         ]
         user32.GetWindowTextW.restype = ctypes.c_int
-        user32.GetWindowRect.argtypes = [
-            wintypes.HWND, ctypes.POINTER(wintypes.RECT)
-        ]
-        user32.GetWindowRect.restype = wintypes.BOOL
-        user32.GetWindowThreadProcessId.argtypes = [
-            wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
-        ]
-        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-
-        kernel32.OpenProcess.argtypes = [
-            wintypes.DWORD, wintypes.BOOL, wintypes.DWORD
-        ]
-        kernel32.OpenProcess.restype = wintypes.HANDLE
-        kernel32.QueryFullProcessImageNameW.argtypes = [
-            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
-            ctypes.POINTER(wintypes.DWORD)
-        ]
-        kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel32.CloseHandle.restype = wintypes.BOOL
-
-        process_cache = {}
-
-        def is_roblox_player(hwnd):
-            process_id = wintypes.DWORD()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
-            pid = int(process_id.value)
-            if pid <= 0:
-                return False
-            if pid in process_cache:
-                return process_cache[pid]
-
-            process_handle = kernel32.OpenProcess(0x1000, False, pid)
-            if not process_handle:
-                process_cache[pid] = False
-                return False
-            try:
-                image_path = ctypes.create_unicode_buffer(32768)
-                path_length = wintypes.DWORD(len(image_path))
-                success = kernel32.QueryFullProcessImageNameW(
-                    process_handle, 0, image_path, ctypes.byref(path_length)
-                )
-                if not success:
-                    process_cache[pid] = False
-                    return False
-                executable = image_path.value.replace("/", chr(92)).rsplit(
-                    chr(92), 1
-                )[-1].casefold()
-                process_cache[pid] = executable in {
-                    "robloxplayerbeta.exe", "robloxplayer.exe"
-                }
-                return process_cache[pid]
-            finally:
-                kernel32.CloseHandle(process_handle)
 
         matches = []
         enum_windows_proc = ctypes.WINFUNCTYPE(
@@ -772,50 +712,25 @@ def find_roblox_window():
                 return True
 
             title_length = user32.GetWindowTextLengthW(hwnd)
+            if title_length <= 0:
+                return True
+
             title_buffer = ctypes.create_unicode_buffer(title_length + 1)
-            if title_length > 0:
-                user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+            user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
             title = title_buffer.value.strip()
             lowered = title.casefold()
 
-            title_match = "roblox" in lowered and "studio" not in lowered
-            process_match = is_roblox_player(hwnd)
-            if process_match or title_match:
-                rect = wintypes.RECT()
-                if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                    return True
-                width = max(0, int(rect.right) - int(rect.left))
-                height = max(0, int(rect.bottom) - int(rect.top))
-                area = width * height
-                if width < 240 or height < 180:
-                    return True
+            if "roblox" in lowered and "studio" not in lowered:
                 handle = getattr(hwnd, "value", hwnd)
-                # A titled Roblox game window outranks titleless utility
-                # windows from the same Player process. Among equally ranked
-                # candidates, prefer the largest visible game surface.
-                priority = (
-                    0 if process_match and title
-                    else 1 if process_match
-                    else 2
-                )
-                matches.append((
-                    priority,
-                    -area,
-                    int(handle),
-                    title or "Roblox",
-                ))
+                matches.append((int(handle), title))
+
             return True
 
         callback = enum_windows_proc(visit_window)
         user32.EnumWindows(callback, 0)
-        if not matches:
-            return None, None
-        matches.sort(key=lambda item: (item[0], item[1]))
-        _priority, _negative_area, handle, title = matches[0]
-        return handle, title
+        return matches[0] if matches else (None, None)
     except (AttributeError, OSError, TypeError, ValueError):
         return None, None
-
 
 def get_window_rect(window_handle):
     if sys.platform != "win32" or not window_handle:
@@ -1369,54 +1284,30 @@ _ROLL_TEMPLATE_SCALES = (
 _ROLL_TEMPLATE_VARIANT_CACHE = {}
 
 
-def find_roll_button_match(screen_image, template, display_scale=1.0):
-    """Find the Roll UI using the original multi-scale template matcher."""
-    if (
-        screen_image is None
-        or not isinstance(screen_image, np.ndarray)
-        or screen_image.size == 0
-        or template is None
-        or not isinstance(template, np.ndarray)
-        or template.size == 0
-    ):
+def find_roll_button_match(screen_image, template):
+    """Find the Roll UI image at a few common Roblox UI scale factors."""
+    if screen_image is None or template is None:
         return False, 0.0
 
     frame_h, frame_w = screen_image.shape[:2]
-    scale = max(0.01, min(1.0, float(display_scale)))
-    base = template
-    if scale < 1.0:
-        base = cv2.resize(
-            template,
-            (
-                max(1, round(template.shape[1] * scale)),
-                max(1, round(template.shape[0] * scale)),
-            ),
-            interpolation=cv2.INTER_AREA,
-        )
-
-    template_h, template_w = base.shape[:2]
+    template_h, template_w = template.shape[:2]
     best_score = 0.0
-    for match_scale in (
-        0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40,
-    ):
-        width = max(1, round(template_w * match_scale))
-        height = max(1, round(template_h * match_scale))
+
+    for scale in (0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40):
+        width = max(1, round(template_w * scale))
+        height = max(1, round(template_h * scale))
         if width > frame_w or height > frame_h:
             continue
-        interpolation = cv2.INTER_AREA if match_scale < 1.0 else cv2.INTER_CUBIC
-        scaled = cv2.resize(
-            base, (width, height), interpolation=interpolation
-        )
-        response = cv2.matchTemplate(
+
+        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
+        scaled = cv2.resize(template, (width, height), interpolation=interpolation)
+        result = cv2.matchTemplate(
             screen_image, scaled, cv2.TM_CCOEFF_NORMED
         )
-        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(response)
+        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(result)
         best_score = max(best_score, float(maximum))
-        if best_score >= 0.93:
-            break
 
     return best_score >= 0.76, best_score
-
 
 class Card(QFrame):
     def __init__(self, parent=None):
@@ -4189,7 +4080,7 @@ class JaneWindow(QMainWindow):
             )
 
     def capture_star_scan_frame(self):
-        """Request one pre-roll frame without blocking the Qt UI thread."""
+        """Capture a small grayscale/RGB pre-roll using the proven window-capture path."""
         if (
             not self.monitoring_active
             or self._aura_reveal_pending
@@ -4207,7 +4098,50 @@ class JaneWindow(QMainWindow):
         if not window_handle:
             return
 
-        self._request_background_capture("star_scan", window_handle)
+        # Use the same QScreen/PrintWindow capture path that the earlier
+        # working Roll detector used. The DXGI background path can skip a
+        # frame when it considers the latest desktop-duplication frame stale.
+        gray, color, _source, _minimized = capture_window_frame(
+            window_handle,
+            include_color=True,
+        )
+        if gray is None or color is None:
+            return
+
+        height, width = gray.shape[:2]
+        display_scale = min(1.0, 560.0 / max(width, height))
+        if display_scale < 1.0:
+            gray = cv2.resize(
+                gray,
+                (
+                    max(1, round(width * display_scale)),
+                    max(1, round(height * display_scale)),
+                ),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        color_height, color_width = color.shape[:2]
+        color_scale = min(1.0, 960.0 / max(color_width, color_height))
+        if color_scale < 1.0:
+            color = cv2.resize(
+                color,
+                (
+                    max(1, round(color_width * color_scale)),
+                    max(1, round(color_height * color_scale)),
+                ),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        self._star_scan_capture_sequence += 1
+        record = {
+            "sequence": self._star_scan_capture_sequence,
+            "captured_at": time.monotonic(),
+            "gray": gray,
+            "color": color,
+            "display_scale": display_scale,
+        }
+        self._star_scan_frame_buffer.append(record)
+        self._maybe_queue_biome_detection(record)
 
     def scan_for_roll_button(self):
         """Compare the fixed center against a rolling pre-star gameplay baseline."""
@@ -4256,6 +4190,15 @@ class JaneWindow(QMainWindow):
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
         template = self.roll_template
+        if scale < 1.0 and template is not None:
+            template = cv2.resize(
+                template,
+                (
+                    max(1, round(template.shape[1] * scale)),
+                    max(1, round(template.shape[0] * scale)),
+                ),
+                interpolation=cv2.INTER_AREA,
+            )
         generation = self._scan_generation
         # Captured frames are immutable after insertion into the buffer.
         # Keep a reference to the last stable star-free screen instead of
@@ -4284,9 +4227,7 @@ class JaneWindow(QMainWindow):
         def inspect_roll_ui():
             # Always evaluate the fresh frame. The Roll button is small enough
             # that a coarse signature cache could miss its appearance.
-            matched, confidence = find_roll_button_match(
-                screenshot, template, display_scale=scale
-            )
+            matched, confidence = find_roll_button_match(screenshot, template)
             star_hits = []
             full_frame_capture_hits = []
             center_candidate_seen = False
