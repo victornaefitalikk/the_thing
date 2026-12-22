@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Capture readable, overlapping screenshots of aura wiki article pages.
+"""Capture readable screenshots for every aura article in the cutscene report.
 
-Input format (one article per URL):
-    # Apostolos
-    https://solsrngwiki.com/wiki/apostolos/
-
-Or:
-    Apostolos | https://solsrngwiki.com/wiki/apostolos/
+The report's article_url values are used directly. Selected, missing, and
+multiple-version entries are included; skipped entries are included unless
+--exclude-skipped is passed. No separate URL list is required.
 
 The browser scrolls through each page and saves viewport-sized JPEGs with
 overlap, preserving readable text. Human verification is completed by the
@@ -28,7 +25,6 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_INPUT = ROOT / "aura_wiki_links.txt"
 DEFAULT_OUTPUT = ROOT / "aura_page_screenshots"
 DEFAULT_MAX_SEGMENTS = 60
 DEFAULT_DELAY = 0.45
@@ -419,9 +415,9 @@ def capture_page(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Open aura wiki links and save readable screenshots of the entire page."
+        description="Read aura article URLs from current_cutscene_link_report.json and save readable page screenshots."
     )
-    parser.add_argument("--report", type=Path, default=ROOT / "current_cutscene_link_report.json", help="Current cutscene link report JSON.")
+    parser.add_argument(\n        "--report", type=Path, default=ROOT / "current_cutscene_link_report.json",\n        help="Current cutscene link report JSON.",\n    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--browser", choices=("auto", "librewolf", "firefox", "chrome", "edge"), default="librewolf")
     parser.add_argument("--max-segments", type=int, default=DEFAULT_MAX_SEGMENTS)
