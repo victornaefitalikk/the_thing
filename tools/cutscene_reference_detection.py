@@ -15,7 +15,7 @@ import numpy as np
 
 
 REFERENCE_KIND = "cutscene full-frame context"
-MAX_QUERY_FRAMES = 8
+MAX_QUERY_FRAMES = 12
 MAX_ORB_CANDIDATES = 56
 MIN_SCORE = 0.60
 MIN_INLIERS = 9

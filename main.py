@@ -261,20 +261,21 @@ def recognize_chromatic_or_library(
 
     # Non-star cutscenes get a separate full-frame visual pass after the
     # final reveal capture. This matcher does not invoke star/shape detection.
+    # Run on every completed reveal. The first completed capture does not
+    # necessarily enter the later Chromatic/VFE verification pass.
     cutscene_diagnostics = None
-    if final_check:
-        try:
-            cutscene_diagnostics = get_cutscene_reference_detector(
-                BASE_DIR / "assets" / "aura_library"
-            ).detect(frames)
-        except Exception as error:
-            cutscene_diagnostics = {
-                "detected": False,
-                "reason": f"Full-frame cutscene matcher failed: {error}",
-                "top_matches": [],
-            }
-        if cutscene_diagnostics.get("detected"):
-            return cutscene_diagnostics
+    try:
+        cutscene_diagnostics = get_cutscene_reference_detector(
+            BASE_DIR / "assets" / "aura_library"
+        ).detect(frames)
+    except Exception as error:
+        cutscene_diagnostics = {
+            "detected": False,
+            "reason": f"Full-frame cutscene matcher failed: {error}",
+            "top_matches": [],
+        }
+    if cutscene_diagnostics.get("detected"):
+        return cutscene_diagnostics
 
     if library is None or not library.ready:
         return {
