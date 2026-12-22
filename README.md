@@ -80,6 +80,35 @@ py download_cutscenes.py --links current_cutscene_links.txt --browser librewolf
 
 The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
 
+## Screenshot aura wiki pages from a TXT link list
+
+Use this when you want to send Jane's aura wiki pages as screenshots so their rarity and obtainment information can be transcribed into metadata. This is for **wiki article page links**, not the direct MP4 cutscene URLs in `all_cutscene_links.txt`.
+
+1. Open `aura_wiki_links.txt` in the repository root.
+2. Add one article URL per line. You can optionally name a page using either `# Aura Name` on the line before its URL, or `Aura Name | https://.../` on one line.
+3. Install the existing optional browser dependencies if you have not already:
+
+```powershell
+py -m pip install -r requirements-download.txt
+```
+
+4. Run:
+
+```powershell
+py tools/capture_aura_wiki_pages.py
+```
+
+LibreWolf opens visibly. If a human-verification page appears, complete it in the browser; the script resumes automatically after it clears. The script scrolls through each article and saves overlapping, readable viewport screenshots as compressed JPEGs under `aura_page_screenshots`. Longer pages become multiple numbered images. It also writes `capture_manifest.json` with each page URL, title, image path, and capture status.
+
+Optional arguments:
+
+```powershell
+py tools/capture_aura_wiki_pages.py --input my_aura_links.txt --browser librewolf
+py tools/capture_aura_wiki_pages.py --max-segments 100 --delay 0.7
+```
+
+Send the saved images in smaller groups. The screenshot tool does not try to interpret rarity or biome information; it only captures the article clearly for review.
+
 ## Aura rarity and biome context batches
 
 Jane keeps user-supplied aura facts in `assets/aura_library/aura_names.json`, separately from the local star-image files in `catalog.json`. This means new metadata batches do **not** replace or rewrite your star images.
