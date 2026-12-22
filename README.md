@@ -72,11 +72,13 @@ It creates:
 
 When more than one cutscene filename matches an aura, the builder initially selects the latest CDN revision timestamp and records the alternatives in the report. A recent upload timestamp is only a useful version hint, not a guarantee that the animation is the one currently shown in-game. Review those alternatives and use the overrides file to select a different filename when needed. The original `all_cutscene_links.txt` is never modified.
 
-After reviewing the report and overrides, run the scanner against the filtered list:
+To scan the report's directly selected cutscene videos, run:
 
 ```powershell
-py download_cutscenes.py --links current_cutscene_links.txt --browser librewolf
+py download_cutscenes.py --browser librewolf
 ```
+
+The legacy filtered TXT list remains available with `--links current_cutscene_links.txt`.
 
 The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
 
