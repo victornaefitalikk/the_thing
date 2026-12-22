@@ -679,7 +679,11 @@ def icon(name: str) -> QIcon:
 
 
 def find_roblox_window():
-    """Return (window_handle, title) for a visible Roblox game window."""
+    """Return (window_handle, title) for a visible Roblox Player window.
+
+    Roblox can change the visible title across client versions. Prefer the
+    Player process executable when available, with title matching as a fallback.
+    """
     if sys.platform != "win32":
         return None, None
 
@@ -687,6 +691,8 @@ def find_roblox_window():
         from ctypes import wintypes
 
         user32, _gdi32 = _get_win32_apis()
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
         user32.IsWindowVisible.restype = wintypes.BOOL
         user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
@@ -695,6 +701,56 @@ def find_roblox_window():
             wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
         ]
         user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
+        ]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+        kernel32.OpenProcess.argtypes = [
+            wintypes.DWORD, wintypes.BOOL, wintypes.DWORD
+        ]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD)
+        ]
+        kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        process_cache = {}
+
+        def is_roblox_player(hwnd):
+            process_id = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+            pid = int(process_id.value)
+            if pid <= 0:
+                return False
+            if pid in process_cache:
+                return process_cache[pid]
+
+            process_handle = kernel32.OpenProcess(0x1000, False, pid)
+            if not process_handle:
+                process_cache[pid] = False
+                return False
+            try:
+                image_path = ctypes.create_unicode_buffer(32768)
+                path_length = wintypes.DWORD(len(image_path))
+                success = kernel32.QueryFullProcessImageNameW(
+                    process_handle, 0, image_path, ctypes.byref(path_length)
+                )
+                if not success:
+                    process_cache[pid] = False
+                    return False
+                executable = image_path.value.replace("/", chr(92)).rsplit(
+                    chr(92), 1
+                )[-1].casefold()
+                process_cache[pid] = executable in {
+                    "robloxplayerbeta.exe", "robloxplayer.exe"
+                }
+                return process_cache[pid]
+            finally:
+                kernel32.CloseHandle(process_handle)
 
         matches = []
         enum_windows_proc = ctypes.WINFUNCTYPE(
@@ -706,23 +762,30 @@ def find_roblox_window():
                 return True
 
             title_length = user32.GetWindowTextLengthW(hwnd)
-            if title_length <= 0:
-                return True
-
             title_buffer = ctypes.create_unicode_buffer(title_length + 1)
-            user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+            if title_length > 0:
+                user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
             title = title_buffer.value.strip()
             lowered = title.casefold()
 
-            if "roblox" in lowered and "studio" not in lowered:
+            title_match = "roblox" in lowered and "studio" not in lowered
+            process_match = is_roblox_player(hwnd)
+            if process_match or title_match:
                 handle = getattr(hwnd, "value", hwnd)
-                matches.append((int(handle), title))
-
+                matches.append((
+                    0 if process_match else 1,
+                    int(handle),
+                    title or "Roblox",
+                ))
             return True
 
         callback = enum_windows_proc(visit_window)
         user32.EnumWindows(callback, 0)
-        return matches[0] if matches else (None, None)
+        if not matches:
+            return None, None
+        matches.sort(key=lambda item: item[0])
+        _priority, handle, title = matches[0]
+        return handle, title
     except (AttributeError, OSError, TypeError, ValueError):
         return None, None
 
@@ -3700,7 +3763,17 @@ class JaneWindow(QMainWindow):
         self.set_star_detection_status(
             "STAR SCAN ACTIVE · building a stable gameplay baseline, then watching for the star silhouette."
         )
-        self.set_monitor_status("Looking for the Roblox window…")
+        window_handle, window_title = find_roblox_window()
+        self.roblox_window_handle = window_handle
+        if window_handle:
+            self.set_monitor_status("Waiting for Roll button…")
+            self.aura_result_label.setText(
+                f"Roblox detected · {window_title or 'Roblox'} · waiting for the Roll button."
+            )
+        else:
+            self.set_monitor_status(
+                "Roblox game window not found · open Roblox to begin scanning"
+            )
         self.star_scan_capture_timer.start()
         self.capture_star_scan_frame()
         self.roll_detection_timer.start()
@@ -4041,7 +4114,7 @@ class JaneWindow(QMainWindow):
             self._roll_last_match_signature = None
             self._roll_last_match_scale = None
             self._roll_last_match_result = (False, 0.0)
-            self.set_monitor_status("Waiting for the Roblox window…")
+            self.set_monitor_status("Roblox game window not found · waiting to reconnect…")
             return
 
         buffered_records = [
