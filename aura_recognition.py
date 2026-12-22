@@ -613,18 +613,42 @@ class AuraReferenceLibrary:
                         interpolation=cv2.INTER_AREA,
                     )
 
+                reference_kind = str(
+                    image_entry.get("kind") or "unknown"
+                ).casefold()
                 reference_star_points = image_entry.get("star_points")
-                reference_center_hsv = (
-                    image_entry.get("center_hsv")
-                    or _center_color_samples(image, fractions=(0.10, 0.18, 0.26))
+                detected_reference_center = None
+                if "context" in reference_kind:
+                    # Full-frame references often contain a centered star but
+                    # very little texture (for example, a star on a dark sky).
+                    # Record its geometry and tighter center samples so the
+                    # star recognizer can provide a fallback when ORB has too
+                    # few feature correspondences.
+                    (
+                        detected_points,
+                        _detected_hue,
+                        detected_reference_center,
+                    ) = _detect_star_geometry(image)
+                    if reference_star_points is None:
+                        reference_star_points = detected_points
+
+                sample_fractions = (
+                    (0.025, 0.04, 0.06, 0.08, 0.12)
+                    if "context" in reference_kind
+                    else (0.10, 0.18, 0.26)
                 )
+                reference_center_hsv = image_entry.get("center_hsv")
+                if reference_center_hsv is None:
+                    reference_center_hsv = _center_color_samples(
+                        image, fractions=sample_fractions
+                    )
                 color_samples = (
                     reference_center_hsv
                     if isinstance(reference_center_hsv, list)
                     and reference_center_hsv
                     and isinstance(reference_center_hsv[0], list)
                     else _center_color_samples(
-                        image, fractions=(0.10, 0.18, 0.26)
+                        image, fractions=sample_fractions
                     )
                 )
                 if (
@@ -633,11 +657,14 @@ class AuraReferenceLibrary:
                     and not isinstance(reference_center_hsv[0], list)
                 ):
                     color_samples.append(reference_center_hsv)
+                if detected_reference_center is not None:
+                    color_samples.append(detected_reference_center)
                 references.append({
                     "kind": image_entry.get("kind", "unknown"),
                     "star_points": reference_star_points,
                     "center_color_samples": color_samples,
                 })
+
 
             if references:
                 self.auras.append({
@@ -1046,22 +1073,33 @@ class AuraReferenceLibrary:
         if not self.ready or len(frames) < 4:
             return None
 
-        star_references: dict[int, list[list[int]]] = {}
+        star_references: dict[int, list[dict]] = {}
         for aura_index, aura in enumerate(self.auras):
-            samples = []
+            references = []
             for reference in aura.get("references", []):
                 kind = str(reference.get("kind") or "").casefold()
-                if "context" in kind or not (
+                is_star_crop = (
                     "star crop" in kind or "star reference" in kind
-                ):
+                )
+                is_context_star = (
+                    "context" in kind
+                    and reference.get("star_points") is not None
+                )
+                if not (is_star_crop or is_context_star):
                     continue
-                for color in reference.get("center_color_samples") or []:
-                    if isinstance(color, (list, tuple)) and len(color) >= 3:
-                        samples.append([int(value) for value in color[:3]])
-            if samples:
-                star_references[aura_index] = samples
-        if not star_references:
-            return None
+                samples = [
+                    [int(value) for value in color[:3]]
+                    for color in reference.get("center_color_samples") or []
+                    if isinstance(color, (list, tuple)) and len(color) >= 3
+                ]
+                if samples:
+                    references.append({
+                        "samples": samples,
+                        "star_points": reference.get("star_points"),
+                        "requires_star_geometry": is_context_star,
+                    })
+            if references:
+                star_references[aura_index] = references
 
         per_frame = []
         for frame in frames:
@@ -1081,15 +1119,61 @@ class AuraReferenceLibrary:
             if not visible_samples:
                 continue
 
+            observed_points = None
+            if any(
+                reference.get("requires_star_geometry")
+                for references in star_references.values()
+                for reference in references
+            ):
+                observed_points, _observed_hue, _observed_center = (
+                    _detect_star_geometry(frame)
+                )
+
             scores = {}
             for aura_index, references in star_references.items():
-                similarities = [
-                    _center_color_similarity(observed, reference)
-                    for observed in visible_samples for reference in references
-                ]
-                valid = [float(score) for score in similarities if score is not None]
-                if valid:
-                    scores[aura_index] = max(valid)
+                reference_scores = []
+                for reference in references:
+                    reference_points = reference.get("star_points")
+                    requires_geometry = bool(
+                        reference.get("requires_star_geometry")
+                    )
+                    if requires_geometry and (
+                        observed_points is None or reference_points is None
+                    ):
+                        continue
+
+                    similarities = [
+                        _center_color_similarity(observed, expected)
+                        for observed in visible_samples
+                        for expected in reference["samples"]
+                    ]
+                    valid = [
+                        float(score) for score in similarities
+                        if score is not None
+                    ]
+                    if not valid:
+                        continue
+                    color_score = max(valid)
+                    if requires_geometry:
+                        try:
+                            same_geometry = (
+                                abs(int(observed_points) - int(reference_points)) <= 1
+                            )
+                        except (TypeError, ValueError, OverflowError):
+                            same_geometry = False
+                        # A matching color is not enough on its own for a
+                        # full-frame context image; the observed star must
+                        # also have the same radial point count.
+                        reference_scores.append(
+                            0.76 * color_score + 0.24 * float(same_geometry)
+                        )
+                    else:
+                        reference_scores.append(color_score)
+
+                if reference_scores:
+                    scores[aura_index] = max(reference_scores)
+            if not scores:
+                continue
             if not scores:
                 continue
 

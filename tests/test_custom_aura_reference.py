@@ -197,6 +197,68 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertGreaterEqual(result["votes"], 3)
         self.assertGreaterEqual(result["stability"], 0.60)
 
+    def test_full_frame_context_star_images_feed_the_star_recognizer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library_dir = root / "library"
+            library_dir.mkdir()
+
+            def make_context(color_bgr):
+                image = np.full((450, 800, 3), 18, dtype=np.uint8)
+                points = []
+                for index in range(16):
+                    angle = -np.pi / 2 + index * np.pi / 8
+                    radius = 112 if index % 2 == 0 else 34
+                    points.append([
+                        round(400 + radius * np.cos(angle)),
+                        round(225 + radius * np.sin(angle)),
+                    ])
+                cv2.fillPoly(
+                    image,
+                    [np.asarray(points, dtype=np.int32)],
+                    color_bgr,
+                )
+                return image
+
+            magenta = make_context((210, 35, 230))
+            blue = make_context((235, 70, 30))
+            self.assertTrue(cv2.imwrite(str(library_dir / "magenta.png"), magenta))
+            self.assertTrue(cv2.imwrite(str(library_dir / "blue.png"), blue))
+
+            catalog = {
+                "auras": [
+                    {
+                        "name": "Magenta Context Aura",
+                        "slug": "magenta-context-aura",
+                        "images": [{
+                            "file": "magenta.png",
+                            "kind": "cutscene full-frame context",
+                        }],
+                    },
+                    {
+                        "name": "Blue Context Aura",
+                        "slug": "blue-context-aura",
+                        "images": [{
+                            "file": "blue.png",
+                            "kind": "cutscene full-frame context",
+                        }],
+                    },
+                ]
+            }
+            (library_dir / "catalog.json").write_text(
+                json.dumps(catalog), encoding="utf-8"
+            )
+
+            library = AuraReferenceLibrary(library_dir)
+            observed = cv2.cvtColor(magenta, cv2.COLOR_BGR2RGB)
+            result = library.recognize([observed.copy() for _ in range(6)])
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Magenta Context Aura")
+        self.assertEqual(result["recognition_basis"], "center_star_color")
+        self.assertGreaterEqual(result["votes"], 3)
+
+
     def test_unmatched_center_color_does_not_force_the_closest_aura(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
