@@ -101,6 +101,12 @@ from tools.discord_webhook import (
     send_test_notification,
     send_aura_notification,
 )
+from tools.biome_detection import (
+    BIOME_NAMES,
+    BiomeStabilizer,
+    detect_biome_from_frame,
+    is_biome_ocr_engine_error,
+)
 
 
 class WorkerSignals(QObject):
@@ -3037,6 +3043,12 @@ class JaneWindow(QMainWindow):
         self._matrix_overdrive_deadline = 0.0
         self._aura_session_counts = {}
         self._aura_session_total = 0
+        self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._biome_detection_in_flight = False
+        self._biome_detection_worker = None
+        self._last_biome_detection_submitted = 0.0
+        self._biome_ocr_error_shown = False
+        self.current_biome_label = None
         self._aura_library_loading = False
         self.aura_library = None
         self._aura_library_worker = None
@@ -3056,6 +3068,11 @@ class JaneWindow(QMainWindow):
         self.capture_thread_pool = QThreadPool(self)
         self.capture_thread_pool.setMaxThreadCount(1)
         self.capture_thread_pool.setExpiryTimeout(1000)
+        # Biome OCR runs independently at a low sampling rate and can never
+        # occupy the star-scan or aura-recognition worker.
+        self.biome_thread_pool = QThreadPool(self)
+        self.biome_thread_pool.setMaxThreadCount(1)
+        self.biome_thread_pool.setExpiryTimeout(1000)
         self._frame_capture_in_flight = False
         self._frame_capture_worker = None
         self._frame_capture_mode = None
@@ -3724,6 +3741,17 @@ class JaneWindow(QMainWindow):
             return
         self._scan_generation += 1
         self.monitoring_active = True
+        self._biome_tracker = BiomeStabilizer(confirmations=2)
+        self._biome_ocr_error_shown = False
+        self._last_biome_detection_submitted = 0.0
+        self._biome_detection_in_flight = (
+            self._biome_detection_worker is not None
+        )
+        if self.current_biome_label is not None:
+            self.current_biome_label.setText("BIOME · Waiting for label…")
+            self.current_biome_label.setToolTip(
+                "Jane reads only the bracketed biome label in the lower-left Roblox HUD."
+            )
         self._roll_button_visible = False
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
@@ -3975,7 +4003,7 @@ class JaneWindow(QMainWindow):
                 return
 
             self._star_scan_capture_sequence += 1
-            self._star_scan_frame_buffer.append({
+            record = {
                 "sequence": self._star_scan_capture_sequence,
                 "captured_at": captured_at,
                 "gray": gray,
@@ -3984,7 +4012,9 @@ class JaneWindow(QMainWindow):
                 "display_scale": float(
                     payload.get("display_scale") or 1.0
                 ),
-            })
+            }
+            self._star_scan_frame_buffer.append(record)
+            self._maybe_queue_biome_detection(record)
             return
 
         if mode == "aura_reveal":
@@ -4065,6 +4095,115 @@ class JaneWindow(QMainWindow):
                 or self._virtual_fatal_error_attempts >= 600
             ):
                 self.finish_virtual_fatal_error_verification()
+
+    def _maybe_queue_biome_detection(self, record):
+        """Read the lower-left [BIOME] HUD label at a low sampling rate."""
+        if (
+            not self.monitoring_active
+            or self._app_minimized
+            or self._biome_detection_in_flight
+            or self._biome_detection_worker is not None
+            or self._biome_ocr_error_shown
+        ):
+            return
+
+        now = time.monotonic()
+        if now - self._last_biome_detection_submitted < 2.5:
+            return
+
+        frame = _star_scan_record_rgb(record)
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            return
+
+        self._last_biome_detection_submitted = now
+        self._biome_detection_in_flight = True
+        # The capture record is immutable and remains alive through this
+        # worker call. The detector crops its small lower-left ROI itself.
+        generation = self._scan_generation
+        worker = FunctionWorker(
+            lambda: detect_biome_from_frame(frame, include_preview=False)
+        )
+        self._biome_detection_worker = worker
+        worker.signals.finished.connect(
+            lambda result, scan_generation=generation:
+                self._on_biome_detection_finished(scan_generation, result)
+        )
+        worker.signals.failed.connect(
+            lambda message, scan_generation=generation:
+                self._on_biome_detection_failed(scan_generation, message)
+        )
+        self.biome_thread_pool.start(worker)
+
+    def _on_biome_detection_finished(self, generation, result):
+        self._biome_detection_worker = None
+        self._biome_detection_in_flight = False
+        if (
+            generation != self._scan_generation
+            or not self.monitoring_active
+            or self._app_minimized
+        ):
+            return
+
+        result = result if isinstance(result, dict) else {}
+        biome = result.get("biome")
+        if biome not in BIOME_NAMES:
+            self._biome_tracker.reset_pending()
+            reason = str(result.get("reason") or "No bracketed biome label found")
+            if is_biome_ocr_engine_error(reason):
+                self._biome_ocr_error_shown = True
+                if self.current_biome_label is not None:
+                    current = self._biome_tracker.current_biome
+                    self.current_biome_label.setText(
+                        f"BIOME · {current}" if current
+                        else "BIOME · OCR unavailable"
+                    )
+                    self.current_biome_label.setToolTip(
+                        "Biome OCR could not start. "
+                        + reason
+                        + "\nAutomatic OCR retries are paused until monitoring restarts."
+                    )
+            elif self.current_biome_label is not None:
+                current = self._biome_tracker.current_biome
+                self.current_biome_label.setText(
+                    f"BIOME · {current}" if current else "BIOME · Scanning…"
+                )
+                self.current_biome_label.setToolTip(
+                    "Jane reads only the bracketed biome label in the lower-left HUD.\n"
+                    f"Latest read: {reason}\n"
+                    f"OCR text: {result.get('raw_text') or 'none'}"
+                )
+            return
+
+        transition = self._biome_tracker.observe(biome)
+        current = self._biome_tracker.current_biome
+        if current and self.current_biome_label is not None:
+            self.current_biome_label.setText(f"BIOME · {current}")
+            self.current_biome_label.setToolTip(
+                "Recognized from the bracketed biome label in the lower-left Roblox HUD.\n"
+                f"OCR text: {result.get('raw_text') or f'[{current}]'}"
+            )
+
+    def _on_biome_detection_failed(self, generation, message):
+        self._biome_detection_worker = None
+        self._biome_detection_in_flight = False
+        if (
+            generation != self._scan_generation
+            or not self.monitoring_active
+            or self._app_minimized
+        ):
+            return
+
+        self._biome_ocr_error_shown = True
+        if self.current_biome_label is not None:
+            current = self._biome_tracker.current_biome
+            self.current_biome_label.setText(
+                f"BIOME · {current}" if current else "BIOME · OCR unavailable"
+            )
+            self.current_biome_label.setToolTip(
+                "Biome detector worker failed. Automatic OCR retries are paused "
+                "until monitoring restarts.\n"
+                + str(message or "Unknown worker error")
+            )
 
     def capture_star_scan_frame(self):
         """Request one pre-roll frame without blocking the Qt UI thread."""
@@ -6268,6 +6407,13 @@ class JaneWindow(QMainWindow):
         title.setObjectName("CardTitle")
         header.addWidget(title)
         header.addStretch()
+        self.current_biome_label = QLabel("BIOME · Waiting for detection")
+        self.current_biome_label.setObjectName("AuraSessionMeta")
+        self.current_biome_label.setToolTip(
+            "Current biome read from the bracketed label in the lower-left Roblox HUD."
+        )
+        self.current_biome_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        header.addWidget(self.current_biome_label)
         clear_button = MotionButton("Clear session")
         clear_button.setObjectName("SecondaryButton")
         clear_button.setFixedWidth(132)
