@@ -186,25 +186,19 @@ def normalize_record(record: dict) -> dict:
             continue
         value = record[field]
         if field == "rarity":
-            if value is not None:
-                result[field] = parse_rarity(value)
+            result[field] = parse_rarity(value) if value is not None else None
         elif field in {"tier", "native_biome", "obtainment_method", "notes"}:
-            if value is not None:
+            if value is None:
+                result[field] = None
+            else:
                 cleaned = normalize_text(value, field)
-                if cleaned:
-                    result[field] = cleaned
+                result[field] = cleaned or None
         elif field in {"obtained_in_native_biome", "event_exclusive"}:
-            normalized = normalize_bool(value, field)
-            if normalized is not None:
-                result[field] = normalized
+            result[field] = normalize_bool(value, field)
         elif field == "biome_conditions":
-            normalized = normalize_biome_conditions(value)
-            if normalized:
-                result[field] = normalized
+            result[field] = normalize_biome_conditions(value)
         elif field == "other_conditions":
-            normalized = normalize_text_list(value, field)
-            if normalized:
-                result[field] = normalized
+            result[field] = normalize_text_list(value, field)
     return result
 
 
