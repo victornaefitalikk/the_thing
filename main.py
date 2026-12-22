@@ -7217,7 +7217,18 @@ class JaneWindow(QMainWindow):
         card_layout.addWidget(self.settings_saved_note)
         card_layout.addStretch()
 
-        layout.addWidget(card, 1)
+        # Settings is intentionally taller than the available window on
+        # common display sizes. Keep the card at its natural content height
+        # and let the page scroll instead of compressing controls into each
+        # other.
+        card.setMinimumHeight(card.sizeHint().height())
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(card)
+        layout.addWidget(scroll, 1)
         return page
 
     def changeEvent(self, event):
