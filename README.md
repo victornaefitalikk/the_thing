@@ -52,11 +52,11 @@ py tools/build_current_cutscene_links.py
 
 It creates:
 
-- `current_cutscene_links.txt`: the filtered list used by the scanner.
+- `current_cutscene_links.txt`: the optional legacy TXT input for the scanner.
 - `current_cutscene_link_report.json`: matches, missing auras, and other available cutscene versions.
 - `cutscene_link_overrides.json`: an editable file for aura names that need a manual filename match or should be skipped.
 
-When more than one cutscene filename matches an aura, the builder initially selects the latest CDN revision timestamp and records the alternatives in the report. A recent upload timestamp is only a useful version hint, not a guarantee that the animation is the one currently shown in-game. Review those alternatives and use the overrides file to select a different filename when needed. The original `all_cutscene_links.txt` is never modified.
+When more than one cutscene filename matches an aura, the builder initially selects the latest CDN revision timestamp and records the alternatives in the report. A recent upload timestamp is only a useful version hint, not a guarantee that the animation is the one currently shown in-game. The scanner now defaults to the report's direct `selected[].url` video links; the filtered TXT list can still be supplied with `--links`. Review those alternatives and use the overrides file to select a different filename when needed. The original `all_cutscene_links.txt` is never modified.
 
 To scan the report's directly selected cutscene videos, run:
 
@@ -67,19 +67,6 @@ py download_cutscenes.py --browser librewolf
 The legacy filtered TXT list remains available with `--links current_cutscene_links.txt`.
 
 The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
-
-## Capture star frames from the cutscene link report
-
-`download_cutscenes.py` reads `current_cutscene_link_report.json` by default and uses only each selected aura's direct `url` video link. It does not use `article_url` or unselected suggestions.
-
-Run from the repository root:
-
-```powershell
-py -m pip install -r requirements-download.txt
-py download_cutscenes.py --browser librewolf
-```
-
-The script saves a PNG from **exactly 6.0 seconds** for every valid video. A failed star-detection result never prevents a screenshot from being saved. Detector misses are recorded separately so the images can still be reviewed manually. The result files are written under `cutscene_snapshots`.
 
 ## Aura rarity and biome context batches
 
