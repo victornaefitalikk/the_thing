@@ -110,7 +110,7 @@ Prepare one JSON file per batch. You can keep each batch small and merge them la
 }
 ```
 
-Rarity is stored as its denominator: `1000000` means `1 in 1,000,000`. The native-biome flag accepts true, false, or null/unknown. Biome conditions can be plain text or objects containing a biome and its conditions. Omitted fields in a later batch never erase facts already imported.
+Rarity is stored as its denominator: `1000000` means `1 in 1,000,000`. The native-biome flag accepts true, false, or null/unknown. Biome conditions can be plain text or objects containing a biome and its conditions. Omitted fields in a later batch never erase facts already imported; an explicit `null` or empty list clears that particular field.
 
 Validate a batch before changing the local metadata:
 
