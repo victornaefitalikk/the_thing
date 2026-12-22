@@ -29,5 +29,9 @@ jobs:
         run: python -m py_compile main.py aura_recognition.py tools/*.py tests/*.py
       - name: Run cutscene scanner policy tests
         run: python -m unittest discover -s tests -p "test_download_cutscenes.py" -v
+      - name: Run aura context import/export tests
+        run: python -m unittest discover -s tests -p "test_aura_context.py" -v
+      - name: Run Discord context embed tests
+        run: python -m unittest discover -s tests -p "test_discord_webhook.py" -v
       - name: Run full recognition test suite
         run: python -m unittest discover -s tests -v
