@@ -4610,16 +4610,16 @@ class JaneWindow(QMainWindow):
             )
             self._star_scan_baseline_frozen_at = None
 
-        # The Roll button is a hard gate, not merely a status indicator.
-        # A positive match immediately disarms candidate accumulation.
+        # The Roll template is a status signal, not a prerequisite for
+        # recognizing a reveal. The worker has already checked the scene
+        # transition, cutscene obscuration, and star/full-frame evidence.
+        star = result.get("star_cutscene") or {}
+        validated_reveal = bool(star.get("detected"))
+
         if matched:
             self._roll_match_hits += 1
             self._roll_match_misses = 0
             self._last_roll_ui_frame = screenshot
-            self._star_cutscene_streak = 0
-            self._star_cutscene_misses = 0
-            self._star_search_phase_started_at = None
-            self._last_star_cutscene_box = None
             if not self._roll_button_visible and self._roll_match_hits >= 2:
                 self._roll_button_visible = True
                 self._roll_button_was_seen = True
@@ -4638,42 +4638,43 @@ class JaneWindow(QMainWindow):
                 self.set_monitor_status(
                     f"Confirming normal Roll UI · {self._roll_match_hits}/2 matches"
                 )
-            return
 
-        self._roll_match_hits = 0
-        self._roll_match_misses += 1
-        if self._roll_button_visible and self._star_search_phase_started_at is None:
-            # The Roll UI disappearing starts the phased star-size search.
-            self._star_search_phase_started_at = time.monotonic()
-        self._roll_button_visible = False
+            if not validated_reveal:
+                self._star_cutscene_streak = 0
+                self._star_cutscene_misses = 0
+                self._star_search_phase_started_at = None
+                self._last_star_cutscene_box = None
+                return
+        else:
+            self._roll_match_hits = 0
+            self._roll_match_misses += 1
+            if self._roll_button_visible and self._star_search_phase_started_at is None:
+                self._star_search_phase_started_at = time.monotonic()
+            self._roll_button_visible = False
 
-        reveal_scan_armed = should_scan_for_reveal(
-            roll_button_was_seen=self._roll_button_was_seen,
-            roll_button_matched=matched,
-            consecutive_misses=self._roll_match_misses,
-            minimum_misses=3,
-        )
-        if not reveal_scan_armed:
-            self._star_cutscene_streak = 0
-            if not self._roll_button_was_seen:
-                self.set_monitor_status("Waiting to confirm the normal Roll UI")
-                self.aura_result_label.setText(
-                    "Reveal detection is disarmed until Jane confirms the normal Roll button."
-                )
-            else:
-                self.set_monitor_status(
-                    f"Confirming Roll UI disappearance · "
-                    f"{min(self._roll_match_misses, 3)}/3 scans"
-                )
-                self.aura_result_label.setText(
-                    "Reveal detection is disarmed while the Roll UI disappearance is being confirmed."
-                )
-            return
+            reveal_scan_armed = should_scan_for_reveal(
+                roll_button_was_seen=self._roll_button_was_seen,
+                roll_button_matched=False,
+                consecutive_misses=self._roll_match_misses,
+                minimum_misses=3,
+            )
+            if not reveal_scan_armed and not validated_reveal:
+                self._star_cutscene_streak = 0
+                if not self._roll_button_was_seen:
+                    self.set_monitor_status("Waiting for Roblox reveal evidence")
+                    self.aura_result_label.setText(
+                        "Waiting for a verified cutscene transition; Roll UI matching is optional."
+                    )
+                else:
+                    self.set_monitor_status(
+                        f"Confirming Roll UI disappearance · "
+                        f"{min(self._roll_match_misses, 3)}/3 scans"
+                    )
+                    self.aura_result_label.setText(
+                        "Waiting for verified reveal evidence while confirming the Roll UI disappearance."
+                    )
+                return
 
-        star = result.get("star_cutscene") or {}
-
-        # Only inspect candidates after the Roll button has been confirmed
-        # absent for three consecutive scans.
         if star.get("box") is not None and self._star_search_phase_started_at is None:
             self._star_search_phase_started_at = time.monotonic()
         if star.get("detected") and star.get("box") is not None:

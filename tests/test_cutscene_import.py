@@ -1,4 +1,5 @@
 import json
+import cv2
 import tempfile
 import unittest
 import zipfile
