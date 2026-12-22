@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 """
-Capture reveal snapshots from cutscene videos using aura-specific scan policies.
+Capture the frame at exactly 6 seconds from each selected direct cutscene URL.
 
-Most cutscenes are checked at 5 seconds. Selected unusual reveals are scanned
-through 35 seconds, Unknown's eye-shaped reveal is saved at 25 seconds, and
-known no-star cutscenes are recorded without forcing a star detection.
-
-By default, direct video URLs are read from selected[].url in
-current_cutscene_link_report.json. Use --links to fall back to the TXT list.
-Results and the no-star list are rewritten for each fresh scan.
+Every valid video gets a PNG even when Jane's star detector does not recognize
+the frame. Detector results are diagnostic only and never gate screenshot
+saving. Direct video URLs come from selected[].url in the JSON report by default.
 """
 
 from __future__ import annotations
@@ -46,26 +42,12 @@ SNAPSHOT_TIME_SECONDS = 6.0
 DEFAULT_MIN_SCORE = 0.48
 DETECTION_MAX_SIDE = 960
 
-# These cutscenes reveal late, so scan them beyond the usual 5-second snapshot.
-EXTENDED_SCAN_AURAS = {
-    "overturehistory",
-    "matrixoverdrive",
-    "prologue",
-    "unknown",
-}
-EXTENDED_SCAN_START_SECONDS = 1.0
-EXTENDED_SCAN_END_SECONDS = 35.0
-EXTENDED_SCAN_INTERVAL_SECONDS = 1.0
-
-# User-verified cutscenes that do not contain a star reveal.
+# Previously identified unusual cutscenes are also captured at this same timestamp.
 KNOWN_NO_STAR_AURAS = {
     "oblivion",
     "ascendant",
     "matrixreality",
 }
-
-# Unknown uses an eye-shaped reveal at 25 seconds rather than a star contour.
-SPECIAL_REVEAL_TIMES = {"unknown": 25.0}
 
 
 def normalize_aura_key(name: str) -> str:
@@ -715,8 +697,13 @@ def take_snapshot_and_detect(video, minimum_score: float) -> tuple[bytes, dict |
     else:
         detector_frame = frame
 
-    detection = detect_star(detector_frame)
-    if detection is not None and float(detection.get("score") or 0.0) < minimum_score:
+    try:
+        detection = detect_star(detector_frame)
+        if detection is not None and float(detection.get("score") or 0.0) < minimum_score:
+            detection = None
+    except Exception:
+        # Star recognition is supplemental. A detector error must not discard
+        # the already captured frame that the user needs for manual review.
         detection = None
 
     return png_data, detection, (width, height)
@@ -738,7 +725,7 @@ def append_report(item: dict) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Scan the usual 5-second frame plus selected delayed reveals and save detected cutscenes."
+        description="Save the 6-second frame from every selected cutscene URL, regardless of star detector results."
     )
     parser.add_argument(
         "--report",
@@ -834,13 +821,11 @@ def main() -> int:
     )
     print(f"Star threshold: {args.min_score:.2f}")
     print(f"PNG snapshots: {OUTPUT_DIR}")
-    print(f"Auras without a star: {NO_STAR_FILE}")
+    print(f"Detector misses (their PNGs are still saved): {NO_STAR_FILE}")
 
     driver = None
     captured = 0
     no_star = 0
-    special_reveals = 0
-    color_transitions = 0
     failed = 0
     no_star_names: list[str] = []
     keep_browser_open = False
@@ -950,7 +935,7 @@ def main() -> int:
         f"Frames saved: {captured} | Detector misses (frames still saved): {no_star} | "
         f"Errors: {failed}"
     )
-    print(f"Aura list written to: {NO_STAR_FILE}")
+    print(f"Detector-miss list written to: {NO_STAR_FILE}")
     return 1 if failed else 0
 
 
