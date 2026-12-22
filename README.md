@@ -18,14 +18,15 @@ py -m pip install -r requirements.txt
 py main.py
 ```
 
-## Capture cutscene snapshots at 5 seconds
+## Capture cutscene reveal snapshots
 
-The cutscene script checks **only the frame at exactly 5.0 seconds** in each MP4. It uses Jane's existing star detector (`tools/star_detection.py`) on that frame.
+The cutscene script uses Jane's existing star detector (`tools/star_detection.py`). Most videos are checked at exactly 5.0 seconds. A small set of known unusual cutscenes is scanned from 5 through 35 seconds so delayed reveals are not missed:
 
-- If a star is detected, the full-resolution frame is saved as a PNG in `cutscene_snapshots`.
-- If no star is detected at 5 seconds (or the video is shorter than 5 seconds), any old PNG for that video is deleted.
-- Aura names without a star are written to `cutscene_snapshots/auras_without_star.txt`.
-- `star_scan_results.jsonl` records each result, including the tested timestamp and detector score.
+- `Overture : History`, `Matrix : Overdrive`, `Prologue`, and `Unknown` receive the extended scan.
+- If the detector does not recognize the eye-shaped reveal in `Unknown`, the frame at 25 seconds is still saved as a **special reveal**, not mislabeled as a star detection.
+- `Oblivion`, `Ascendant`, and `Matrix : Reality` are marked as known no-star cutscenes. They are not forced through star detection.
+- Star snapshots are saved as PNG files in `cutscene_snapshots`. No-star aura names are written to `cutscene_snapshots/auras_without_star.txt`.
+- `star_scan_results.jsonl` records the status, sampled timestamps, and detector score when one is available.
 
 Install the optional dependencies once:
 
