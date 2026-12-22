@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T21:05:19.084530+00:00",
+  "generated_at": "2026-12-22T00:03:48.317Z",
   "source_wiki_url": "https://sol-rng.fandom.com/wiki/Auras",
   "source_links_file": "C:\\Users\\User\\Downloads\\the_thing\\all_cutscene_links.txt",
   "selected_tiers": [
@@ -12,9 +12,9 @@
   "counts": {
     "wiki_auras": 183,
     "source_cutscene_urls": 369,
-    "selected_cutscenes": 134,
+    "selected_cutscenes": 160,
     "multiple_version_matches": 10,
-    "missing_matches": 49,
+    "missing_matches": 23,
     "manual_skips": 0,
     "generic_placeholder_matches": 1
   },
@@ -119,6 +119,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Bounded : Unbound",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Bounded_:_Unbound",
+      "article_slug": "Bounded_:_Unbound",
+      "cutscene_label": "Bounded : Unbound",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ef/UnboundEon1Cs.mp4/revision/latest",
+      "revision_timestamp": 0,
+      "selection_method": "manual_override",
+      "alternative_versions": []
+    },
+    {
       "name": "Celestial : Divine",
       "tier": "MYTHIC",
       "article_url": "https://sol-rng.fandom.com/wiki/Celestial_:_Divine",
@@ -148,6 +159,17 @@
       "cutscene_label": "CosmosAliceOpening",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/CosmosAliceOpening.mp4/revision/latest",
       "revision_timestamp": 0,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Crystallized : Bejeweled",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Crystallized_:_Bejeweled",
+      "article_slug": "Crystallized_:_Bejeweled",
+      "cutscene_label": "Crystallized : Bejeweled",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/c/c5/Bejeweled_Cutscene.mp4/revision/latest?cb=20260307210554",
+      "revision_timestamp": 20260307210554,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -207,6 +229,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Gothic",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Gothic",
+      "article_slug": "Gothic",
+      "cutscene_label": "Gothic",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/c/c6/Gothcutscene.mp4/revision/latest?cb=20260314090916",
+      "revision_timestamp": 20260314090916,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Hades",
       "tier": "MYTHIC",
       "article_url": "https://sol-rng.fandom.com/wiki/Hades",
@@ -218,6 +251,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Harnessed",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Harnessed",
+      "article_slug": "Harnessed",
+      "cutscene_label": "Harnessed",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b5/Harnessed-Elements-Cutscene.mp4/revision/latest?cb=20250817200604",
+      "revision_timestamp": 20250817200604,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Helios",
       "tier": "MYTHIC",
       "article_url": "https://sol-rng.fandom.com/wiki/Helios",
@@ -225,6 +269,17 @@
       "cutscene_label": "HeliosOpening",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/5/58/HeliosOpening.mp4/revision/latest",
       "revision_timestamp": 0,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Hyper-Volt",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Hyper-Volt",
+      "article_slug": "Hyper-Volt",
+      "cutscene_label": "Hyper-Volt",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/6/67/Hypervolt_Everstorm_cutscene_new.mp4/revision/latest?cb=20260510044605",
+      "revision_timestamp": 20260510044605,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -247,6 +302,28 @@
       "cutscene_label": "LunarFullMoonEon1Cs",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/7/75/LunarFullMoonEon1Cs.mp4/revision/latest",
       "revision_timestamp": 0,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Magnetic : Reverse Polarity",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Magnetic_:_Reverse_Polarity",
+      "article_slug": "Magnetic_:_Reverse_Polarity",
+      "cutscene_label": "Magnetic : Reverse Polarity",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a3/ReversePolarityEon1Cs.mp4/revision/latest",
+      "revision_timestamp": 0,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Metabytes",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Metabytes",
+      "article_slug": "Metabytes",
+      "cutscene_label": "Metabytes",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/7/7e/Metabyte_cutscener.mp4/revision/latest?cb=20260131154531",
+      "revision_timestamp": 20260131154531,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -405,6 +482,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Solar : Solstice",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Solar_:_Solstice",
+      "article_slug": "Solar_:_Solstice",
+      "cutscene_label": "Solar : Solstice",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ef/SolsticeEon1Cs.mp4/revision/latest",
+      "revision_timestamp": 0,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Soultorn",
       "tier": "MYTHIC",
       "article_url": "https://sol-rng.fandom.com/wiki/Soultorn",
@@ -438,6 +526,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Starlight : Kunzite",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Starlight_:_Kunzite",
+      "article_slug": "Starlight_:_Kunzite",
+      "cutscene_label": "Starlight : Kunzite",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e0/Kunzite_cutscene.mp4/revision/latest?cb=20260131155839",
+      "revision_timestamp": 20260131155839,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Symbiosis",
       "tier": "MYTHIC",
       "article_url": "https://sol-rng.fandom.com/wiki/Symbiosis",
@@ -456,6 +555,17 @@
       "cutscene_label": "TwilightOpeningEon1",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/4/41/TwilightOpeningEon1.mp4/revision/latest",
       "revision_timestamp": 0,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Undefined",
+      "tier": "MYTHIC",
+      "article_url": "https://sol-rng.fandom.com/wiki/Undefined",
+      "article_slug": "Undefined",
+      "cutscene_label": "Undefined",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e0/UndefinedNativeCutscene.mp4/revision/latest?cb=20261126212320",
+      "revision_timestamp": 20261126212320,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -515,6 +625,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Antivirus",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Antivirus",
+      "article_slug": "Antivirus",
+      "cutscene_label": "Antivirus",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8e/VirtualANTIVIRUS_cutscene.mp4/revision/latest?cb=20251115142328",
+      "revision_timestamp": 20251115142328,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Apotheosis",
       "tier": "EXALTED",
       "article_url": "https://sol-rng.fandom.com/wiki/Apotheosis",
@@ -555,6 +676,17 @@
       "cutscene_label": "New_Arcane_Legacy_opening_cutscene",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/4/4b/New_Arcane_Legacy_opening_cutscene.mp4/revision/latest?cb=20240429190534",
       "revision_timestamp": 20240429190534,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Atomic : Nucleus",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Atomic_:_Nucleus",
+      "article_slug": "Atomic_:_Nucleus",
+      "cutscene_label": "Atomic : Nucleus",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/NucleusCutscene.mp4/revision/latest?cb=20260201120132",
+      "revision_timestamp": 20260201120132,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -647,6 +779,28 @@
       "alternative_versions": []
     },
     {
+      "name": "Exotic : Apex",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Exotic_:_Apex",
+      "article_slug": "Exotic_:_Apex",
+      "cutscene_label": "Exotic : Apex",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8d/ApexEon1Cutscene.mp4/revision/latest?cb=20241110120252",
+      "revision_timestamp": 20241110120252,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Flora : Florest",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Flora_:_Florest",
+      "article_slug": "Flora_:_Florest",
+      "cutscene_label": "Flora : Florest",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/f/fb/Florest_CUTSCENE.mp4/revision/latest?cb=20260117094136",
+      "revision_timestamp": 20260117094136,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Graffiti",
       "tier": "EXALTED",
       "article_url": "https://sol-rng.fandom.com/wiki/Graffiti",
@@ -687,6 +841,17 @@
       "cutscene_label": "Hellbound_Cutscene",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/b/bf/Hellbound_Cutscene.mp4/revision/latest?cb=20260620121315",
       "revision_timestamp": 20260620121315,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Icarus",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Icarus",
+      "article_slug": "Icarus",
+      "cutscene_label": "Icarus",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0b/IncarusCutscene.mp4/revision/latest?cb=20251206085252",
+      "revision_timestamp": 20251206085252,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -779,6 +944,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Ruby : Brimstone",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Ruby_:_Brimstone",
+      "article_slug": "Ruby_:_Brimstone",
+      "cutscene_label": "Ruby : Brimstone",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e5/Brimstone_Cutscene.mp4/revision/latest?cb=20260228234430",
+      "revision_timestamp": 20260228234430,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Runic",
       "tier": "EXALTED",
       "article_url": "https://sol-rng.fandom.com/wiki/Runic",
@@ -812,6 +988,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Sailor : Flying Dutchman",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Sailor_:_Flying_Dutchman",
+      "article_slug": "Sailor_:_Flying_Dutchman",
+      "cutscene_label": "Sailor : Flying Dutchman",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a0/DutchmanCutsceneEon1.mp4/revision/latest?cb=20241111094226",
+      "revision_timestamp": 20241111094226,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Sentinel",
       "tier": "EXALTED",
       "article_url": "https://sol-rng.fandom.com/wiki/Sentinel",
@@ -834,6 +1021,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Sirius",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Sirius",
+      "article_slug": "Sirius",
+      "cutscene_label": "Sirius",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/2/26/Sol%27s_Sirius.mp4/revision/latest?cb=20241111020253",
+      "revision_timestamp": 20241111020253,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Starborn",
       "tier": "EXALTED",
       "article_url": "https://sol-rng.fandom.com/wiki/Starborn",
@@ -852,6 +1050,28 @@
       "cutscene_label": "StarscourgeEon1-20Cutscene",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ab/StarscourgeEon1-20Cutscene.mp4/revision/latest?cb=20260429124022",
       "revision_timestamp": 20260429124022,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Stormal : Hurricane",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Stormal_:_Hurricane",
+      "article_slug": "Stormal_:_Hurricane",
+      "cutscene_label": "Stormal : Hurricane",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3a/HurricaneEon1Cs.mp4/revision/latest",
+      "revision_timestamp": 0,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Twilight : Iridescent Memory",
+      "tier": "EXALTED",
+      "article_url": "https://sol-rng.fandom.com/wiki/Twilight_:_Iridescent_Memory",
+      "article_slug": "Twilight_:_Iridescent_Memory",
+      "cutscene_label": "Twilight : Iridescent Memory",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/6/66/TwilightIridsentMemory_Cutscene.mp4/revision/latest?cb=20240630134720",
+      "revision_timestamp": 20240630134720,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -966,6 +1186,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Bounded : Aichmalotos",
+      "tier": "GLORIOUS",
+      "article_url": "https://sol-rng.fandom.com/wiki/Bounded_:_Aichmalotos",
+      "article_slug": "Bounded_:_Aichmalotos",
+      "cutscene_label": "Bounded : Aichmalotos",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0c/Aichmalotos_cutscene.mp4/revision/latest?cb=20260627111456",
+      "revision_timestamp": 20260627111456,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Celestial : Eclipse",
       "tier": "GLORIOUS",
       "article_url": "https://sol-rng.fandom.com/wiki/Celestial_:_Eclipse",
@@ -973,6 +1204,17 @@
       "cutscene_label": "Celestial_eclipse_cutscene",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9c/Celestial_eclipse_cutscene.mp4/revision/latest?cb=20260328203855",
       "revision_timestamp": 20260328203855,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Chillsear",
+      "tier": "GLORIOUS",
+      "article_url": "https://sol-rng.fandom.com/wiki/Chillsear",
+      "article_slug": "Chillsear",
+      "cutscene_label": "Chillsear",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/8/88/Chilsear_Cutscene.mp4/revision/latest?cb=20251215113640",
+      "revision_timestamp": 20251215113640,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -1043,6 +1285,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Flora : Evergreen",
+      "tier": "GLORIOUS",
+      "article_url": "https://sol-rng.fandom.com/wiki/Flora_:_Evergreen",
+      "article_slug": "Flora_:_Evergreen",
+      "cutscene_label": "Flora : Evergreen",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/9/96/Evergreen_Cutscene.mp4/revision/latest?cb=20251004111052",
+      "revision_timestamp": 20251004111052,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Gargantua",
       "tier": "GLORIOUS",
       "article_url": "https://sol-rng.fandom.com/wiki/Gargantua",
@@ -1076,6 +1329,17 @@
       "alternative_versions": []
     },
     {
+      "name": "Impeached",
+      "tier": "GLORIOUS",
+      "article_url": "https://sol-rng.fandom.com/wiki/Impeached",
+      "article_slug": "Impeached",
+      "cutscene_label": "Impeached",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/Impeached_imcrine_cutscene.mp4/revision/latest?cb=20260411192813",
+      "revision_timestamp": 20260411192813,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
       "name": "Jazz : Orchestra",
       "tier": "GLORIOUS",
       "article_url": "https://sol-rng.fandom.com/wiki/Jazz_:_Orchestra",
@@ -1083,6 +1347,17 @@
       "cutscene_label": "Jazz-orchestra-cutscene",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/Jazz-orchestra-cutscene.mp4/revision/latest?cb=20250419164542",
       "revision_timestamp": 20250419164542,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Kyawthuite : Remembrance",
+      "tier": "GLORIOUS",
+      "article_url": "https://sol-rng.fandom.com/wiki/Kyawthuite_:_Remembrance",
+      "article_slug": "Kyawthuite_:_Remembrance",
+      "cutscene_label": "Kyawthuite : Remembrance",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/0/04/Kyawthuite_Remembrance_l_cutscene.mp4/revision/latest?cb=20250804000448",
+      "revision_timestamp": 20250804000448,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -1193,6 +1468,17 @@
       "cutscene_label": "Ruins_-_Withered_Cutscenes",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/5/52/Ruins_-_Withered_Cutscenes.mp4/revision/latest?cb=20250428023409",
       "revision_timestamp": 20250428023409,
+      "selection_method": "only_match",
+      "alternative_versions": []
+    },
+    {
+      "name": "Sailor : Admiral",
+      "tier": "GLORIOUS",
+      "article_url": "https://sol-rng.fandom.com/wiki/Sailor_:_Admiral",
+      "article_slug": "Sailor_:_Admiral",
+      "cutscene_label": "Sailor : Admiral",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/3/32/SailorEon1Cs.mp4/revision/latest",
+      "revision_timestamp": 0,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -1492,2009 +1778,132 @@
       "revision_timestamp": 20261203074553,
       "selection_method": "only_match",
       "alternative_versions": []
-    }
-  ],
-  "multiple_versions": [
-    {
-      "name": "Gravitational",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Gravitational",
-      "article_slug": "Gravitational",
-      "candidates": [
-        {
-          "label": "GravitationalEon23Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b9/GravitationalEon23Cutscene.mp4/revision/latest?cb=20260613084501",
-          "revision_timestamp": 20260613084501
-        },
-        {
-          "label": "Gravitational_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/cd/Gravitational_cutscene.mp4/revision/latest?cb=20240511013521",
-          "revision_timestamp": 20240511013521
-        }
-      ]
-    },
-    {
-      "name": "Carriage",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Carriage",
-      "article_slug": "Carriage",
-      "candidates": [
-        {
-          "label": "Carriage_Cutscene_Intro",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a5/Carriage_Cutscene_Intro.mp4/revision/latest?cb=20250616232539",
-          "revision_timestamp": 20250616232539
-        },
-        {
-          "label": "Opening_Cutscene_Carriage",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a3/Opening_Cutscene_Carriage.mp4/revision/latest?cb=20250616204300",
-          "revision_timestamp": 20250616204300
-        }
-      ]
-    },
-    {
-      "name": "Chromatic",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Chromatic",
-      "article_slug": "Chromatic",
-      "candidates": [
-        {
-          "label": "ChromaticCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/ChromaticCutscene.mp4/revision/latest?cb=20261126132708",
-          "revision_timestamp": 20261126132708
-        },
-        {
-          "label": "ChromaticCutsceneEon125",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/70/ChromaticCutsceneEon125.mp4/revision/latest?cb=20260711114330",
-          "revision_timestamp": 20260711114330
-        }
-      ]
-    },
-    {
-      "name": "Matrix",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Matrix",
-      "article_slug": "Matrix",
-      "candidates": [
-        {
-          "label": "ERA_7_MATRIX_CUTSCENE",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/f/f9/ERA_7_MATRIX_CUTSCENE.mp4/revision/latest?cb=20240510192215",
-          "revision_timestamp": 20240510192215
-        },
-        {
-          "label": "Matrix_Opening_Cutscene_-_ERA_7",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ac/Matrix_Opening_Cutscene_-_ERA_7.mp4/revision/latest?cb=20260511121849",
-          "revision_timestamp": 20260511121849
-        }
-      ]
-    },
-    {
-      "name": "Archangel",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Archangel",
-      "article_slug": "Archangel",
-      "candidates": [
-        {
-          "label": "ArchangelCurrentCutsceneWithGlobalEffect",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/99/ArchangelCurrentCutsceneWithGlobalEffect.mp4/revision/latest?cb=20250724122840",
-          "revision_timestamp": 20250724122840
-        },
-        {
-          "label": "ArchangelCutsceneLeak",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9a/ArchangelCutsceneLeak.mp4/revision/latest?cb=20240916211228",
-          "revision_timestamp": 20240916211228
-        }
-      ]
-    },
-    {
-      "name": "Chromatic : Genesis",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Chromatic_:_Genesis",
-      "article_slug": "Chromatic_:_Genesis",
-      "candidates": [
-        {
-          "label": "ChromaticGenesisCutsceneWithGlobalEffect",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9d/ChromaticGenesisCutsceneWithGlobalEffect.mp4/revision/latest?cb=20250801234509",
-          "revision_timestamp": 20250801234509
-        },
-        {
-          "label": "Chromatic_Genesis_EON_1_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/7b/Chromatic_Genesis_EON_1_Cutscene.mp4/revision/latest?cb=20241123070252",
-          "revision_timestamp": 20241123070252
-        }
-      ]
-    },
-    {
-      "name": "Overture",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Overture",
-      "article_slug": "Overture",
-      "candidates": [
-        {
-          "label": "OvertureEon1-20Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/OvertureEon1-20Cutscene.mp4/revision/latest?cb=20260429121434",
-          "revision_timestamp": 20260429121434
-        },
-        {
-          "label": "OvertureEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/OvertureEon1Cutscene.mp4/revision/latest?cb=20241110115304",
-          "revision_timestamp": 20241110115304
-        }
-      ]
-    },
-    {
-      "name": "Overture : History",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Overture_:_History",
-      "article_slug": "Overture_:_History",
-      "candidates": [
-        {
-          "label": "OvertureHistoryEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/20/OvertureHistoryEon1Cutscene.mp4/revision/latest?cb=20241110115647",
-          "revision_timestamp": 20241110115647
-        },
-        {
-          "label": "Overture_-_History_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/35/Overture_-_History_Cutscene.mp4/revision/latest?cb=20240618103134",
-          "revision_timestamp": 20240618103134
-        }
-      ]
-    },
-    {
-      "name": "Memory",
-      "tier": "CHALLENGED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Memory",
-      "article_slug": "Memory",
-      "candidates": [
-        {
-          "label": "Memory_cutscene_rework",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a1/Memory_cutscene_rework.mp4/revision/latest?cb=20250920081623",
-          "revision_timestamp": 20250920081623
-        },
-        {
-          "label": "NewMemoryCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/36/NewMemoryCutscene.mp4/revision/latest?cb=20250920083701",
-          "revision_timestamp": 20250920083701
-        }
-      ]
-    },
-    {
-      "name": "Oblivion",
-      "tier": "CHALLENGED+",
-      "article_url": "https://sol-rng.fandom.com/wiki/Oblivion",
-      "article_slug": "Oblivion",
-      "candidates": [
-        {
-          "label": "New_oblivion_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b1/New_oblivion_cutscene.mp4/revision/latest?cb=20240711201620",
-          "revision_timestamp": 20240711201620
-        },
-        {
-          "label": "Oblivion_cutscene_eon_1-32",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/d/d1/Oblivion_cutscene_eon_1-32.mp4/revision/latest?cb=20261124054159",
-          "revision_timestamp": 20261124054159
-        }
-      ]
-    }
-  ],
-  "missing": [
-    {
-      "name": "Bounded : Unbound",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Bounded_:_Unbound",
-      "article_slug": "Bounded_:_Unbound",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "UnboundEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ef/UnboundEon1Cs.mp4/revision/latest",
-          "normalized": "unbound",
-          "revision_timestamp": 0,
-          "similarity": 0.667
-        }
-      ]
-    },
-    {
-      "name": "Crystallized : Bejeweled",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Crystallized_:_Bejeweled",
-      "article_slug": "Crystallized_:_Bejeweled",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Bejeweled_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/c5/Bejeweled_Cutscene.mp4/revision/latest?cb=20260307210554",
-          "normalized": "bejeweled",
-          "revision_timestamp": 20260307210554,
-          "similarity": 0.6
-        }
-      ]
     },
     {
       "name": "Flutter : Buggify",
       "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Flutter_:_Buggify",
-      "article_slug": "Flutter_:_Buggify",
-      "match_status": "no_match",
-      "suggestions": []
-    },
-    {
-      "name": "Gothic",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Gothic",
-      "article_slug": "Gothic",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Gothcutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/c6/Gothcutscene.mp4/revision/latest?cb=20260314090916",
-          "normalized": "goth",
-          "revision_timestamp": 20260314090916,
-          "similarity": 0.8
-        },
-        {
-          "label": "SolsticeEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ef/SolsticeEon1Cs.mp4/revision/latest",
-          "normalized": "solstice",
-          "revision_timestamp": 0,
-          "similarity": 0.571
-        },
-        {
-          "label": "GhostCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8b/GhostCutscene.mp4/revision/latest?cb=20261102102706",
-          "normalized": "ghost",
-          "revision_timestamp": 20261102102706,
-          "similarity": 0.545
-        },
-        {
-          "label": "COTCM_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/2f/COTCM_cutscene.mp4/revision/latest?cb=20260807112422",
-          "normalized": "cotcm",
-          "revision_timestamp": 20260807112422,
-          "similarity": 0.545
-        },
-        {
-          "label": "OotCMCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/c5/OotCMCutscene.mp4/revision/latest?cb=20260711192602",
-          "normalized": "ootcm",
-          "revision_timestamp": 20260711192602,
-          "similarity": 0.545
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/c/ce/BugCutscene.mp4/revision/latest?cb=20260301041557",
+      "normalized": "Flutter_:_Buggify"
     },
     {
       "name": "Gravitational",
       "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Gravitational",
-      "article_slug": "Gravitational",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "GravitationalEon23Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b9/GravitationalEon23Cutscene.mp4/revision/latest?cb=20260613084501",
-          "normalized": "gravitational",
-          "revision_timestamp": 20260613084501,
-          "similarity": 1.0
-        },
-        {
-          "label": "Gravitational_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/cd/Gravitational_cutscene.mp4/revision/latest?cb=20240511013521",
-          "normalized": "gravitational",
-          "revision_timestamp": 20240511013521,
-          "similarity": 1.0
-        },
-        {
-          "label": "AviatorCs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/5/55/AviatorCs.mp4/revision/latest",
-          "normalized": "aviator",
-          "revision_timestamp": 0,
-          "similarity": 0.6
-        },
-        {
-          "label": "Abomination_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8a/Abomination_Cutscene.mp4/revision/latest?cb=20260415104413",
-          "normalized": "abomination",
-          "revision_timestamp": 20260415104413,
-          "similarity": 0.583
-        },
-        {
-          "label": "GraffitiCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e6/GraffitiCutscene.mp4/revision/latest?cb=20260712195353",
-          "normalized": "graffiti",
-          "revision_timestamp": 20260712195353,
-          "similarity": 0.571
-        }
-      ]
-    },
-    {
-      "name": "Harnessed",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Harnessed",
-      "article_slug": "Harnessed",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Harnessed-Elements-Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b5/Harnessed-Elements-Cutscene.mp4/revision/latest?cb=20250817200604",
-          "normalized": "harnessedelements",
-          "revision_timestamp": 20250817200604,
-          "similarity": 0.692
-        },
-        {
-          "label": "TargetedCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3e/TargetedCutscene.mp4/revision/latest?cb=20260512042311",
-          "normalized": "targeted",
-          "revision_timestamp": 20260512042311,
-          "similarity": 0.588
-        },
-        {
-          "label": "Headless_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b2/Headless_cutscene.mp4/revision/latest?cb=20251123092805",
-          "normalized": "headless",
-          "revision_timestamp": 20251123092805,
-          "similarity": 0.588
-        },
-        {
-          "label": "Accursed_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/75/Accursed_cutscene.mp4/revision/latest?cb=20251123092409",
-          "normalized": "accursed",
-          "revision_timestamp": 20251123092409,
-          "similarity": 0.588
-        },
-        {
-          "label": "HadesCutsceneEon124",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/c5/HadesCutsceneEon124.mp4/revision/latest?cb=20260704081957",
-          "normalized": "hades",
-          "revision_timestamp": 20260704081957,
-          "similarity": 0.571
-        }
-      ]
-    },
-    {
-      "name": "Hyper-Volt",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Hyper-Volt",
-      "article_slug": "Hyper-Volt",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Hypervolt_Everstorm_cutscene_new",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/67/Hypervolt_Everstorm_cutscene_new.mp4/revision/latest?cb=20260510044605",
-          "normalized": "hypervolteverstorm",
-          "revision_timestamp": 20260510044605,
-          "similarity": 0.667
-        },
-        {
-          "label": "ParolCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6c/ParolCutscene.mp4/revision/latest?cb=20260103124812",
-          "normalized": "parol",
-          "revision_timestamp": 20260103124812,
-          "similarity": 0.571
-        },
-        {
-          "label": "Emperor_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6a/Emperor_Cutscene.mp4/revision/latest?cb=20260328091632",
-          "normalized": "emperor",
-          "revision_timestamp": 20260328091632,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Magnetic : Reverse Polarity",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Magnetic_:_Reverse_Polarity",
-      "article_slug": "Magnetic_:_Reverse_Polarity",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "ReversePolarityEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a3/ReversePolarityEon1Cs.mp4/revision/latest",
-          "normalized": "reversepolarity",
-          "revision_timestamp": 0,
-          "similarity": 0.789
-        },
-        {
-          "label": "NEW_matrix_reality_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ad/NEW_matrix_reality_cutscene.mp4/revision/latest?cb=20250705134404",
-          "normalized": "matrixreality",
-          "revision_timestamp": 20250705134404,
-          "similarity": 0.556
-        }
-      ]
-    },
-    {
-      "name": "Metabytes",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Metabytes",
-      "article_slug": "Metabytes",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Metabyte_cutscener",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/7e/Metabyte_cutscener.mp4/revision/latest?cb=20260131154531",
-          "normalized": "metabyte",
-          "revision_timestamp": 20260131154531,
-          "similarity": 0.941
-        },
-        {
-          "label": "Meta_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b9/Meta_Cutscene.mp4/revision/latest?cb=20260510042213",
-          "normalized": "meta",
-          "revision_timestamp": 20260510042213,
-          "similarity": 0.615
-        },
-        {
-          "label": "AmethystCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/f/fb/AmethystCutscene.mp4/revision/latest?cb=20260214193949",
-          "normalized": "amethyst",
-          "revision_timestamp": 20260214193949,
-          "similarity": 0.588
-        },
-        {
-          "label": "AbomitableCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/2e/AbomitableCutscene.mp4/revision/latest?cb=20250209022113",
-          "normalized": "abomitable",
-          "revision_timestamp": 20250209022113,
-          "similarity": 0.526
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b9/GravitationalEon23Cutscene.mp4/revision/latest?cb=20260613084501",
+      "normalized": "Gravitational"
     },
     {
       "name": "Refraction",
       "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Refraction",
-      "article_slug": "Refraction",
-      "match_status": "generic_placeholder",
-      "suggestions": [
-        {
-          "label": "ProjectionCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/75/ProjectionCutscene.mp4/revision/latest?cb=20260425204917",
-          "normalized": "projection",
-          "revision_timestamp": 20260425204917,
-          "similarity": 0.7
-        },
-        {
-          "label": "Malediction_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/00/Malediction_Cutscene.mp4/revision/latest?cb=20251018142328",
-          "normalized": "malediction",
-          "revision_timestamp": 20251018142328,
-          "similarity": 0.571
-        },
-        {
-          "label": "ArtifactCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/5/50/ArtifactCutscene.mp4/revision/latest?cb=20261017091852",
-          "normalized": "artifact",
-          "revision_timestamp": 20261017091852,
-          "similarity": 0.556
-        },
-        {
-          "label": "OrionOpening",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/2b/OrionOpening.mp4/revision/latest?cb=20260314093340",
-          "normalized": "orion",
-          "revision_timestamp": 20260314093340,
-          "similarity": 0.533
-        },
-        {
-          "label": "GravitationalEon23Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b9/GravitationalEon23Cutscene.mp4/revision/latest?cb=20260613084501",
-          "normalized": "gravitational",
-          "revision_timestamp": 20260613084501,
-          "similarity": 0.522
-        }
-      ]
-    },
-    {
-      "name": "Solar : Solstice",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Solar_:_Solstice",
-      "article_slug": "Solar_:_Solstice",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "SolsticeEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ef/SolsticeEon1Cs.mp4/revision/latest",
-          "normalized": "solstice",
-          "revision_timestamp": 0,
-          "similarity": 0.762
-        },
-        {
-          "label": "AtlasYuletide_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/31/AtlasYuletide_Cutscene.mp4/revision/latest?cb=20250929150117",
-          "normalized": "atlasyuletide",
-          "revision_timestamp": 20250929150117,
-          "similarity": 0.538
-        },
-        {
-          "label": "RareTicketCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/07/RareTicketCutscene.mp4/revision/latest?cb=20250211183915",
-          "normalized": "rareticket",
-          "revision_timestamp": 20250211183915,
-          "similarity": 0.522
-        },
-        {
-          "label": "StarscourgeEon1-20Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ab/StarscourgeEon1-20Cutscene.mp4/revision/latest?cb=20260429124022",
-          "normalized": "starscourge",
-          "revision_timestamp": 20260429124022,
-          "similarity": 0.5
-        },
-        {
-          "label": "CosmosAliceOpening",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/CosmosAliceOpening.mp4/revision/latest",
-          "normalized": "cosmosalice",
-          "revision_timestamp": 0,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Starlight : Kunzite",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Starlight_:_Kunzite",
-      "article_slug": "Starlight_:_Kunzite",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Kunzite_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e0/Kunzite_cutscene.mp4/revision/latest?cb=20260131155839",
-          "normalized": "kunzite",
-          "revision_timestamp": 20260131155839,
-          "similarity": 0.609
-        },
-        {
-          "label": "Stargazeropening",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/78/Stargazeropening.mp4/revision/latest",
-          "normalized": "stargazer",
-          "revision_timestamp": 0,
-          "similarity": 0.56
-        },
-        {
-          "label": "TrueTwilightCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9c/TrueTwilightCutscene.mp4/revision/latest?cb=20261017223712",
-          "normalized": "truetwilight",
-          "revision_timestamp": 20261017223712,
-          "similarity": 0.5
-        },
-        {
-          "label": "TargetedCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3e/TargetedCutscene.mp4/revision/latest?cb=20260512042311",
-          "normalized": "targeted",
-          "revision_timestamp": 20260512042311,
-          "similarity": 0.5
-        },
-        {
-          "label": "TwilightOpeningEon1",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/41/TwilightOpeningEon1.mp4/revision/latest",
-          "normalized": "twilight",
-          "revision_timestamp": 0,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Undefined",
-      "tier": "MYTHIC",
-      "article_url": "https://sol-rng.fandom.com/wiki/Undefined",
-      "article_slug": "Undefined",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "UndefinedNativeCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e0/UndefinedNativeCutscene.mp4/revision/latest?cb=20261126212320",
-          "normalized": "undefinednative",
-          "revision_timestamp": 20261126212320,
-          "similarity": 0.75
-        },
-        {
-          "label": "UndefinedDefinedCutsceneBetterQuality",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0d/UndefinedDefinedCutsceneBetterQuality.mp4/revision/latest?cb=20250827122426",
-          "normalized": "undefineddefined",
-          "revision_timestamp": 20250827122426,
-          "similarity": 0.72
-        },
-        {
-          "label": "UndefinedDefinedCutsceneBetterQuality2",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/23/UndefinedDefinedCutsceneBetterQuality2.mp4/revision/latest?cb=20250827122734",
-          "normalized": "undefineddefined2",
-          "revision_timestamp": 20250827122734,
-          "similarity": 0.692
-        }
-      ]
-    },
-    {
-      "name": "Antivirus",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Antivirus",
-      "article_slug": "Antivirus",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "VirtualANTIVIRUS_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8e/VirtualANTIVIRUS_cutscene.mp4/revision/latest?cb=20251115142328",
-          "normalized": "virtualantivirus",
-          "revision_timestamp": 20251115142328,
-          "similarity": 0.72
-        },
-        {
-          "label": "AtlantisCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/19/AtlantisCutscene.mp4/revision/latest?cb=20260711175747",
-          "normalized": "atlantis",
-          "revision_timestamp": 20260711175747,
-          "similarity": 0.588
-        },
-        {
-          "label": "CentaurusCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/11/CentaurusCutscene.mp4/revision/latest?cb=20260815163100",
-          "normalized": "centaurus",
-          "revision_timestamp": 20260815163100,
-          "similarity": 0.556
-        },
-        {
-          "label": "AnubisCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/cc/AnubisCutscene.mp4/revision/latest?cb=20250419133714",
-          "normalized": "anubis",
-          "revision_timestamp": 20250419133714,
-          "similarity": 0.533
-        },
-        {
-          "label": "SaviorCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a9/SaviorCutscene.mp4/revision/latest?cb=20240913173846",
-          "normalized": "savior",
-          "revision_timestamp": 20240913173846,
-          "similarity": 0.533
-        }
-      ]
-    },
-    {
-      "name": "Atomic : Nucleus",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Atomic_:_Nucleus",
-      "article_slug": "Atomic_:_Nucleus",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "AtomicRiboneucleicCutscene_",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/c9/AtomicRiboneucleicCutscene_.mp4/revision/latest?cb=20250927084458",
-          "normalized": "atomicriboneucleic",
-          "revision_timestamp": 20250927084458,
-          "similarity": 0.71
-        },
-        {
-          "label": "NucleusCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/NucleusCutscene.mp4/revision/latest?cb=20260201120132",
-          "normalized": "nucleus",
-          "revision_timestamp": 20260201120132,
-          "similarity": 0.7
-        },
-        {
-          "label": "Oculus_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/13/Oculus_Cutscene.mp4/revision/latest?cb=20260426004757",
-          "normalized": "oculus",
-          "revision_timestamp": 20260426004757,
-          "similarity": 0.632
-        },
-        {
-          "label": "AbomitableCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/2e/AbomitableCutscene.mp4/revision/latest?cb=20250209022113",
-          "normalized": "abomitable",
-          "revision_timestamp": 20250209022113,
-          "similarity": 0.522
-        },
-        {
-          "label": "CytokinesisCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e1/CytokinesisCutscene.mp4/revision/latest?cb=20260510105149",
-          "normalized": "cytokinesis",
-          "revision_timestamp": 20260510105149,
-          "similarity": 0.5
-        }
-      ]
+      "article_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9d/PlaceholderRefractionOpening.mp4/revision/latest?cb=20260201133805",
+      "normalized": "Refraction"
     },
     {
       "name": "Carriage",
       "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Carriage",
-      "article_slug": "Carriage",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "Carriage_Cutscene_Intro",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a5/Carriage_Cutscene_Intro.mp4/revision/latest?cb=20250616232539",
-          "normalized": "carriage",
-          "revision_timestamp": 20250616232539,
-          "similarity": 1.0
-        },
-        {
-          "label": "Opening_Cutscene_Carriage",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a3/Opening_Cutscene_Carriage.mp4/revision/latest?cb=20250616204300",
-          "normalized": "carriage",
-          "revision_timestamp": 20250616204300,
-          "similarity": 1.0
-        },
-        {
-          "label": "ArchmageCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/5/59/ArchmageCutscene.mp4/revision/latest?cb=20260214092244",
-          "normalized": "archmage",
-          "revision_timestamp": 20260214092244,
-          "similarity": 0.625
-        },
-        {
-          "label": "ArchangelCurrentCutsceneWithGlobalEffect",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/99/ArchangelCurrentCutsceneWithGlobalEffect.mp4/revision/latest?cb=20250724122840",
-          "normalized": "archangel",
-          "revision_timestamp": 20250724122840,
-          "similarity": 0.588
-        },
-        {
-          "label": "ArchangelCutsceneLeak",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9a/ArchangelCutsceneLeak.mp4/revision/latest?cb=20240916211228",
-          "normalized": "archangel",
-          "revision_timestamp": 20240916211228,
-          "similarity": 0.588
-        }
-      ]
-    },
-    {
-      "name": "Chromatic",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Chromatic",
-      "article_slug": "Chromatic",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "ChromaticCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/ChromaticCutscene.mp4/revision/latest?cb=20261126132708",
-          "normalized": "chromatic",
-          "revision_timestamp": 20261126132708,
-          "similarity": 1.0
-        },
-        {
-          "label": "ChromaticCutsceneEon125",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/70/ChromaticCutsceneEon125.mp4/revision/latest?cb=20260711114330",
-          "normalized": "chromatic",
-          "revision_timestamp": 20260711114330,
-          "similarity": 1.0
-        },
-        {
-          "label": "ChromaticGenesisCutsceneWithGlobalEffect",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9d/ChromaticGenesisCutsceneWithGlobalEffect.mp4/revision/latest?cb=20250801234509",
-          "normalized": "chromaticgenesis",
-          "revision_timestamp": 20250801234509,
-          "similarity": 0.72
-        },
-        {
-          "label": "Chromatic_Genesis_EON_1_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/7b/Chromatic_Genesis_EON_1_Cutscene.mp4/revision/latest?cb=20241123070252",
-          "normalized": "chromaticgenesis",
-          "revision_timestamp": 20241123070252,
-          "similarity": 0.72
-        },
-        {
-          "label": "CosmosAliceOpening",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/CosmosAliceOpening.mp4/revision/latest",
-          "normalized": "cosmosalice",
-          "revision_timestamp": 0,
-          "similarity": 0.6
-        }
-      ]
-    },
-    {
-      "name": "Exotic : Apex",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Exotic_:_Apex",
-      "article_slug": "Exotic_:_Apex",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "RejoiceCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/ce/RejoiceCutscene.mp4/revision/latest?cb=20261102101359",
-          "normalized": "rejoice",
-          "revision_timestamp": 20261102101359,
-          "similarity": 0.588
-        },
-        {
-          "label": "ApexEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8d/ApexEon1Cutscene.mp4/revision/latest?cb=20241110120252",
-          "normalized": "apex",
-          "revision_timestamp": 20241110120252,
-          "similarity": 0.571
-        },
-        {
-          "label": "SolsticeEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ef/SolsticeEon1Cs.mp4/revision/latest",
-          "normalized": "solstice",
-          "revision_timestamp": 0,
-          "similarity": 0.556
-        },
-        {
-          "label": "EostreCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0c/EostreCutscene.mp4/revision/latest?cb=20260328104603",
-          "normalized": "eostre",
-          "revision_timestamp": 20260328104603,
-          "similarity": 0.5
-        },
-        {
-          "label": "DreamscapeCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a1/DreamscapeCutscene.mp4/revision/latest?cb=20250623104140",
-          "normalized": "dreamscape",
-          "revision_timestamp": 20250623104140,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Flora : Florest",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Flora_:_Florest",
-      "article_slug": "Flora_:_Florest",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Florest_CUTSCENE",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/f/fb/Florest_CUTSCENE.mp4/revision/latest?cb=20260117094136",
-          "normalized": "florest",
-          "revision_timestamp": 20260117094136,
-          "similarity": 0.737
-        },
-        {
-          "label": "RadiantForestCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/05/RadiantForestCutscene.mp4/revision/latest?cb=20261017225425",
-          "normalized": "radiantforest",
-          "revision_timestamp": 20261017225425,
-          "similarity": 0.64
-        },
-        {
-          "label": "FormerGardensCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/1c/FormerGardensCutscene.mp4/revision/latest?cb=20261109172655",
-          "normalized": "formergardens",
-          "revision_timestamp": 20261109172655,
-          "similarity": 0.56
-        },
-        {
-          "label": "FloatyCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3d/FloatyCutscene.mp4/revision/latest?cb=20260801171138",
-          "normalized": "floaty",
-          "revision_timestamp": 20260801171138,
-          "similarity": 0.556
-        }
-      ]
-    },
-    {
-      "name": "Icarus",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Icarus",
-      "article_slug": "Icarus",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "IncarusCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0b/IncarusCutscene.mp4/revision/latest?cb=20251206085252",
-          "normalized": "incarus",
-          "revision_timestamp": 20251206085252,
-          "similarity": 0.923
-        },
-        {
-          "label": "CentaurusCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/11/CentaurusCutscene.mp4/revision/latest?cb=20260815163100",
-          "normalized": "centaurus",
-          "revision_timestamp": 20260815163100,
-          "similarity": 0.667
-        },
-        {
-          "label": "Blizzardous_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/5/55/Blizzardous_cutscene.mp4/revision/latest?cb=20250524155434",
-          "normalized": "blizzardous",
-          "revision_timestamp": 20250524155434,
-          "similarity": 0.588
-        },
-        {
-          "label": "VivariumCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b0/VivariumCutscene.mp4/revision/latest?cb=20261128134523",
-          "normalized": "vivarium",
-          "revision_timestamp": 20261128134523,
-          "similarity": 0.571
-        },
-        {
-          "label": "MarshCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/29/MarshCutscene.mp4/revision/latest?cb=20260509121249",
-          "normalized": "marsh",
-          "revision_timestamp": 20260509121249,
-          "similarity": 0.545
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a3/Opening_Cutscene_Carriage.mp4/revision/latest?cb=20250616204300",
+      "normalized": "Carriage"
     },
     {
       "name": "Matrix",
       "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Matrix",
-      "article_slug": "Matrix",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "Matrix_Opening_Cutscene_-_ERA_7",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ac/Matrix_Opening_Cutscene_-_ERA_7.mp4/revision/latest?cb=20260511121849",
-          "normalized": "matrix",
-          "revision_timestamp": 20260511121849,
-          "similarity": 1.0
-        },
-        {
-          "label": "ERA_7_MATRIX_CUTSCENE",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/f/f9/ERA_7_MATRIX_CUTSCENE.mp4/revision/latest?cb=20240510192215",
-          "normalized": "matrix",
-          "revision_timestamp": 20240510192215,
-          "similarity": 1.0
-        },
-        {
-          "label": "NEW_matrix_reality_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ad/NEW_matrix_reality_cutscene.mp4/revision/latest?cb=20250705134404",
-          "normalized": "matrixreality",
-          "revision_timestamp": 20250705134404,
-          "similarity": 0.632
-        },
-        {
-          "label": "AstraiosCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6f/AstraiosCutscene.mp4/revision/latest?cb=20260426060018",
-          "normalized": "astraios",
-          "revision_timestamp": 20260426060018,
-          "similarity": 0.571
-        },
-        {
-          "label": "Matrix_overdrive_cutscene_new_eon_1",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/c/cd/Matrix_overdrive_cutscene_new_eon_1.mp4/revision/latest?cb=20241110183648",
-          "normalized": "matrixoverdrive",
-          "revision_timestamp": 20241110183648,
-          "similarity": 0.571
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/0/00/MatrixEon1Cs.mp4/revision/latest?cb=20241112091402",
+      "normalized": "Matrix"
     },
     {
       "name": "Plasma",
       "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Plasma",
-      "article_slug": "Plasma",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Phantasma_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/4d/Phantasma_Cutscene.mp4/revision/latest?cb=20251019015049",
-          "normalized": "phantasma",
-          "revision_timestamp": 20251019015049,
-          "similarity": 0.667
-        },
-        {
-          "label": "AtlasCutsceneButActuallyBetter",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e9/AtlasCutsceneButActuallyBetter.mp4/revision/latest?cb=20251029214428",
-          "normalized": "atlas",
-          "revision_timestamp": 20251029214428,
-          "similarity": 0.545
-        },
-        {
-          "label": "AnimaCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/d/d8/AnimaCutscene.mp4/revision/latest?cb=20250724213442",
-          "normalized": "anima",
-          "revision_timestamp": 20250724213442,
-          "similarity": 0.545
-        },
-        {
-          "label": "PlayerRespawnOpening",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/f/f7/PlayerRespawnOpening.mp4/revision/latest",
-          "normalized": "playerrespawn",
-          "revision_timestamp": 0,
-          "similarity": 0.526
-        },
-        {
-          "label": "PulsarCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/4a/PulsarCutscene.mp4/revision/latest?cb=20260425152338",
-          "normalized": "pulsar",
-          "revision_timestamp": 20260425152338,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Ruby : Brimstone",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Ruby_:_Brimstone",
-      "article_slug": "Ruby_:_Brimstone",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Brimstone_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e5/Brimstone_Cutscene.mp4/revision/latest?cb=20260228234430",
-          "normalized": "brimstone",
-          "revision_timestamp": 20260228234430,
-          "similarity": 0.818
-        },
-        {
-          "label": "OvertureHistoryEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/20/OvertureHistoryEon1Cutscene.mp4/revision/latest?cb=20241110115647",
-          "normalized": "overturehistory",
-          "revision_timestamp": 20241110115647,
-          "similarity": 0.5
-        },
-        {
-          "label": "Overture_-_History_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/35/Overture_-_History_Cutscene.mp4/revision/latest?cb=20240618103134",
-          "normalized": "overturehistory",
-          "revision_timestamp": 20240618103134,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Sailor : Flying Dutchman",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Sailor_:_Flying_Dutchman",
-      "article_slug": "Sailor_:_Flying_Dutchman",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "DutchmanCutsceneEon1",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a0/DutchmanCutsceneEon1.mp4/revision/latest?cb=20241111094226",
-          "normalized": "dutchman",
-          "revision_timestamp": 20241111094226,
-          "similarity": 0.571
-        }
-      ]
-    },
-    {
-      "name": "Sirius",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Sirius",
-      "article_slug": "Sirius",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Sol's_Sirius",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/26/Sol%27s_Sirius.mp4/revision/latest?cb=20241111020253",
-          "normalized": "solsirius",
-          "revision_timestamp": 20241111020253,
-          "similarity": 0.8
-        },
-        {
-          "label": "IncarusCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0b/IncarusCutscene.mp4/revision/latest?cb=20251206085252",
-          "normalized": "incarus",
-          "revision_timestamp": 20251206085252,
-          "similarity": 0.615
-        },
-        {
-          "label": "VivariumCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b0/VivariumCutscene.mp4/revision/latest?cb=20261128134523",
-          "normalized": "vivarium",
-          "revision_timestamp": 20261128134523,
-          "similarity": 0.571
-        },
-        {
-          "label": "SaviorCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a9/SaviorCutscene.mp4/revision/latest?cb=20240913173846",
-          "normalized": "savior",
-          "revision_timestamp": 20240913173846,
-          "similarity": 0.5
-        },
-        {
-          "label": "SailorEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/32/SailorEon1Cs.mp4/revision/latest",
-          "normalized": "sailor",
-          "revision_timestamp": 0,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Stormal : Hurricane",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Stormal_:_Hurricane",
-      "article_slug": "Stormal_:_Hurricane",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "HurricaneEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3a/HurricaneEon1Cs.mp4/revision/latest",
-          "normalized": "hurricane",
-          "revision_timestamp": 0,
-          "similarity": 0.72
-        },
-        {
-          "label": "Starscourge_-_Radiant's_Eon_1-17_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0f/Starscourge_-_Radiant%27s_Eon_1-17_cutscene.mp4/revision/latest?cb=20260314085711",
-          "normalized": "starscourgeradiant",
-          "revision_timestamp": 20260314085711,
-          "similarity": 0.529
-        },
-        {
-          "label": "CosmosAliceOpening",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/CosmosAliceOpening.mp4/revision/latest",
-          "normalized": "cosmosalice",
-          "revision_timestamp": 0,
-          "similarity": 0.519
-        },
-        {
-          "label": "AstralZodiacCutsceneCurrent",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/44/AstralZodiacCutsceneCurrent.mp4/revision/latest?cb=20250816121637",
-          "normalized": "astralzodiac",
-          "revision_timestamp": 20250816121637,
-          "similarity": 0.5
-        },
-        {
-          "label": "Carriage_Cutscene_Intro",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a5/Carriage_Cutscene_Intro.mp4/revision/latest?cb=20250616232539",
-          "normalized": "carriage",
-          "revision_timestamp": 20250616232539,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Twilight : Iridescent Memory",
-      "tier": "EXALTED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Twilight_:_Iridescent_Memory",
-      "article_slug": "Twilight_:_Iridescent_Memory",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "TwilightIridsentMemory_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/66/TwilightIridsentMemory_Cutscene.mp4/revision/latest?cb=20240630134720",
-          "normalized": "twilightiridsentmemory",
-          "revision_timestamp": 20240630134720,
-          "similarity": 0.957
-        },
-        {
-          "label": "Twilight_Withering_Grace_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b0/Twilight_Withering_Grace_cutscene.mp4/revision/latest?cb=20250920092505",
-          "normalized": "twilightwitheringgrace",
-          "revision_timestamp": 20250920092505,
-          "similarity": 0.565
-        },
-        {
-          "label": "TwilightOpeningEon1",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/41/TwilightOpeningEon1.mp4/revision/latest",
-          "normalized": "twilight",
-          "revision_timestamp": 0,
-          "similarity": 0.5
-        },
-        {
-          "label": "Virtual_memory_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a7/Virtual_memory_cutscene.mp4/revision/latest?cb=20260427092108",
-          "normalized": "virtualmemory",
-          "revision_timestamp": 20260427092108,
-          "similarity": 0.486
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/f/f2/Screen_Recording_2026-02-28_225930.mp4/revision/latest?cb=20260301040004",
+      "normalized": "Plasma"
     },
     {
       "name": "Abyssal Hunter",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Abyssal_Hunter",
-      "article_slug": "Abyssal_Hunter",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "VeyluneCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/5/54/VeyluneCutscene.mp4/revision/latest?cb=20261017093034",
-          "normalized": "veylune",
-          "revision_timestamp": 20261017093034,
-          "similarity": 0.5
-        },
-        {
-          "label": "RAGE_BRAWLER_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/f/f5/RAGE_BRAWLER_Cutscene.mp4/revision/latest?cb=20241110221306",
-          "normalized": "ragebrawler",
-          "revision_timestamp": 20241110221306,
-          "similarity": 0.5
-        },
-        {
-          "label": "GraftShifter_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/f/f2/GraftShifter_Cutscene.mp4/revision/latest?cb=20261120221332",
-          "normalized": "graftshifter",
-          "revision_timestamp": 20261120221332,
-          "similarity": 0.48
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ed/Fish_cutscene_new.mp4/revision/latest?cb=20261003151913",
+      "normalized": "Abyssal_Hunter"
     },
     {
       "name": "Archangel",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Archangel",
-      "article_slug": "Archangel",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "ArchangelCurrentCutsceneWithGlobalEffect",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/99/ArchangelCurrentCutsceneWithGlobalEffect.mp4/revision/latest?cb=20250724122840",
-          "normalized": "archangel",
-          "revision_timestamp": 20250724122840,
-          "similarity": 1.0
+      "article_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b6/ArchangelOpening.mp4/revision/latest?cb=20260414120355",
+      "normalized": "archangel"
         },
-        {
-          "label": "ArchangelCutsceneLeak",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9a/ArchangelCutsceneLeak.mp4/revision/latest?cb=20240916211228",
-          "normalized": "archangel",
-          "revision_timestamp": 20240916211228,
-          "similarity": 1.0
-        },
-        {
-          "label": "ArchmageCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/5/59/ArchmageCutscene.mp4/revision/latest?cb=20260214092244",
-          "normalized": "archmage",
-          "revision_timestamp": 20260214092244,
-          "similarity": 0.824
-        },
-        {
-          "label": "ArcaneEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/07/ArcaneEon1Cs.mp4/revision/latest",
-          "normalized": "arcane",
-          "revision_timestamp": 0,
-          "similarity": 0.8
-        },
-        {
-          "label": "LarcaneEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a2/LarcaneEon1Cs.mp4/revision/latest",
-          "normalized": "larcane",
-          "revision_timestamp": 0,
-          "similarity": 0.75
-        }
-      ]
-    },
-    {
-      "name": "Bounded : Aichmalotos",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Bounded_:_Aichmalotos",
-      "article_slug": "Bounded_:_Aichmalotos",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Aichmalotos_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0c/Aichmalotos_cutscene.mp4/revision/latest?cb=20260627111456",
-          "normalized": "aichmalotos",
-          "revision_timestamp": 20260627111456,
-          "similarity": 0.759
-        },
-        {
-          "label": "BeachBallCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3a/BeachBallCutscene.mp4/revision/latest?cb=20260801171822",
-          "normalized": "beachball",
-          "revision_timestamp": 20260801171822,
-          "similarity": 0.519
-        }
-      ]
-    },
-    {
-      "name": "Chillsear",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Chillsear",
-      "article_slug": "Chillsear",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Chilsear_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/88/Chilsear_Cutscene.mp4/revision/latest?cb=20251215113640",
-          "normalized": "chilsear",
-          "revision_timestamp": 20251215113640,
-          "similarity": 0.941
-        },
-        {
-          "label": "IllusionaryCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b3/IllusionaryCutscene.mp4/revision/latest?cb=20260220062736",
-          "normalized": "illusionary",
-          "revision_timestamp": 20260220062736,
-          "similarity": 0.6
-        },
-        {
-          "label": "PulsarCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/4a/PulsarCutscene.mp4/revision/latest?cb=20260425152338",
-          "normalized": "pulsar",
-          "revision_timestamp": 20260425152338,
-          "similarity": 0.533
-        },
-        {
-          "label": "HallowTreatCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/90/HallowTreatCutscene.mp4/revision/latest?cb=20261115101509",
-          "normalized": "hallowtreat",
-          "revision_timestamp": 20261115101509,
-          "similarity": 0.5
-        },
-        {
-          "label": "WatcherCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/d/d6/WatcherCutscene.mp4/revision/latest?cb=20261018044536",
-          "normalized": "watcher",
-          "revision_timestamp": 20261018044536,
-          "similarity": 0.5
-        }
-      ]
-    },
     {
       "name": "Chromatic : Genesis",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Chromatic_:_Genesis",
-      "article_slug": "Chromatic_:_Genesis",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "ChromaticGenesisCutsceneWithGlobalEffect",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9d/ChromaticGenesisCutsceneWithGlobalEffect.mp4/revision/latest?cb=20250801234509",
-          "normalized": "chromaticgenesis",
-          "revision_timestamp": 20250801234509,
-          "similarity": 1.0
-        },
-        {
-          "label": "Chromatic_Genesis_EON_1_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/7b/Chromatic_Genesis_EON_1_Cutscene.mp4/revision/latest?cb=20241123070252",
-          "normalized": "chromaticgenesis",
-          "revision_timestamp": 20241123070252,
-          "similarity": 1.0
-        },
-        {
-          "label": "ChromaticCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/ChromaticCutscene.mp4/revision/latest?cb=20261126132708",
-          "normalized": "chromatic",
-          "revision_timestamp": 20261126132708,
-          "similarity": 0.72
-        },
-        {
-          "label": "ChromaticCutsceneEon125",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/70/ChromaticCutsceneEon125.mp4/revision/latest?cb=20260711114330",
-          "normalized": "chromatic",
-          "revision_timestamp": 20260711114330,
-          "similarity": 0.72
-        },
-        {
-          "label": "GenesisCutsceneReworkOrig",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6e/GenesisCutsceneReworkOrig.mp4/revision/latest?cb=20260830064354",
-          "normalized": "genesis",
-          "revision_timestamp": 20260830064354,
-          "similarity": 0.609
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/0/03/Eon1-GenesisCutscene.mp4/revision/latest?cb=20241110111803",
+      "normalized": "Chromatic_:_Genesis"
     },
     {
       "name": "Exotic : Void",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Exotic_:_Void",
-      "article_slug": "Exotic_:_Void",
-      "match_status": "no_match",
-      "suggestions": []
-    },
-    {
-      "name": "Flora : Evergreen",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Flora_:_Evergreen",
-      "article_slug": "Flora_:_Evergreen",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Evergreen_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/96/Evergreen_Cutscene.mp4/revision/latest?cb=20251004111052",
-          "normalized": "evergreen",
-          "revision_timestamp": 20251004111052,
-          "similarity": 0.783
-        },
-        {
-          "label": "FormerGardensCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/1c/FormerGardensCutscene.mp4/revision/latest?cb=20261109172655",
-          "normalized": "formergardens",
-          "revision_timestamp": 20261109172655,
-          "similarity": 0.667
-        },
-        {
-          "label": "OverseerCutsceneEon132",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/1e/OverseerCutsceneEon132.mp4/revision/latest?cb=20261211161214",
-          "normalized": "overseer",
-          "revision_timestamp": 20261211161214,
-          "similarity": 0.545
-        },
-        {
-          "label": "OvertureEon1-20Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/OvertureEon1-20Cutscene.mp4/revision/latest?cb=20260429121434",
-          "normalized": "overture",
-          "revision_timestamp": 20260429121434,
-          "similarity": 0.545
-        },
-        {
-          "label": "OvertureEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/OvertureEon1Cutscene.mp4/revision/latest?cb=20241110115304",
-          "normalized": "overture",
-          "revision_timestamp": 20241110115304,
-          "similarity": 0.545
-        }
-      ]
-    },
-    {
-      "name": "Impeached",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Impeached",
-      "article_slug": "Impeached",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Impeached_imcrine_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/Impeached_imcrine_cutscene.mp4/revision/latest?cb=20260411192813",
-          "normalized": "impeachedimcrine",
-          "revision_timestamp": 20260411192813,
-          "similarity": 0.72
-        },
-        {
-          "label": "EnchantedCutsceneEon132",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/d/dc/EnchantedCutsceneEon132.mp4/revision/latest?cb=20261211163707",
-          "normalized": "enchanted",
-          "revision_timestamp": 20261211163707,
-          "similarity": 0.556
-        },
-        {
-          "label": "EnchantedCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/4a/EnchantedCutscene.mp4/revision/latest?cb=20261103081806",
-          "normalized": "enchanted",
-          "revision_timestamp": 20261103081806,
-          "similarity": 0.556
-        },
-        {
-          "label": "WatcherCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/d/d6/WatcherCutscene.mp4/revision/latest?cb=20261018044536",
-          "normalized": "watcher",
-          "revision_timestamp": 20261018044536,
-          "similarity": 0.5
-        },
-        {
-          "label": "Monarchcutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6d/Monarchcutscene.mp4/revision/latest?cb=20260131094311",
-          "normalized": "monarch",
-          "revision_timestamp": 20260131094311,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Kyawthuite : Remembrance",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Kyawthuite_:_Remembrance",
-      "article_slug": "Kyawthuite_:_Remembrance",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Kyawthuite_Remembrance_l_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/04/Kyawthuite_Remembrance_l_cutscene.mp4/revision/latest?cb=20250804000448",
-          "normalized": "kyawthuiteremembrancel",
-          "revision_timestamp": 20250804000448,
-          "similarity": 0.977
-        },
-        {
-          "label": "KyawthuiteRemembraneActualGoodCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/45/KyawthuiteRemembraneActualGoodCutscene.mp4/revision/latest?cb=20251028155858",
-          "normalized": "kyawthuiteremembraneactualgood",
-          "revision_timestamp": 20251028155858,
-          "similarity": 0.784
-        },
-        {
-          "label": "Rememberance_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0a/Rememberance_Cutscene.mp4/revision/latest?cb=20250502142251",
-          "normalized": "rememberance",
-          "revision_timestamp": 20250502142251,
-          "similarity": 0.667
-        },
-        {
-          "label": "TrueKyawthuiteCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3d/TrueKyawthuiteCutscene.mp4/revision/latest?cb=20261017223734",
-          "normalized": "truekyawthuite",
-          "revision_timestamp": 20261017223734,
-          "similarity": 0.571
-        }
-      ]
-    },
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/1/13/ExoticVoidCutscene.webm/revision/latest?cb=20250824173722",
+      "normalized": "Exotic_:_Void"
+      },
     {
       "name": "Overture",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Overture",
-      "article_slug": "Overture",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "OvertureEon1-20Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/OvertureEon1-20Cutscene.mp4/revision/latest?cb=20260429121434",
-          "normalized": "overture",
-          "revision_timestamp": 20260429121434,
-          "similarity": 1.0
-        },
-        {
-          "label": "OvertureEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/OvertureEon1Cutscene.mp4/revision/latest?cb=20241110115304",
-          "normalized": "overture",
-          "revision_timestamp": 20241110115304,
-          "similarity": 1.0
-        },
-        {
-          "label": "OvertureHistoryEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/20/OvertureHistoryEon1Cutscene.mp4/revision/latest?cb=20241110115647",
-          "normalized": "overturehistory",
-          "revision_timestamp": 20241110115647,
-          "similarity": 0.696
-        },
-        {
-          "label": "Overture_-_History_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/35/Overture_-_History_Cutscene.mp4/revision/latest?cb=20240618103134",
-          "normalized": "overturehistory",
-          "revision_timestamp": 20240618103134,
-          "similarity": 0.696
-        },
-        {
-          "label": "OverseerCutsceneEon132",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/1e/OverseerCutsceneEon132.mp4/revision/latest?cb=20261211161214",
-          "normalized": "overseer",
-          "revision_timestamp": 20261211161214,
-          "similarity": 0.625
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/OvertureEon1-20Cutscene.mp4/revision/latest?cb=20260429121434",
+      "normalized": "Overture"
     },
     {
       "name": "Overture : History",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Overture_:_History",
-      "article_slug": "Overture_:_History",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "OvertureHistoryEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/20/OvertureHistoryEon1Cutscene.mp4/revision/latest?cb=20241110115647",
-          "normalized": "overturehistory",
-          "revision_timestamp": 20241110115647,
-          "similarity": 1.0
-        },
-        {
-          "label": "Overture_-_History_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/35/Overture_-_History_Cutscene.mp4/revision/latest?cb=20240618103134",
-          "normalized": "overturehistory",
-          "revision_timestamp": 20240618103134,
-          "similarity": 1.0
-        },
-        {
-          "label": "OvertureEon1-20Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/OvertureEon1-20Cutscene.mp4/revision/latest?cb=20260429121434",
-          "normalized": "overture",
-          "revision_timestamp": 20260429121434,
-          "similarity": 0.696
-        },
-        {
-          "label": "OvertureEon1Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/OvertureEon1Cutscene.mp4/revision/latest?cb=20241110115304",
-          "normalized": "overture",
-          "revision_timestamp": 20241110115304,
-          "similarity": 0.696
-        },
-        {
-          "label": "HistoryEon1-20Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/13/HistoryEon1-20Cutscene.mp4/revision/latest?cb=20260429122424",
-          "normalized": "history",
-          "revision_timestamp": 20260429122424,
-          "similarity": 0.636
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/1/13/HistoryEon1-20Cutscene.mp4/revision/latest?cb=20260429122424",
+      "normalized": "Overture_:_History"
     },
     {
       "name": "Poseidon : Atlantis",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Poseidon_:_Atlantis",
-      "article_slug": "Poseidon_:_Atlantis",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Poseidon_Aura_Opening_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/15/Poseidon_Aura_Opening_Cutscene.mp4/revision/latest?cb=20240430185421",
-          "normalized": "poseidonaura",
-          "revision_timestamp": 20240430185421,
-          "similarity": 0.714
-        },
-        {
-          "label": "AtlantisCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/19/AtlantisCutscene.mp4/revision/latest?cb=20260711175747",
-          "normalized": "atlantis",
-          "revision_timestamp": 20260711175747,
-          "similarity": 0.667
-        },
-        {
-          "label": "PoseidonEon121Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/48/PoseidonEon121Cutscene.mp4/revision/latest?cb=20260512025227",
-          "normalized": "poseidon",
-          "revision_timestamp": 20260512025227,
-          "similarity": 0.667
-        },
-        {
-          "label": "BorealisCutsceneFix",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/79/BorealisCutsceneFix.mp4/revision/latest?cb=20260117110305",
-          "normalized": "borealis",
-          "revision_timestamp": 20260117110305,
-          "similarity": 0.5
-        },
-        {
-          "label": "VirtualANTIVIRUS_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8e/VirtualANTIVIRUS_cutscene.mp4/revision/latest?cb=20251115142328",
-          "normalized": "virtualantivirus",
-          "revision_timestamp": 20251115142328,
-          "similarity": 0.5
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/1/19/AtlantisCutscene.mp4/revision/latest?cb=20260711175747",
+      "normalized": "Poseidon_:_Atlantis"
     },
     {
       "name": "Prologue",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Prologue",
-      "article_slug": "Prologue",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "ProwlerCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b4/ProwlerCutscene.mp4/revision/latest?cb=20250906002220",
-          "normalized": "prowler",
-          "revision_timestamp": 20250906002220,
-          "similarity": 0.667
-        },
-        {
-          "label": "ParolCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6c/ParolCutscene.mp4/revision/latest?cb=20260103124812",
-          "normalized": "parol",
-          "revision_timestamp": 20260103124812,
-          "similarity": 0.615
-        },
-        {
-          "label": "CorLunaeCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/3c/CorLunaeCutscene.mp4/revision/latest?cb=20261018043917",
-          "normalized": "corlunae",
-          "revision_timestamp": 20261018043917,
-          "similarity": 0.5
-        },
-        {
-          "label": "Prophecy_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/4b/Prophecy_Cutscene.mp4/revision/latest?cb=20260117101036",
-          "normalized": "prophecy",
-          "revision_timestamp": 20260117101036,
-          "similarity": 0.5
-        }
-      ]
-    },
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/2/23/Roblox-2025-07-01T12_54_29.262Z.mp4/revision/latest?cb=20260222073829",
+      "normalized": "Prologue"
+      },
     {
       "name": "Pythios",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Pythios",
-      "article_slug": "Pythios",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "HeliosOpening",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/5/58/HeliosOpening.mp4/revision/latest",
-          "normalized": "helios",
-          "revision_timestamp": 0,
-          "similarity": 0.615
-        },
-        {
-          "label": "ApotheosisCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/e/e3/ApotheosisCutscene.mp4/revision/latest?cb=20260117144319",
-          "normalized": "apotheosis",
-          "revision_timestamp": 20260117144319,
-          "similarity": 0.588
-        },
-        {
-          "label": "MemphisCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/be/MemphisCutscene.mp4/revision/latest?cb=20261115103216",
-          "normalized": "memphis",
-          "revision_timestamp": 20261115103216,
-          "similarity": 0.571
-        },
-        {
-          "label": "AstraiosCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6f/AstraiosCutscene.mp4/revision/latest?cb=20260426060018",
-          "normalized": "astraios",
-          "revision_timestamp": 20260426060018,
-          "similarity": 0.533
-        },
-        {
-          "label": "GhostCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8b/GhostCutscene.mp4/revision/latest?cb=20261102102706",
-          "normalized": "ghost",
-          "revision_timestamp": 20261102102706,
-          "similarity": 0.5
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6c/Pythios_opening.mp4/revision/latest?cb=20260118043205",
+      "normalized": "Pythios"
     },
     {
       "name": "Raven : Plague",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Raven_:_Plague",
-      "article_slug": "Raven_:_Plague",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Ravage_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/61/Ravage_cutscene.mp4/revision/latest?cb=20251101114349",
-          "normalized": "ravage",
-          "revision_timestamp": 20251101114349,
-          "similarity": 0.706
-        },
-        {
-          "label": "Scavenger_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/4d/Scavenger_cutscene.mp4/revision/latest?cb=20260429125204",
-          "normalized": "scavenger",
-          "revision_timestamp": 20260429125204,
-          "similarity": 0.6
-        },
-        {
-          "label": "TavernaCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/8/8c/TavernaCutscene.mp4/revision/latest?cb=20260816012239",
-          "normalized": "taverna",
-          "revision_timestamp": 20260816012239,
-          "similarity": 0.556
-        },
-        {
-          "label": "RekindleCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/af/RekindleCutscene.mp4/revision/latest?cb=20261018044813",
-          "normalized": "rekindle",
-          "revision_timestamp": 20261018044813,
-          "similarity": 0.526
-        },
-        {
-          "label": "SerenadeCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ad/SerenadeCutscene.mp4/revision/latest?cb=20260411110908",
-          "normalized": "serenade",
-          "revision_timestamp": 20260411110908,
-          "similarity": 0.526
-        }
-      ]
-    },
-    {
-      "name": "Sailor : Admiral",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Sailor_:_Admiral",
-      "article_slug": "Sailor_:_Admiral",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "SailorEon1Cs",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/32/SailorEon1Cs.mp4/revision/latest",
-          "normalized": "sailor",
-          "revision_timestamp": 0,
-          "similarity": 0.632
-        },
-        {
-          "label": "SaviorCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a9/SaviorCutscene.mp4/revision/latest?cb=20240913173846",
-          "normalized": "savior",
-          "revision_timestamp": 20240913173846,
-          "similarity": 0.526
-        },
-        {
-          "label": "AbomitableCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/2e/AbomitableCutscene.mp4/revision/latest?cb=20250209022113",
-          "normalized": "abomitable",
-          "revision_timestamp": 20250209022113,
-          "similarity": 0.522
-        },
-        {
-          "label": "Starscourge_-_Radiant's_Eon_1-17_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0f/Starscourge_-_Radiant%27s_Eon_1-17_cutscene.mp4/revision/latest?cb=20260314085711",
-          "normalized": "starscourgeradiant",
-          "revision_timestamp": 20260314085711,
-          "similarity": 0.516
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ab/RavenPlagOpening.mp4/revision/latest?cb=20260303125301",
+      "normalized": "Raven_:_Plague"
     },
     {
       "name": "Sharkyn : HammerHead",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Sharkyn_:_HammerHead",
-      "article_slug": "Sharkyn_:_HammerHead",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "Hammerhead_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/37/Hammerhead_cutscene.mp4/revision/latest?cb=20260711181518",
-          "normalized": "hammerhead",
-          "revision_timestamp": 20260711181518,
-          "similarity": 0.741
-        },
-        {
-          "label": "Sharkyn_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/96/Sharkyn_Cutscene.mp4/revision/latest?cb=20260206150904",
-          "normalized": "sharkyn",
-          "revision_timestamp": 20260206150904,
-          "similarity": 0.583
-        },
-        {
-          "label": "SerenadeCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ad/SerenadeCutscene.mp4/revision/latest?cb=20260411110908",
-          "normalized": "serenade",
-          "revision_timestamp": 20260411110908,
-          "similarity": 0.48
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/3/37/Hammerhead_cutscene.mp4/revision/latest?cb=20260711181518",
+      "normalized": "Sharkyn_:_HammerHead"
     },
     {
       "name": "Spectraflow",
       "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Spectraflow",
-      "article_slug": "Spectraflow",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "AstralOpeningEon1",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6a/AstralOpeningEon1.mp4/revision/latest",
-          "normalized": "astral",
-          "revision_timestamp": 0,
-          "similarity": 0.588
-        },
-        {
-          "label": "EtherealCutsceneNew",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/0/0d/EtherealCutsceneNew.mp4/revision/latest?cb=20260719035616",
-          "normalized": "ethereal",
-          "revision_timestamp": 20260719035616,
-          "similarity": 0.526
-        },
-        {
-          "label": "AstraiosCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6f/AstraiosCutscene.mp4/revision/latest?cb=20260426060018",
-          "normalized": "astraios",
-          "revision_timestamp": 20260426060018,
-          "similarity": 0.526
-        },
-        {
-          "label": "AstralZodiacCutsceneCurrent",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/44/AstralZodiacCutsceneCurrent.mp4/revision/latest?cb=20250816121637",
-          "normalized": "astralzodiac",
-          "revision_timestamp": 20250816121637,
-          "similarity": 0.522
-        },
-        {
-          "label": "Perpetualcutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/9/9b/Perpetualcutscene.mp4/revision/latest?cb=20260131092801",
-          "normalized": "perpetual",
-          "revision_timestamp": 20260131092801,
-          "similarity": 0.5
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/5/57/SpectraflowOpening.mov/revision/latest?cb=20260131103053",
+      "normalized": "Spectraflow"
     },
     {
       "name": "Memory",
       "tier": "CHALLENGED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Memory",
-      "article_slug": "Memory",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "NewMemoryCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/3/36/NewMemoryCutscene.mp4/revision/latest?cb=20250920083701",
-          "normalized": "memory",
-          "revision_timestamp": 20250920083701,
-          "similarity": 1.0
-        },
-        {
-          "label": "Memory_cutscene_rework",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a1/Memory_cutscene_rework.mp4/revision/latest?cb=20250920081623",
-          "normalized": "memory",
-          "revision_timestamp": 20250920081623,
-          "similarity": 1.0
-        },
-        {
-          "label": "Virtual_memory_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/a7/Virtual_memory_cutscene.mp4/revision/latest?cb=20260427092108",
-          "normalized": "virtualmemory",
-          "revision_timestamp": 20260427092108,
-          "similarity": 0.632
-        },
-        {
-          "label": "Emperor_Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6a/Emperor_Cutscene.mp4/revision/latest?cb=20260328091632",
-          "normalized": "emperor",
-          "revision_timestamp": 20260328091632,
-          "similarity": 0.615
-        },
-        {
-          "label": "DementorCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/70/DementorCutscene.mp4/revision/latest?cb=20261127094456",
-          "normalized": "dementor",
-          "revision_timestamp": 20261127094456,
-          "similarity": 0.571
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/3/36/NewMemoryCutscene.mp4/revision/latest?cb=20250920083701",
+      "normalized": "Memory"
     },
     {
       "name": "Neferkhaf",
       "tier": "CHALLENGED",
-      "article_url": "https://sol-rng.fandom.com/wiki/Neferkhaf",
-      "article_slug": "Neferkhaf",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "EthereaNewCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/f/fc/EthereaNewCutscene.mp4/revision/latest?cb=20261211160748",
-          "normalized": "etherea",
-          "revision_timestamp": 20261211160748,
-          "similarity": 0.5
-        }
-      ]
-    },
-    {
-      "name": "Eden",
-      "tier": "CHALLENGED+",
-      "article_url": "https://sol-rng.fandom.com/wiki/Eden",
-      "article_slug": "Eden",
-      "match_status": "no_match",
-      "suggestions": [
-        {
-          "label": "EludeCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6a/EludeCutscene.mp4/revision/latest?cb=20250620025714",
-          "normalized": "elude",
-          "revision_timestamp": 20250620025714,
-          "similarity": 0.667
-        },
-        {
-          "label": "DementorCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/7/70/DementorCutscene.mp4/revision/latest?cb=20261127094456",
-          "normalized": "dementor",
-          "revision_timestamp": 20261127094456,
-          "similarity": 0.5
-        },
-        {
-          "label": "RekindleCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/a/af/RekindleCutscene.mp4/revision/latest?cb=20261018044813",
-          "normalized": "rekindle",
-          "revision_timestamp": 20261018044813,
-          "similarity": 0.5
-        },
-        {
-          "label": "TrueJadeCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/1/1f/TrueJadeCutscene.mp4/revision/latest?cb=20261017223655",
-          "normalized": "truejade",
-          "revision_timestamp": 20261017223655,
-          "similarity": 0.5
-        },
-        {
-          "label": "PoseidonEon121Cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/4/48/PoseidonEon121Cutscene.mp4/revision/latest?cb=20260512025227",
-          "normalized": "poseidon",
-          "revision_timestamp": 20260512025227,
-          "similarity": 0.5
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/d/db/2025-08-30_04-03-44.mp4/revision/latest?cb=20250830081005",
+      "normalized": "Neferkhaf"
     },
     {
       "name": "Oblivion",
       "tier": "CHALLENGED+",
-      "article_url": "https://sol-rng.fandom.com/wiki/Oblivion",
-      "article_slug": "Oblivion",
-      "match_status": "ambiguous_versions",
-      "suggestions": [
-        {
-          "label": "Oblivion_cutscene_eon_1-32",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/d/d1/Oblivion_cutscene_eon_1-32.mp4/revision/latest?cb=20261124054159",
-          "normalized": "oblivion",
-          "revision_timestamp": 20261124054159,
-          "similarity": 1.0
-        },
-        {
-          "label": "New_oblivion_cutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/b/b1/New_oblivion_cutscene.mp4/revision/latest?cb=20240711201620",
-          "normalized": "oblivion",
-          "revision_timestamp": 20240711201620,
-          "similarity": 1.0
-        },
-        {
-          "label": "DominionCutscene",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/6/6c/DominionCutscene.mp4/revision/latest?cb=20260211134617",
-          "normalized": "dominion",
-          "revision_timestamp": 20260211134617,
-          "similarity": 0.625
-        },
-        {
-          "label": "Obsidian",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/5/53/Obsidian.mp4/revision/latest",
-          "normalized": "obsidian",
-          "revision_timestamp": 0,
-          "similarity": 0.625
-        },
-        {
-          "label": "OrionOpening",
-          "url": "https://static.wikia.nocookie.net/sol-rng/images/2/2b/OrionOpening.mp4/revision/latest?cb=20260314093340",
-          "normalized": "orion",
-          "revision_timestamp": 20260314093340,
-          "similarity": 0.615
-        }
-      ]
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/d/d1/Oblivion_cutscene_eon_1-32.mp4/revision/latest?cb=20261124054159",
+      "normalized": "Oblivion"
     }
-  ],
-  "skipped": []
+  ]
 }
