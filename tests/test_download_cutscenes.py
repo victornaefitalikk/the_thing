@@ -1,6 +1,9 @@
 """Tests for cutscene-specific scan timing and known no-star policies."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -13,10 +16,74 @@ from download_cutscenes import (
     normalize_aura_key,
     detect_overture_history_transition,
     detect_matrix_overdrive_transition,
+    read_report_entries,
 )
 
 
 class DownloadCutscenePolicyTests(unittest.TestCase):
+    def test_report_reader_uses_direct_url_not_article_url(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report_path = Path(temporary) / "current_cutscene_link_report.json"
+            report_path.write_text(json.dumps({
+                "generated_at": "2026-12-21T00:00:00Z",
+                "counts": {"wiki_auras": 3},
+                "selected": [
+                    {
+                        "name": "Apostolos",
+                        "tier": "MYTHIC",
+                        "article_url": "https://sol-rng.fandom.com/wiki/Apostolos",
+                        "url": "https://static.wikia.nocookie.net/sol-rng/images/a/ab/ApostolosCutscene.mp4/revision/latest?cb=1",
+                    },
+                    {
+                        "name": "Refraction",
+                        "tier": "MYTHIC",
+                        "article_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9d/PlaceholderRefractionOpening.mp4/revision/latest",
+                    },
+                    {
+                        "name": "Impeached",
+                        "tier": "GLORIOUS",
+                        "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/Impeached_imcrine_cutscene.mp4/revision/latest",
+                    },
+                ],
+                "missing": [
+                    {
+                        "name": "Unknown Missing",
+                        "article_url": "https://sol-rng.fandom.com/wiki/Unknown_Missing",
+                        "suggestions": [{
+                            "url": "https://static.wikia.nocookie.net/sol-rng/images/aa/aa/SomeSuggestion.mp4/revision/latest"
+                        }],
+                    }
+                ],
+                "skipped": [],
+            }), encoding="utf-8")
+
+            entries, tiers, metadata = read_report_entries(report_path)
+
+        self.assertEqual(entries, [(
+            "Apostolos",
+            "https://static.wikia.nocookie.net/sol-rng/images/a/ab/ApostolosCutscene.mp4/revision/latest?cb=1",
+        )])
+        self.assertEqual(tiers[entries[0][1]], "MYTHIC")
+        self.assertEqual(metadata["ignored_rows"], ["Refraction", "Impeached"])
+        self.assertEqual(metadata["wiki_auras"], 3)
+
+    def test_report_reader_deduplicates_direct_video_urls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report_path = Path(temporary) / "report.json"
+            video_url = "https://static.wikia.nocookie.net/aura.mp4/revision/latest"
+            report_path.write_text(json.dumps({
+                "selected": [
+                    {"name": "Aura One", "tier": "MYTHIC", "url": video_url},
+                    {"name": "Aura One Duplicate", "tier": "MYTHIC", "url": video_url},
+                ]
+            }), encoding="utf-8")
+
+            entries, tiers, metadata = read_report_entries(report_path)
+
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0][0], "Aura One")
+        self.assertEqual(tiers[video_url], "MYTHIC")
+
     def test_aura_names_normalize_across_punctuation(self):
         self.assertEqual(normalize_aura_key("Matrix : Reality"), "matrixreality")
         self.assertEqual(normalize_aura_key("Overture : History"), "overturehistory")
