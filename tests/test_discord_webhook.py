@@ -63,6 +63,27 @@ class DiscordWebhookTests(unittest.TestCase):
         self.assertIn("star-themed", embed["description"])
 
 
+    def test_embed_includes_user_supplied_biome_context(self):
+        embed = build_aura_embed({
+            "name": "Example Aura",
+            "rarity": 5000000,
+            "native_biome": "Windy",
+            "obtained_in_native_biome": True,
+            "biome_conditions": [
+                {"biome": "Windy", "conditions": ["Rainy", "Night"]}
+            ],
+            "other_conditions": ["Special requirement"],
+            "obtainment_method": "Natural roll",
+            "event_exclusive": False,
+        })
+        fields = {item["name"]: item["value"] for item in embed["fields"]}
+        self.assertEqual(fields["Native biome"], "Windy")
+        self.assertEqual(fields["Obtained in native biome"], "Yes")
+        self.assertEqual(fields["Biome conditions"], "Windy — Rainy, Night")
+        self.assertEqual(fields["Other conditions"], "Special requirement")
+        self.assertEqual(fields["Obtainment"], "Natural roll")
+        self.assertEqual(fields["Event exclusive"], "No")
+
     def test_chromatic_uses_original_paraphrase_for_game_flavor_text(self):
         embed = build_aura_embed(
             {"name": "CHROMATIC", "tier": "EXALTED"},
