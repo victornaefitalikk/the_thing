@@ -414,11 +414,10 @@ def detect_star_cutscene(
     search_phase: str = "normal",
     previous_box=None,
 ) -> dict:
-    """Detect the star-on-obscured-background reveal without using the Roll UI.
+    """Detect a genuine reveal star without requiring Roll UI or a hidden game HUD.
 
-    A candidate must match a known star silhouette anywhere in the usable window
-    and sit on a predominantly dark, low-detail cutscene backdrop.
-    This is intentionally stricter than a generic star/shape detector.
+    Known star silhouettes are validated locally. A dark, low-detail backdrop
+    strengthens the result, but visible gameplay and HUD elements do not veto it.
     """
     empty = {
         "detected": False,
@@ -641,11 +640,54 @@ def detect_star_cutscene(
             and background_edge_ratio <= 0.24
             and star_contrast >= 48.0
         )
+
+        # Measure contrast in a small ring around the star instead of using
+        # the whole screen. HUD borders and visible map geometry elsewhere
+        # should not invalidate an otherwise clear star silhouette.
+        local_pad_x = max(4, int(round(box_width * 0.75)))
+        local_pad_y = max(4, int(round(box_height * 0.75)))
+        local_left = max(0, x - local_pad_x)
+        local_top = max(0, y - local_pad_y)
+        local_right = min(width, x + box_width + local_pad_x)
+        local_bottom = min(height, y + box_height + local_pad_y)
+        local_region = frame[local_top:local_bottom, local_left:local_right]
+        local_mask = np.ones(local_region.shape[:2], dtype=bool)
+        star_left = x - local_left
+        star_top = y - local_top
+        local_mask[
+            star_top:star_top + box_height,
+            star_left:star_left + box_width,
+        ] = False
+        local_background = local_region[local_mask]
+        local_contrast = (
+            float(np.percentile(star_patch, 95))
+            - float(np.percentile(local_background, 75))
+            if local_background.size else star_contrast
+        )
+        visible_gameplay_star = (
+            float(score) >= max(float(minimum_template_score) + 0.10, 0.46)
+            and float(shape_check["shape_similarity"]) >= 0.52
+            and float(shape_check["shape_precision"]) >= 0.48
+            and float(shape_check["shape_recall"]) >= 0.36
+            and local_contrast >= 12.0
+        )
         candidate["white_star_brightness"] = white_star_brightness
         candidate["white_star_bright_ratio"] = white_star_bright_ratio
-        if dark_backdrop or smooth_colored_backdrop or white_star_dark_backdrop:
+        candidate["local_star_contrast"] = local_contrast
+        candidate["visible_gameplay_star"] = bool(visible_gameplay_star)
+        if (
+            dark_backdrop
+            or smooth_colored_backdrop
+            or white_star_dark_backdrop
+            or visible_gameplay_star
+        ):
             candidate["detected"] = True
-            candidate["reason"] = "Star cutscene conditions matched"
+            candidate["reason"] = (
+                "Star silhouette matched while gameplay/UI remained visible"
+                if visible_gameplay_star
+                and not (dark_backdrop or smooth_colored_backdrop or white_star_dark_backdrop)
+                else "Star cutscene conditions matched"
+            )
             rank = (
                 float(score)
                 + min(120.0, max(0.0, star_contrast)) / 400.0
@@ -670,16 +712,16 @@ def detect_star_cutscene(
 
 
 
+
+
 def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     """Validate the matched patch as the actual star silhouette, not just edges."""
     result = {
         "valid": False,
-        "clipped": False,
         "shape_similarity": 0.0,
         "shape_precision": 0.0,
         "shape_recall": 0.0,
         "radial_points": None,
-        "contour_box": None,
     }
     if (
         not isinstance(frame_gray, np.ndarray)
@@ -776,29 +818,6 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     _candidate_cost, contour, center_x, center_y = min(
         candidates, key=lambda item: item[0]
     )
-    contour_x, contour_y, contour_width, contour_height = cv2.boundingRect(
-        contour
-    )
-    result["contour_box"] = (
-        int(x0 + contour_x),
-        int(y0 + contour_y),
-        int(contour_width),
-        int(contour_height),
-    )
-    # A template box that cuts through even one of the long Sol rays must
-    # never be accepted. Returning this flag lets the multi-peak matcher try
-    # a larger scale at the same location instead of sampling a cropped star.
-    edge_tolerance = max(1, int(round(min(patch_w, patch_h) * 0.012)))
-    touches_edge = (
-        contour_x <= edge_tolerance
-        or contour_y <= edge_tolerance
-        or contour_x + contour_width >= patch_w - edge_tolerance
-        or contour_y + contour_height >= patch_h - edge_tolerance
-    )
-    if touches_edge:
-        result["clipped"] = True
-        return result
-
     radial_points = radial_star_points(
         contour,
         (float(center_x), float(center_y)),
@@ -880,15 +899,12 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     )
     result.update({
         "valid": bool(valid),
-        "clipped": False,
         "shape_similarity": similarity,
-        "contour_box": result["contour_box"],
         "shape_precision": precision,
         "shape_recall": recall,
         "radial_points": int(radial_points),
     })
     return result
-
 
 def detect_matrix_overdrive(
     frames: list[np.ndarray],

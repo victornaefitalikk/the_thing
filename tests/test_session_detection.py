@@ -328,6 +328,57 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["template_score"], 0.36)
         self.assertLess(result["box"][3] / frame.shape[0], 0.18)
 
+    def test_star_is_detected_while_gameplay_and_hud_remain_visible(self):
+        from tools.chromatic_detection import (
+            _default_template_path,
+            _extract_star_crop,
+        )
+
+        template_path = _default_template_path()
+        self.assertIsNotNone(template_path)
+        template_image = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(template_image)
+        star_crop = _extract_star_crop(template_image)
+        self.assertIsNotNone(star_crop)
+
+        frame = np.full((720, 1280), 145, dtype=np.uint8)
+        # Keep the game world and multiple HUD elements visible around the
+        # reveal star. These deliberately fail the global dark-backdrop gate.
+        for y in (55, 95, 610, 655):
+            cv2.line(frame, (0, y), (1279, y), 175, 2)
+        for x in (45, 205, 1060, 1230):
+            cv2.line(frame, (x, 40), (x, 680), 185, 2)
+        cv2.rectangle(frame, (12, 12), (220, 76), 220, 2)
+        cv2.putText(
+            frame, "ROLL  999", (28, 55), cv2.FONT_HERSHEY_SIMPLEX,
+            0.8, 245, 2, cv2.LINE_AA,
+        )
+        cv2.rectangle(frame, (1000, 610), (1260, 705), 205, 2)
+        cv2.putText(
+            frame, "INVENTORY", (1020, 660), cv2.FONT_HERSHEY_SIMPLEX,
+            0.65, 245, 2, cv2.LINE_AA,
+        )
+
+        target_height = 86
+        target_width = max(
+            24,
+            round(star_crop.shape[1] * target_height / star_crop.shape[0]),
+        )
+        star = cv2.resize(
+            star_crop,
+            (target_width, target_height),
+            interpolation=cv2.INTER_AREA,
+        )
+        left, top = 610, 315
+        frame[top:top + target_height, left:left + target_width] = star
+
+        backdrop = detect_cutscene_obscuration(frame)
+        self.assertFalse(backdrop["detected"], backdrop)
+
+        result = detect_star_cutscene(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertTrue(result.get("visible_gameplay_star"), result)
+
     def test_tiny_offset_star_is_found_without_roll_button(self):
         from tools.chromatic_detection import (
             _default_template_path,
