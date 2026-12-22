@@ -49,6 +49,7 @@ EXTENDED_SCAN_AURAS = {
     "prologue",
     "unknown",
 }
+EXTENDED_SCAN_START_SECONDS = 1.0
 EXTENDED_SCAN_END_SECONDS = 35.0
 EXTENDED_SCAN_INTERVAL_SECONDS = 1.0
 
@@ -78,7 +79,7 @@ def scan_timestamps_for_aura(aura_name: str, duration: float) -> list[float]:
 
     end = min(EXTENDED_SCAN_END_SECONDS, max(0.0, duration - 0.10))
     timestamps = []
-    current = SNAPSHOT_TIME_SECONDS
+    current = EXTENDED_SCAN_START_SECONDS
     while current <= end + 1e-6:
         timestamps.append(round(current, 2))
         current += EXTENDED_SCAN_INTERVAL_SECONDS
