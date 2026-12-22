@@ -707,6 +707,10 @@ def find_roblox_window():
             wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
         ]
         user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+        ]
+        user32.GetWindowRect.restype = wintypes.BOOL
         user32.GetWindowThreadProcessId.argtypes = [
             wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
         ]
@@ -777,9 +781,27 @@ def find_roblox_window():
             title_match = "roblox" in lowered and "studio" not in lowered
             process_match = is_roblox_player(hwnd)
             if process_match or title_match:
+                rect = wintypes.RECT()
+                if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    return True
+                width = max(0, int(rect.right) - int(rect.left))
+                height = max(0, int(rect.bottom) - int(rect.top))
+                area = width * height
+                if width < 240 or height < 180:
+                    return True
                 handle = getattr(hwnd, "value", hwnd)
+                # A titled Roblox game window outranks titleless utility
+                # windows from the same Player process. Among equally ranked
+                # candidates, prefer the largest visible game surface.
+                priority = (
+                    0 if process_match and title_match
+                    else 1 if title_match
+                    else 2 if process_match and title
+                    else 3
+                )
                 matches.append((
-                    0 if process_match else 1,
+                    priority,
+                    -area,
                     int(handle),
                     title or "Roblox",
                 ))
@@ -789,8 +811,8 @@ def find_roblox_window():
         user32.EnumWindows(callback, 0)
         if not matches:
             return None, None
-        matches.sort(key=lambda item: item[0])
-        _priority, handle, title = matches[0]
+        matches.sort(key=lambda item: (item[0], item[1]))
+        _priority, _negative_area, handle, title = matches[0]
         return handle, title
     except (AttributeError, OSError, TypeError, ValueError):
         return None, None
@@ -1348,17 +1370,20 @@ _ROLL_TEMPLATE_SCALES = (
 _ROLL_TEMPLATE_VARIANT_CACHE = {}
 
 
-def _get_roll_template_variants(template, display_scale=1.0):
-    """Reuse resized Roll templates between scans; pixel sizes match old logic."""
-    if template is None or not isinstance(template, np.ndarray) or template.size == 0:
-        return ()
+def find_roll_button_match(screen_image, template, display_scale=1.0):
+    """Find the Roll UI using the original multi-scale template matcher."""
+    if (
+        screen_image is None
+        or not isinstance(screen_image, np.ndarray)
+        or screen_image.size == 0
+        or template is None
+        or not isinstance(template, np.ndarray)
+        or template.size == 0
+    ):
+        return False, 0.0
 
+    frame_h, frame_w = screen_image.shape[:2]
     scale = max(0.01, min(1.0, float(display_scale)))
-    cache_key = (id(template), scale)
-    cached = _ROLL_TEMPLATE_VARIANT_CACHE.get(cache_key)
-    if cached is not None and cached[0] is template:
-        return cached[1]
-
     base = template
     if scale < 1.0:
         base = cv2.resize(
@@ -1371,55 +1396,23 @@ def _get_roll_template_variants(template, display_scale=1.0):
         )
 
     template_h, template_w = base.shape[:2]
-    variants = []
-    for match_scale in _ROLL_TEMPLATE_SCALES:
+    best_score = 0.0
+    for match_scale in (
+        0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40,
+    ):
         width = max(1, round(template_w * match_scale))
         height = max(1, round(template_h * match_scale))
-        interpolation = (
-            cv2.INTER_AREA if match_scale < 1.0 else cv2.INTER_CUBIC
-        )
-        scaled = cv2.resize(
-            base,
-            (width, height),
-            interpolation=interpolation,
-        )
-        variants.append((scaled, width, height))
-
-    # Only a handful of window sizes are used in practice. Bound the cache so
-    # changing monitor/window resolution cannot accumulate old variants.
-    _ROLL_TEMPLATE_VARIANT_CACHE[cache_key] = (template, tuple(variants))
-    while len(_ROLL_TEMPLATE_VARIANT_CACHE) > 6:
-        oldest_key = next(iter(_ROLL_TEMPLATE_VARIANT_CACHE))
-        if oldest_key == cache_key and len(_ROLL_TEMPLATE_VARIANT_CACHE) == 1:
-            break
-        _ROLL_TEMPLATE_VARIANT_CACHE.pop(oldest_key, None)
-    return _ROLL_TEMPLATE_VARIANT_CACHE[cache_key][1]
-
-
-def find_roll_button_match(screen_image, template, display_scale=1.0):
-    """Find the Roll UI using cached scales without changing match thresholds."""
-    if (
-        screen_image is None
-        or not isinstance(screen_image, np.ndarray)
-        or screen_image.size == 0
-        or template is None
-    ):
-        return False, 0.0
-
-    frame_h, frame_w = screen_image.shape[:2]
-    best_score = 0.0
-    for scaled, width, height in _get_roll_template_variants(
-        template, display_scale
-    ):
         if width > frame_w or height > frame_h:
             continue
-        result = cv2.matchTemplate(
+        interpolation = cv2.INTER_AREA if match_scale < 1.0 else cv2.INTER_CUBIC
+        scaled = cv2.resize(
+            base, (width, height), interpolation=interpolation
+        )
+        response = cv2.matchTemplate(
             screen_image, scaled, cv2.TM_CCOEFF_NORMED
         )
-        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(result)
+        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(response)
         best_score = max(best_score, float(maximum))
-        # Once a scale produces a near-perfect match, evaluating larger
-        # scales cannot materially improve the detection decision.
         if best_score >= 0.93:
             break
 
@@ -3054,9 +3047,6 @@ class JaneWindow(QMainWindow):
         self._aura_library_worker = None
         self._aura_recognition_worker = None
         self._roll_scan_worker = None
-        self._roll_last_match_signature = None
-        self._roll_last_match_scale = None
-        self._roll_last_match_result = (False, 0.0)
         self._scan_generation = 0
         # Limit background work so recognition cannot occupy every CPU core.
         self.thread_pool = QThreadPool(self)
@@ -4272,26 +4262,6 @@ class JaneWindow(QMainWindow):
 
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
-        signature = cv2.resize(
-            screenshot,
-            (160, 90),
-            interpolation=cv2.INTER_AREA,
-        )
-        previous_signature = self._roll_last_match_signature
-        previous_scale = self._roll_last_match_scale
-        reuse_match = (
-            isinstance(previous_signature, np.ndarray)
-            and previous_signature.shape == signature.shape
-            and previous_scale is not None
-            and abs(float(previous_scale) - float(scale)) < 0.0001
-        )
-        if reuse_match:
-            difference = cv2.absdiff(signature, previous_signature)
-            changed_ratio = float(np.count_nonzero(difference > 4)) / float(
-                max(1, difference.size)
-            )
-            reuse_match = changed_ratio <= 0.0005
-        cached_match, cached_confidence = self._roll_last_match_result
         template = self.roll_template
         generation = self._scan_generation
         # Captured frames are immutable after insertion into the buffer.
@@ -4319,12 +4289,11 @@ class JaneWindow(QMainWindow):
         )
 
         def inspect_roll_ui():
-            if reuse_match:
-                matched, confidence = cached_match, cached_confidence
-            else:
-                matched, confidence = find_roll_button_match(
-                    screenshot, template, display_scale=scale
-                )
+            # Always evaluate the fresh frame. The Roll button is small enough
+            # that a coarse signature cache could miss its appearance.
+            matched, confidence = find_roll_button_match(
+                screenshot, template, display_scale=scale
+            )
             star_hits = []
             full_frame_capture_hits = []
             center_candidate_seen = False
@@ -4527,8 +4496,6 @@ class JaneWindow(QMainWindow):
                 "screenshot": screenshot,
                 "matched": matched,
                 "confidence": confidence,
-                "match_signature": signature,
-                "match_scale": scale,
                 "star_cutscene": star_cutscene,
                 "star_capture_frames": star_capture_frames,
                 "star_capture_started_at": star_capture_started_at,
@@ -4558,11 +4525,6 @@ class JaneWindow(QMainWindow):
         screenshot = result["screenshot"]
         matched = bool(result["matched"])
         confidence = float(result["confidence"])
-        signature = result.get("match_signature")
-        if isinstance(signature, np.ndarray):
-            self._roll_last_match_signature = signature
-        self._roll_last_match_scale = float(result.get("match_scale") or 0.0)
-        self._roll_last_match_result = (matched, confidence)
         window_title = result.get("window_title") or "Roblox"
 
         # Keep a stable normal-gameplay reference. The candidate-frame worker
