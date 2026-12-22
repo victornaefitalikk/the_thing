@@ -39,11 +39,6 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
                         "tier": "MYTHIC",
                         "article_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9d/PlaceholderRefractionOpening.mp4/revision/latest",
                     },
-                    {
-                        "name": "Impeached",
-                        "tier": "GLORIOUS",
-                        "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/Impeached_imcrine_cutscene.mp4/revision/latest",
-                    },
                 ],
                 "missing": [
                     {
@@ -54,7 +49,11 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
                         }],
                     }
                 ],
-                "skipped": [],
+                "skipped": [{
+                    "name": "Impeached",
+                    "tier": "GLORIOUS",
+                    "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/Impeached_imcrine_cutscene.mp4/revision/latest",
+                }],
             }), encoding="utf-8")
 
             entries, tiers, metadata = read_report_entries(report_path)
