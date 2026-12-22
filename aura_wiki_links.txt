@@ -1,3 +1,0 @@
-# Add one aura wiki article URL per line.
-# Optional: put "Aura Name | " before a URL to name that page.
-
