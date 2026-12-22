@@ -852,7 +852,7 @@ def main() -> int:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     jobs = build_destinations(entries)
 
-    # This is a fresh fixed-5-second pass, so old scan reports/lists are replaced.
+    # This is a fresh scan pass, so old reports/lists are replaced.
     REPORT_FILE.write_text("", encoding="utf-8")
     NO_STAR_FILE.write_text("", encoding="utf-8")
 
@@ -874,6 +874,7 @@ def main() -> int:
     captured = 0
     no_star = 0
     special_reveals = 0
+    color_transitions = 0
     failed = 0
     no_star_names: list[str] = []
     keep_browser_open = False
@@ -900,12 +901,19 @@ def main() -> int:
                 png_data = result.get("png_data")
                 dimensions = result.get("dimensions") or (0, 0)
 
-                if status in {"STAR_FOUND", "SPECIAL_REVEAL"}:
+                if status in {"STAR_FOUND", "SPECIAL_REVEAL", "COLOR_TRANSITION_FOUND"}:
                     destination.write_bytes(png_data)
                     captured += 1
                     if status == "STAR_FOUND":
                         print(
                             f"  STAR FOUND at {actual_time:.2f}s "
+                            f"(score {float(detection['score']):.3f}; "
+                            f"{dimensions[0]}x{dimensions[1]})"
+                        )
+                    elif status == "COLOR_TRANSITION_FOUND":
+                        color_transitions += 1
+                        print(
+                            f"  COLOR TRANSITION FOUND at {actual_time:.2f}s "
                             f"(score {float(detection['score']):.3f}; "
                             f"{dimensions[0]}x{dimensions[1]})"
                         )
@@ -945,6 +953,7 @@ def main() -> int:
                     ),
                     "dimensions": list(dimensions),
                     "sampled_timestamps_seconds": result.get("sampled_timestamps", []),
+                    "color_transition": result.get("color_transition"),
                     "reason": result.get("reason"),
                 })
 
@@ -985,7 +994,8 @@ def main() -> int:
     print("\nFinished.")
     print(
         f"Snapshots saved: {captured} | No-star cutscenes: {no_star} | "
-        f"Special reveals: {special_reveals} | Errors: {failed}"
+        f"Special reveals: {special_reveals} | Color transitions: {color_transitions} | "
+        f"Errors: {failed}"
     )
     print(f"Aura list written to: {NO_STAR_FILE}")
     return 1 if failed else 0
