@@ -15,7 +15,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LIBRARY = ROOT / "assets" / "aura_library"
 DEFAULT_OUTPUT = ROOT / "aura_context_export.md"
-DEFAULT_MAX_BYTES = 24 * 1024 * 1024
+DEFAULT_MAX_BYTES = 24_000_000
 PRINT_FIELDS = (
     "tier",
     "rarity",
