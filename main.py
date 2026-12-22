@@ -261,6 +261,13 @@ def recognize_chromatic_or_library(
             if metadata is not None:
                 result["tier"] = metadata.get("tier")
                 result["rarity"] = metadata.get("rarity")
+                for field in (
+                    "native_biome", "obtained_in_native_biome",
+                    "biome_conditions", "other_conditions",
+                    "obtainment_method", "event_exclusive", "notes",
+                ):
+                    if field in metadata:
+                        result[field] = metadata[field]
         return result
     elif final_check and virtual_fatal.get("white_start"):
         virtual_debug = {
@@ -295,6 +302,13 @@ def recognize_chromatic_or_library(
             if metadata is not None:
                 chromatic["tier"] = metadata.get("tier")
                 chromatic["rarity"] = metadata.get("rarity")
+                for field in (
+                    "native_biome", "obtained_in_native_biome",
+                    "biome_conditions", "other_conditions",
+                    "obtainment_method", "event_exclusive", "notes",
+                ):
+                    if field in metadata:
+                        chromatic[field] = metadata[field]
         return chromatic
 
     # A partial multi-color sweep must not be mislabeled as a static local aura.
