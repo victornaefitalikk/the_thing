@@ -42,7 +42,7 @@ OUTPUT_DIR = BASE_DIR / "cutscene_snapshots"
 REPORT_FILE = OUTPUT_DIR / "star_scan_results.jsonl"
 NO_STAR_FILE = OUTPUT_DIR / "auras_without_star.txt"
 
-SNAPSHOT_TIME_SECONDS = 5.0
+SNAPSHOT_TIME_SECONDS = 6.0
 DEFAULT_MIN_SCORE = 0.48
 DETECTION_MAX_SIDE = 960
 
@@ -74,20 +74,10 @@ def normalize_aura_key(name: str) -> str:
 
 
 def scan_timestamps_for_aura(aura_name: str, duration: float) -> list[float]:
-    """Return the timestamps to inspect, using extended scans only where needed."""
-    key = normalize_aura_key(aura_name)
-    if key in KNOWN_NO_STAR_AURAS or duration <= SNAPSHOT_TIME_SECONDS:
+    """Every selected cutscene is captured at the same fixed six-second mark."""
+    if duration <= SNAPSHOT_TIME_SECONDS:
         return []
-    if key not in EXTENDED_SCAN_AURAS:
-        return [SNAPSHOT_TIME_SECONDS]
-
-    end = min(EXTENDED_SCAN_END_SECONDS, max(0.0, duration - 0.10))
-    timestamps = []
-    current = EXTENDED_SCAN_START_SECONDS
-    while current <= end + 1e-6:
-        timestamps.append(round(current, 2))
-        current += EXTENDED_SCAN_INTERVAL_SECONDS
-    return timestamps
+    return [SNAPSHOT_TIME_SECONDS]
 
 
 def _sample_star_color(sample: dict) -> tuple[float, float, float] | None:
@@ -663,161 +653,48 @@ def scan_cutscene_reveal(
     aura_name: str,
     minimum_score: float,
 ) -> dict:
-    """Find the strongest star frame, or preserve the known eye-shaped reveal."""
-    key = normalize_aura_key(aura_name)
-    if key in KNOWN_NO_STAR_AURAS:
-        return {
-            "status": "KNOWN_NO_STAR",
-            "timestamp": None,
-            "png_data": None,
-            "detection": None,
-            "dimensions": (0, 0),
-            "sampled_timestamps": [],
-            "reason": "User-verified cutscene has no star reveal.",
-        }
-
+    """Always save the six-second frame; star detection is diagnostic only."""
     if duration <= SNAPSHOT_TIME_SECONDS:
         return {
-            "status": "NO_STAR",
+            "status": "VIDEO_TOO_SHORT",
             "timestamp": None,
             "png_data": None,
             "detection": None,
             "dimensions": (0, 0),
             "sampled_timestamps": [],
-            "reason": "Video is shorter than the default 5-second snapshot time.",
-        }
-
-    timestamps = scan_timestamps_for_aura(aura_name, duration)
-    best = None
-    special_sample = None
-    star_samples = []
-    matrix_frames_rgb = []
-
-    for target in timestamps:
-        actual_time = seek_to_timestamp(driver, video, target)
-        png_data, detection, dimensions = take_snapshot_and_detect(
-            video,
-            minimum_score,
-        )
-
-        if key == "matrixoverdrive":
-            encoded = np.frombuffer(png_data, dtype=np.uint8)
-            frame_bgr = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
-            if frame_bgr is not None and frame_bgr.size:
-                height, width = frame_bgr.shape[:2]
-                max_side = max(width, height)
-                if max_side > 480:
-                    scale = 480.0 / float(max_side)
-                    frame_bgr = cv2.resize(
-                        frame_bgr,
-                        (max(1, round(width * scale)), max(1, round(height * scale))),
-                        interpolation=cv2.INTER_AREA,
-                    )
-                matrix_frames_rgb.append(
-                    cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-                )
-
-        if key in SPECIAL_REVEAL_TIMES and abs(
-            target - SPECIAL_REVEAL_TIMES[key]
-        ) < 0.01:
-            special_sample = {
-                "timestamp": actual_time,
-                "png_data": png_data,
-                "dimensions": dimensions,
-            }
-
-        if detection is not None:
-            candidate = {
-                "status": "STAR_FOUND",
-                "timestamp": actual_time,
-                "png_data": png_data,
-                "detection": detection,
-                "dimensions": dimensions,
-                "sampled_timestamps": timestamps,
-                "reason": None,
-            }
-            star_sample = {
-                "timestamp": actual_time,
-                "png_data": png_data,
-                "dimensions": dimensions,
-                "detection": detection,
-            }
-            star_samples.append(star_sample)
-            if (
-                best is None
-                or float(detection.get("score") or 0.0)
-                > float(best["detection"].get("score") or 0.0)
-            ):
-                best = candidate
-
-    if key == "overturehistory":
-        transition = detect_overture_history_transition(star_samples)
-        if transition["detected"]:
-            selected = transition["selected_sample"]
-            return {
-                "status": "COLOR_TRANSITION_FOUND",
-                "timestamp": selected["timestamp"],
-                "png_data": selected["png_data"],
-                "detection": selected["detection"],
-                "dimensions": selected["dimensions"],
-                "sampled_timestamps": timestamps,
-                "color_transition": {
-                    item: value for item, value in transition.items()
-                    if item != "selected_sample"
-                },
-                "reason": transition["reason"],
-            }
-
-    if key == "matrixoverdrive":
-        transition = detect_matrix_overdrive_transition(
-            matrix_frames_rgb,
-            star_samples,
-        )
-        if transition["detected"]:
-            selected = transition["selected_sample"]
-            return {
-                "status": "COLOR_TRANSITION_FOUND",
-                "timestamp": selected["timestamp"],
-                "png_data": selected["png_data"],
-                "detection": selected["detection"],
-                "dimensions": selected["dimensions"],
-                "sampled_timestamps": timestamps,
-                "color_transition": {
-                    item: value for item, value in transition.items()
-                    if item != "selected_sample"
-                },
-                "reason": transition["reason"],
-            }
-
-    # The user identified Unknown's real reveal at 25s as an eye, so this
-    # exact frame takes priority over unrelated star-like shapes elsewhere.
-    if special_sample is not None:
-        return {
-            "status": "SPECIAL_REVEAL",
-            **special_sample,
-            "detection": None,
-            "sampled_timestamps": timestamps,
             "reason": (
-                "Saved the user-identified eye-shaped reveal at 25 seconds; "
-                "it is not required to pass the star-contour detector."
+                f"Video duration ({duration:.2f}s) does not reach "
+                f"the {SNAPSHOT_TIME_SECONDS:.1f}s capture point."
             ),
         }
 
-    if best is not None:
-        return best
+    actual_time = seek_to_timestamp(driver, video, SNAPSHOT_TIME_SECONDS)
+    png_data, detection, dimensions = take_snapshot_and_detect(
+        video,
+        minimum_score,
+    )
+
+    if detection is None:
+        status = "FRAME_CAPTURED_NO_DETECTION"
+        reason = (
+            f"Frame saved at {SNAPSHOT_TIME_SECONDS:.1f}s; "
+            "Jane's star detector did not recognize a star in this frame. "
+            "The image is still saved for manual review."
+        )
+    else:
+        status = "FRAME_CAPTURED"
+        reason = None
 
     return {
-        "status": "NO_STAR",
-        "timestamp": None,
-        "png_data": None,
-        "detection": None,
-        "dimensions": (0, 0),
-        "sampled_timestamps": timestamps,
-        "reason": (
-            "No star-shaped contour passed the detector threshold in the "
-            "timestamps sampled."
-        ),
+        "status": status,
+        "timestamp": actual_time,
+        "png_data": png_data,
+        "detection": detection,
+        "dimensions": dimensions,
+        "sampled_timestamps": [SNAPSHOT_TIME_SECONDS],
+        "reason": reason,
     }
+
 
 def take_snapshot_and_detect(video, minimum_score: float) -> tuple[bytes, dict | None, tuple[int, int]]:
     """Take the full-resolution screenshot and run Jane's detector on a resized copy."""
@@ -948,11 +825,11 @@ def main() -> int:
             print(f"[INFO] Skipped {ignored_count} selected row(s) without a valid direct video URL.")
     print(f"Found {len(jobs)} unique direct cutscene video links.")
     print(
-        f"Checking {SNAPSHOT_TIME_SECONDS:.1f}s by default; "
-        f"extended cutscenes scan up to {EXTENDED_SCAN_END_SECONDS:.1f}s."
+        f"Capturing exactly {SNAPSHOT_TIME_SECONDS:.1f}s in every selected video. "
+        "A detector miss never prevents the PNG from being saved."
     )
     print(
-        "Known no-star cutscenes: "
+        "Known no-star cutscenes are also captured at the same timestamp: "
         + ", ".join(sorted(KNOWN_NO_STAR_AURAS))
     )
     print(f"Star threshold: {args.min_score:.2f}")
@@ -990,42 +867,28 @@ def main() -> int:
                 png_data = result.get("png_data")
                 dimensions = result.get("dimensions") or (0, 0)
 
-                if status in {"STAR_FOUND", "SPECIAL_REVEAL", "COLOR_TRANSITION_FOUND"}:
+                if png_data is not None:
+                    # The frame is always saved, whether or not star detection succeeds.
                     destination.write_bytes(png_data)
                     captured += 1
-                    if status == "STAR_FOUND":
+                    if detection is not None:
                         print(
-                            f"  STAR FOUND at {actual_time:.2f}s "
-                            f"(score {float(detection['score']):.3f}; "
-                            f"{dimensions[0]}x{dimensions[1]})"
-                        )
-                    elif status == "COLOR_TRANSITION_FOUND":
-                        color_transitions += 1
-                        print(
-                            f"  COLOR TRANSITION FOUND at {actual_time:.2f}s "
-                            f"(score {float(detection['score']):.3f}; "
+                            f"  FRAME SAVED at {actual_time:.2f}s "
+                            f"(star score {float(detection['score']):.3f}; "
                             f"{dimensions[0]}x{dimensions[1]})"
                         )
                     else:
-                        special_reveals += 1
+                        no_star_names.append(aura_name)
+                        write_no_star_list(no_star_names)
+                        no_star += 1
                         print(
-                            f"  SPECIAL REVEAL saved at {actual_time:.2f}s "
-                            f"(user-identified eye-shaped reveal; "
-                            f"{dimensions[0]}x{dimensions[1]})"
+                            f"  FRAME SAVED at {actual_time:.2f}s "
+                            f"(star detector did not match; PNG kept for review)"
                         )
                 else:
-                    # A stale star snapshot must not survive a no-star result.
                     destination.unlink(missing_ok=True)
-                    no_star_names.append(aura_name)
-                    write_no_star_list(no_star_names)
-                    no_star += 1
-                    if status == "KNOWN_NO_STAR":
-                        print("  KNOWN NO-STAR CUTSCENE — skipped star detection")
-                    else:
-                        print(
-                            "  NO STAR FOUND in sampled frames "
-                            f"({len(result.get('sampled_timestamps', []))} timestamps)"
-                        )
+                    failed += 1
+                    print(f"  NO FRAME SAVED: {result.get('reason') or status}")
 
                 append_report({
                     "aura": aura_name,
@@ -1084,8 +947,7 @@ def main() -> int:
 
     print("\nFinished.")
     print(
-        f"Snapshots saved: {captured} | No-star cutscenes: {no_star} | "
-        f"Special reveals: {special_reveals} | Color transitions: {color_transitions} | "
+        f"Frames saved: {captured} | Detector misses (frames still saved): {no_star} | "
         f"Errors: {failed}"
     )
     print(f"Aura list written to: {NO_STAR_FILE}")
