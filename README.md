@@ -18,41 +18,27 @@ py -m pip install -r requirements.txt
 py main.py
 ```
 
-## Capture cutscene reveal snapshots
+## Capture cutscene frames at 6 seconds
 
-The cutscene script uses Jane's existing star detector (`tools/star_detection.py`). Most videos are checked at exactly 5.0 seconds. A small set of known unusual cutscenes is scanned from 1 through 35 seconds so delayed reveals are not missed:
+`download_cutscenes.py` captures a full-resolution PNG at **exactly 6.0 seconds** from every selected direct video URL in `current_cutscene_link_report.json`.
 
-- `Overture : History` receives a blue-to-green color-sequence check on the same detector-confirmed star. The reference examples show a blue opening phase (center hue 111) and green finishing phase (center hue 60).
-- `Matrix : Overdrive` reuses Jane's Matrix color-transition detector: it anchors on the opening Matrix-colored star, then confirms a sustained red phase at the same center and comparable saturation.
-- `Prologue` receives the extended scan and keeps the ordinary star-shape check, even if its reveal does not resemble the standard star.
-- `Unknown` receives the extended scan. If the detector does not recognize the eye-shaped reveal, the frame at 25 seconds is still saved as a **special reveal**, not mislabeled as a star detection.
-- `Oblivion`, `Ascendant`, and `Matrix : Reality` are marked as known no-star cutscenes. They are not forced through star detection.
-- Star snapshots are saved as PNG files in `cutscene_snapshots`. No-star aura names are written to `cutscene_snapshots/auras_without_star.txt`.
-- `star_scan_results.jsonl` records the status, sampled timestamps, and detector score when one is available.
+- Every valid video gets its 6-second PNG, even when Jane's star detector returns no match or raises an error.
+- Detector results are diagnostic only. A detector miss is listed in `cutscene_snapshots/auras_without_star.txt`, but the PNG is still kept.
+- `Oblivion`, `Ascendant`, and `Matrix : Reality` also get their 6-second screenshots; their known no-star status no longer skips capture.
+- `star_scan_results.jsonl` records the aura, tier, direct video URL, capture time, detector score (when available), and whether a frame was saved.
+- Videos shorter than 6 seconds are reported as too short because they do not contain the requested frame.
 
-Install the optional dependencies once:
-
-```powershell
-py -m pip install -r requirements-download.txt
-```
-
-Run from the repository root:
+Run:
 
 ```powershell
 py download_cutscenes.py --browser librewolf
 ```
 
-The script opens each direct video URL in a separate LibreWolf automation window, waits for the video (and any normal browser verification) to load, then seeks to the timestamp(s) selected for that aura. It ignores aura labels beginning with `#` in `all_cutscene_links.txt`. The scan is a fresh pass each time, so old result files are replaced and stale snapshots for no-star videos are removed.
-
-To make the detector more permissive:
+The scanner reads only the direct video `url` value in each selected report row, not `article_url` or fuzzy suggestions. To use the legacy TXT list:
 
 ```powershell
-py download_cutscenes.py --browser librewolf --min-score 0.42
+py download_cutscenes.py --links all_cutscene_links.txt --browser librewolf
 ```
-
-A lower score can catch faint or unusual stars, but may also count non-star shapes as stars. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its existing profile.
-
-
 
 ## Build a cutscene list for currently obtainable high-tier auras
 
@@ -84,22 +70,16 @@ The builder uses Python's standard library and does not require additional packa
 
 ## Capture star frames from the cutscene link report
 
-`download_cutscenes.py` reads `current_cutscene_link_report.json` by default. It uses **only each selected aura's direct `url` video link**; it does not use `article_url` or unselected suggestions. It validates the CDN video path, including Fandom URLs ending in `/revision/latest`.
+`download_cutscenes.py` reads `current_cutscene_link_report.json` by default and uses only each selected aura's direct `url` video link. It does not use `article_url` or unselected suggestions.
 
 Run from the repository root:
 
 ```powershell
 py -m pip install -r requirements-download.txt
-py download_cutscenes.py
+py download_cutscenes.py --browser librewolf
 ```
 
-The scanner opens LibreWolf (or the selected supported browser), captures the frame(s) selected by Jane's star detector, and saves PNGs under `cutscene_snapshots`. It uses the existing per-aura rules for Overture : History, Matrix : Overdrive, Prologue, Unknown, and the known no-star cutscenes. Tier information is copied into `star_scan_results.jsonl`.
-
-The `selected` list is scanned by default. Rows without a direct video `url` are skipped rather than guessed. To use the older TXT list instead:
-
-```powershell
-py download_cutscenes.py --links all_cutscene_links.txt --browser librewolf
-```
+The script saves a PNG from **exactly 6.0 seconds** for every valid video. A failed star-detection result never prevents a screenshot from being saved. Detector misses are recorded separately so the images can still be reviewed manually. The result files are written under `cutscene_snapshots`.
 
 ## Aura rarity and biome context batches
 
