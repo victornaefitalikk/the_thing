@@ -390,7 +390,7 @@ def read_report_entries(report_path: Path) -> tuple[list[tuple[str, str]], dict[
         if (
             parsed.scheme not in {"http", "https"}
             or not parsed.hostname
-            or re.search(r"\\.(?:mp4|webm|mov)(?:/|$)", parsed.path.lower()) is None
+            or re.search(r"\.(?:mp4|webm|mov)(?:/|$)", parsed.path.lower()) is None
         ):
             ignored.append(name)
             continue
