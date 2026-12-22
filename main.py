@@ -74,6 +74,7 @@ from PySide6.QtWidgets import (
 )
 
 from aura_recognition import AuraReferenceLibrary
+from tools.cutscene_reference_detection import get_cutscene_reference_detector
 from tools.add_custom_aura_reference import (
     add_reference as save_custom_aura_reference,
     parse_rarity_denominator,
@@ -258,6 +259,23 @@ def recognize_chromatic_or_library(
             "_chromatic_diagnostics": chromatic,
         }
 
+    # Non-star cutscenes get a separate full-frame visual pass after the
+    # final reveal capture. This matcher does not invoke star/shape detection.
+    cutscene_diagnostics = None
+    if final_check:
+        try:
+            cutscene_diagnostics = get_cutscene_reference_detector(
+                BASE_DIR / "assets" / "aura_library"
+            ).detect(frames)
+        except Exception as error:
+            cutscene_diagnostics = {
+                "detected": False,
+                "reason": f"Full-frame cutscene matcher failed: {error}",
+                "top_matches": [],
+            }
+        if cutscene_diagnostics.get("detected"):
+            return cutscene_diagnostics
+
     if library is None or not library.ready:
         return {
             "name": None,
@@ -265,6 +283,7 @@ def recognize_chromatic_or_library(
                 chromatic if chromatic.get("center_color_samples") else None
             ),
             "_virtual_fatal_error_diagnostics": virtual_debug,
+            "_cutscene_reference_diagnostics": cutscene_diagnostics,
         }
 
     result = library.recognize(frames)
@@ -280,6 +299,7 @@ def recognize_chromatic_or_library(
             chromatic if chromatic.get("center_color_samples") else None
         ),
         "_virtual_fatal_error_diagnostics": virtual_debug,
+        "_cutscene_reference_diagnostics": cutscene_diagnostics,
     }
 
 
@@ -5023,6 +5043,7 @@ class JaneWindow(QMainWindow):
 
         self.publish_detection_debug_result(result)
         chromatic_debug = result.get("_chromatic_diagnostics")
+        cutscene_debug = result.get("_cutscene_reference_diagnostics")
         if result.get("_virtual_fatal_error_candidate"):
             self.set_detection_debug_status(
                 "White opening star found · still provisional; waiting about 6 seconds for blue/green."
@@ -5128,6 +5149,18 @@ class JaneWindow(QMainWindow):
                     f"RGB trail: {rgb_trace_text or 'unavailable'}"
                 )
                 self.set_monitor_status("Chromatic check · " + reason)
+            elif cutscene_debug:
+                top_matches = cutscene_debug.get("top_matches") or []
+                top_text = " | ".join(
+                    f"{item.get('name', '?')} {round(float(item.get('score') or 0.0) * 100)}%"
+                    for item in top_matches[:3]
+                )
+                self.aura_result_label.setText(
+                    "Aura not identified · full-frame reference was not decisive.\\n"
+                    + str(cutscene_debug.get("reason", "No confident cutscene match"))
+                    + f"\\nBest candidates: {top_text or 'none'}"
+                )
+                self.set_monitor_status("Cutscene visual check · no confident match")
             else:
                 self.aura_result_label.setText(
                     "Aura not identified · no reliable local color match."
@@ -5196,6 +5229,13 @@ class JaneWindow(QMainWindow):
                 f"{sequence.get('blue_window_samples', 0)} blue + "
                 f"{sequence.get('green_window_samples', 0)} green samples "
                 "around 8 seconds"
+            )
+        elif result.get("recognition_basis") == "cutscene_full_frame_orb":
+            detail = (
+                "Full-frame cutscene reference match · "
+                f"{int(result.get('inliers') or 0)} geometric inliers from "
+                f"{int(result.get('good_matches') or 0)} ORB matches · "
+                f"visual score {similarity}% · frame {int(result.get('matched_frame_index') or 0) + 1}"
             )
         elif result.get("recognition_basis") == "matrix_overdrive_temporal":
             matrix_debug = result.get("_matrix_overdrive_diagnostics") or {}

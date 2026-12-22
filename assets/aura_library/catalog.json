@@ -1,8 +1,2124 @@
 {
   "schema_version": 7,
   "local_only": true,
-  "updated_at": null,
-  "aura_count": 0,
-  "image_count": 0,
-  "auras": []
+  "updated_at": "2026-12-22",
+  "aura_count": 171,
+  "image_count": 171,
+  "auras": [
+    {
+      "name": "Abyssal Hunter",
+      "slug": "abyssal-hunter",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Abyssal Hunter.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Aegis",
+      "slug": "aegis",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Aegis.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Amethyst",
+      "slug": "amethyst",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Amethyst.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Anima",
+      "slug": "anima",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Anima.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Antivirus",
+      "slug": "antivirus",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Antivirus.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Anubis",
+      "slug": "anubis",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Anubis.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Apatite",
+      "slug": "apatite",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Apatite.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Apostolos",
+      "slug": "apostolos",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Apostolos.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Apotheosis",
+      "slug": "apotheosis",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Apotheosis.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Aquaria",
+      "slug": "aquaria",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Aquaria.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Aquatic : Flame",
+      "slug": "aquatic-flame",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Aquatic _ Flame.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Arcane : Dark",
+      "slug": "arcane-dark",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Arcane _ Dark.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Arcane : Legacy",
+      "slug": "arcane-legacy",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Arcane _ Legacy.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Arcane",
+      "slug": "arcane",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Arcane.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Archmage",
+      "slug": "archmage",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Archmage.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Ascendant",
+      "slug": "ascendant",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Ascendant.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Astraios",
+      "slug": "astraios",
+      "tier": "CHALLENGED+",
+      "images": [
+        {
+          "file": "Astraios.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Astral : Zodiac",
+      "slug": "astral-zodiac",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Astral _ Zodiac.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Astral",
+      "slug": "astral",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Astral.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Astronaut",
+      "slug": "astronaut",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Astronaut.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Atlas",
+      "slug": "atlas",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Atlas.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Atomic : Nucleus",
+      "slug": "atomic-nucleus",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Atomic _ Nucleus.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Aviator",
+      "slug": "aviator",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Aviator.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Blizzard",
+      "slug": "blizzard",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Blizzard.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Bloodlust",
+      "slug": "bloodlust",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Bloodlust.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Borealis",
+      "slug": "borealis",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Borealis.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Bounded : Aichmalotos",
+      "slug": "bounded-aichmalotos",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Bounded _ Aichmalotos.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Bounded : Unbound",
+      "slug": "bounded-unbound",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Bounded _ Unbound.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Carriage",
+      "slug": "carriage",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Carriage.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Celestial : Eclipse",
+      "slug": "celestial-eclipse",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Celestial - Eclipse.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Celestial : Divine",
+      "slug": "celestial-divine",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Celestial _ Divine.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Centurion",
+      "slug": "centurion",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Centurion.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Chillsear",
+      "slug": "chillsear",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Chillsear.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Chromatic : Genesis",
+      "slug": "chromatic-genesis",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Chromatic _ Genesis.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Cor Lunae",
+      "slug": "cor-lunae",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Cor Lunae.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Cosmos : Alice",
+      "slug": "cosmos-alice",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Cosmos _ Alice.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Cosmos",
+      "slug": "cosmos",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Cosmos.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Crystallized : Bejeweled",
+      "slug": "crystallized-bejeweled",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Crystallized _ Bejeweled.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Cytokinesis",
+      "slug": "cytokinesis",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Cytokinesis.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Divinus : Guardian",
+      "slug": "divinus-guardian",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Divinus _ Guardian.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Dominion",
+      "slug": "dominion",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Dominion.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Dreamer",
+      "slug": "dreamer",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Dreamer.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Dreamscape",
+      "slug": "dreamscape",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Dreamscape.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Eisveil",
+      "slug": "eisveil",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Eisveil.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Elude",
+      "slug": "elude",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Elude.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Empty",
+      "slug": "empty",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Empty.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Entropy",
+      "slug": "entropy",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Entropy.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Ethereal",
+      "slug": "ethereal",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Ethereal.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Evanescent",
+      "slug": "evanescent",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Evanescent.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Exotic : Apex",
+      "slug": "exotic-apex",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Exotic _ Apex.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Exotic : Void",
+      "slug": "exotic-void",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Exotic _ Void.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Faith",
+      "slug": "faith",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Faith.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Felled",
+      "slug": "felled",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Felled.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Flora : Evergreen",
+      "slug": "flora-evergreen",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Flora _ Evergreen.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Flora : Florest",
+      "slug": "flora-florest",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Flora _ Florest.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Flowed",
+      "slug": "flowed",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Flowed.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Flutter : Buggify",
+      "slug": "flutter-buggify",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Flutter _ Buggify.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Fragments of the Crimson Moon",
+      "slug": "fragments-of-the-crimson-moon",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Fragments of the Crimson Moon.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Galaxy",
+      "slug": "galaxy",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Galaxy.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Gargantua",
+      "slug": "gargantua",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Gargantua.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Glitch",
+      "slug": "glitch",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Glitch.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Gothic",
+      "slug": "gothic",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Gothic.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Graffiti",
+      "slug": "graffiti",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Graffiti.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Gravitational",
+      "slug": "gravitational",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Gravitational.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Guardian",
+      "slug": "guardian",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Guardian.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Hades",
+      "slug": "hades",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Hades.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Harnessed",
+      "slug": "harnessed",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Harnessed.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Hasuen",
+      "slug": "hasuen",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Hasuen.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Helios",
+      "slug": "helios",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Helios.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Hellborn",
+      "slug": "hellborn",
+      "tier": "CHALLENGED+",
+      "images": [
+        {
+          "file": "Hellborn.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Hellbound",
+      "slug": "hellbound",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Hellbound.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Hyper-Volt",
+      "slug": "hyper-volt",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Hyper-Volt.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Hyper-Volt : Ever-Storm",
+      "slug": "hyper-volt-ever-storm",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Hyper-Volt_Ever-Storm.jpg",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Icarus",
+      "slug": "icarus",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Icarus.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Imaginary",
+      "slug": "imaginary",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Imaginary.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Impeached",
+      "slug": "impeached",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Impeached.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Jade : Purity",
+      "slug": "jade-purity",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Jade _ Purity.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Jazz : Orchestra",
+      "slug": "jazz-orchestra",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Jazz _ Orchestra.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Juxtaposition",
+      "slug": "juxtaposition",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Juxtaposition.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Kyawthuite : Remembrance",
+      "slug": "kyawthuite-remembrance",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Kyawthuite - Remembrance.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Leviathan",
+      "slug": "leviathan",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Leviathan.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Lily",
+      "slug": "lily",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Lily.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Lotusfall",
+      "slug": "lotusfall",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Lotusfall.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Lullaby",
+      "slug": "lullaby",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Lullaby.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Lumenpool",
+      "slug": "lumenpool",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Lumenpool.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Lunar : Full Moon",
+      "slug": "lunar-full-moon",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Lunar _ Full Moon.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Maelstrom",
+      "slug": "maelstrom",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Maelstrom.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Magnetic : Reverse Polarity",
+      "slug": "magnetic-reverse-polarity",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Magnetic _ Reverse Polarity.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Matrix : Reality",
+      "slug": "matrix-reality",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Matrix _ Reality.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Matrix",
+      "slug": "matrix",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Matrix.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Melodic : Serenade",
+      "slug": "melodic-serenade",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Melodic _ Serenade.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Melodic",
+      "slug": "melodic",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Melodic.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Memory",
+      "slug": "memory",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Memory.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Meta",
+      "slug": "meta",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Meta.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Metabytes",
+      "slug": "metabytes",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Metabytes.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Monarch",
+      "slug": "monarch",
+      "tier": "CHALLENGED+",
+      "images": [
+        {
+          "file": "Monarch.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Moonchild",
+      "slug": "moonchild",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Moonchild.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Nautilus : Lost",
+      "slug": "nautilus-lost",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Nautilus _ Lost.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Neferkhaf",
+      "slug": "neferkhaf",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Neferkhaf.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Nightshade",
+      "slug": "nightshade",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Nightshade.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Nihility",
+      "slug": "nihility",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Nihility.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Oblivion",
+      "slug": "oblivion",
+      "tier": "CHALLENGED+",
+      "images": [
+        {
+          "file": "Oblivion.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Obsidian",
+      "slug": "obsidian",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Obsidian.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Oculus",
+      "slug": "oculus",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Oculus.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Oppression",
+      "slug": "oppression",
+      "tier": "CHALLENGED+",
+      "images": [
+        {
+          "file": "Oppression.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Origin",
+      "slug": "origin",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Origin.jpg",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Orion",
+      "slug": "orion",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Orion.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Outlaw",
+      "slug": "outlaw",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Outlaw.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Overseer",
+      "slug": "overseer",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Overseer.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Overture",
+      "slug": "overture",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Overture.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Parasite",
+      "slug": "parasite",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Parasite.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Perpetual",
+      "slug": "perpetual",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Perpetual.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Plasma",
+      "slug": "plasma",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Plasma.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Player : Respawn",
+      "slug": "player-respawn",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Player _ Respawn.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Point : Zero",
+      "slug": "point-zero",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Point _ Zero.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Poseidon : Atlantis",
+      "slug": "poseidon-atlantis",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Poseidon _ Atlantis.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Poseidon",
+      "slug": "poseidon",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Poseidon.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Projection",
+      "slug": "projection",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "Projection.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Prologue",
+      "slug": "prologue",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Prologue.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Prophecy",
+      "slug": "prophecy",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Prophecy.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Pythios",
+      "slug": "pythios",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Pythios.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Quartz : Rose",
+      "slug": "quartz-rose",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Quartz _ Rose.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Rage : Brawler",
+      "slug": "rage-brawler",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Rage _ Brawler.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Raven : Plague",
+      "slug": "raven-plague",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Raven _ Plague.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Ruby : Brimstone",
+      "slug": "ruby-brimstone",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Ruby _ Brimstone.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Ruins : Withered",
+      "slug": "ruins-withered",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Ruins _ Withered.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Ruins",
+      "slug": "ruins",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Ruins.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Runic : Wilt",
+      "slug": "runic-wilt",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Runic _ Wilt.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Runic",
+      "slug": "runic",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Runic.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sailor : Flying Dutchman",
+      "slug": "sailor-flying-dutchman",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Sailor _ Flying Dutchman.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sailor",
+      "slug": "sailor",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Sailor.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Savior",
+      "slug": "savior",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Savior.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sentinel",
+      "slug": "sentinel",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Sentinel.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sharkyn : HammerHead",
+      "slug": "sharkyn-hammerhead",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Sharkyn _ HammerHead.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sharkyn",
+      "slug": "sharkyn",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Sharkyn.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Shiftlock",
+      "slug": "shiftlock",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Shiftlock.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sirius",
+      "slug": "sirius",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Sirius.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sloth",
+      "slug": "sloth",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Sloth.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Solar : Solstice",
+      "slug": "solar-solstice",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Solar _ Solstice.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sophyra",
+      "slug": "sophyra",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Sophyra.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Soultorn",
+      "slug": "soultorn",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Soultorn.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Sovereign",
+      "slug": "sovereign",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Sovereign.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Spectraflow",
+      "slug": "spectraflow",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Spectraflow.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Spectre : Requiem",
+      "slug": "spectre-requiem",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Spectre _ Requiem.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Starborn",
+      "slug": "starborn",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Starborn.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Stargazer",
+      "slug": "stargazer",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Stargazer.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Starlight : Kunzite",
+      "slug": "starlight-kunzite",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Starlight _ Kunzite.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Starscourge : Radiant",
+      "slug": "starscourge-radiant",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Starscourge _ Radiant.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Starscourge",
+      "slug": "starscourge",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Starscourge.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Stormal : Hurricane",
+      "slug": "stormal-hurricane",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Stormal _ Hurricane.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Symbiosis",
+      "slug": "symbiosis",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Symbiosis.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Symphony",
+      "slug": "symphony",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Symphony.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Tomorrow",
+      "slug": "tomorrow",
+      "tier": "CHALLENGED+",
+      "images": [
+        {
+          "file": "Tomorrow.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "True Jade",
+      "slug": "true-jade",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "True Jade.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "True Kyawthuite",
+      "slug": "true-kyawthuite",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "True Kyawthuite.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "True Twilight",
+      "slug": "true-twilight",
+      "tier": "CHALLENGED",
+      "images": [
+        {
+          "file": "True Twilight.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Twilight : Iridescent Memory",
+      "slug": "twilight-iridescent-memory",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Twilight _ Iridescent Memory.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Twilight : Withering Grace",
+      "slug": "twilight-withering-grace",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Twilight _ Withering Grace.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Twilight",
+      "slug": "twilight",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Twilight.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Undefined",
+      "slug": "undefined",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Undefined.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Unknown",
+      "slug": "unknown",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Unknown.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Vega",
+      "slug": "vega",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Vega.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Velocity",
+      "slug": "velocity",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Velocity.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Virtual Memory",
+      "slug": "virtual-memory",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Virtual Memory.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Virtual : Full Control",
+      "slug": "virtual-full-control",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Virtual _ Full Control.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Virtual : Ultimate",
+      "slug": "virtual-ultimate",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Virtual _ Ultimate.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Virtual : WorldWide",
+      "slug": "virtual-worldwide",
+      "tier": "EXALTED",
+      "images": [
+        {
+          "file": "Virtual _ WorldWide.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Virtual",
+      "slug": "virtual",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Virtual.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Volcanic",
+      "slug": "volcanic",
+      "tier": "GLORIOUS",
+      "images": [
+        {
+          "file": "Volcanic.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Wraith",
+      "slug": "wraith",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Wraith.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    },
+    {
+      "name": "Zeus",
+      "slug": "zeus",
+      "tier": "MYTHIC",
+      "images": [
+        {
+          "file": "Zeus.png",
+          "kind": "cutscene full-frame context",
+          "source": "repository cutscene reference image"
+        }
+      ]
+    }
+  ],
+  "cutscene_reference_coverage": {
+    "source_report": "current_cutscene_link_report.json",
+    "report_generated_at": "2026-12-22T00:03:48.317Z",
+    "report_selected_rows": 181,
+    "matched_full_frame_images": 171,
+    "missing_aura_references": 10,
+    "matched_by_tier": {
+      "MYTHIC": 57,
+      "EXALTED": 46,
+      "GLORIOUS": 50,
+      "CHALLENGED": 12,
+      "CHALLENGED+": 6
+    },
+    "selected_by_tier": {
+      "MYTHIC": 58,
+      "EXALTED": 48,
+      "GLORIOUS": 54,
+      "CHALLENGED": 13,
+      "CHALLENGED+": 8
+    },
+    "missing": [
+      {
+        "name": "Harnessed : Elements",
+        "tier": "EXALTED"
+      },
+      {
+        "name": "Virtual : Fatal Error",
+        "tier": "EXALTED"
+      },
+      {
+        "name": "Matrix : Overdrive",
+        "tier": "GLORIOUS"
+      },
+      {
+        "name": "Sailor : Admiral",
+        "tier": "GLORIOUS"
+      },
+      {
+        "name": "Dream Catcher",
+        "tier": "CHALLENGED"
+      },
+      {
+        "name": "Dreammetric",
+        "tier": "CHALLENGED+"
+      },
+      {
+        "name": "Illusionary",
+        "tier": "CHALLENGED+"
+      },
+      {
+        "name": "Refraction",
+        "tier": "MYTHIC"
+      },
+      {
+        "name": "Archangel",
+        "tier": "GLORIOUS"
+      },
+      {
+        "name": "Overture : History",
+        "tier": "GLORIOUS"
+      }
+    ]
+  }
 }
