@@ -56,6 +56,50 @@ class AuraWikiPageReportTests(unittest.TestCase):
         self.assertEqual(metadata["counts"], {"wiki_auras": 3})
         self.assertTrue(metadata["included_skipped"])
 
+    def test_supports_older_report_rows_with_missing_or_wrong_article_urls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "current_cutscene_link_report.json"
+            path.write_text(json.dumps({
+                "source_wiki_url": "https://sol-rng.fandom.com/wiki/Auras",
+                "counts": {"wiki_auras": 4},
+                "selected": [
+                    {
+                        "name": "Apostolos",
+                        "tier": "MYTHIC",
+                        "article_url": "https://sol-rng.fandom.com/wiki/Apostolos",
+                        "url": "https://static.wikia.nocookie.net/cutscene.mp4",
+                    },
+                    {
+                        "name": "Refraction",
+                        "tier": "MYTHIC",
+                        "article_url": "https://static.wikia.nocookie.net/refraction.mp4",
+                        "normalized": "Refraction",
+                    },
+                    {
+                        "name": "Flutter : Buggify",
+                        "tier": "MYTHIC",
+                        "url": "https://static.wikia.nocookie.net/bug.mp4",
+                        "normalized": "Flutter_:_Buggify",
+                    },
+                ],
+            }), encoding="utf-8")
+
+            entries, metadata = read_report_entries(path)
+
+        self.assertEqual(
+            [entry["article_url"] for entry in entries],
+            [
+                "https://sol-rng.fandom.com/wiki/Apostolos",
+                "https://sol-rng.fandom.com/wiki/Refraction",
+                "https://sol-rng.fandom.com/wiki/Flutter_:_Buggify",
+            ],
+        )
+        self.assertEqual(
+            [entry["article_url_derived"] for entry in entries],
+            [False, True, True],
+        )
+        self.assertEqual(metadata["unrepresented_aura_count"], 1)
+
     def test_can_exclude_skipped_entries(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "report.json"
