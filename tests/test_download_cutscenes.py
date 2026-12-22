@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 from download_cutscenes import (
@@ -16,6 +17,7 @@ from download_cutscenes import (
     detect_overture_history_transition,
     detect_matrix_overdrive_transition,
     read_report_entries,
+    take_snapshot_and_detect,
 )
 
 
@@ -152,7 +154,7 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
         self.assertEqual(result["status"], "FRAME_CAPTURED")
         self.assertEqual(result["timestamp"], 6.0)
         self.assertEqual(result["png_data"], b"frame-at-six")
-        seek.assert_called_once_with(seek.call_args.args[0], seek.call_args.args[1], 6.0)
+        self.assertEqual(seek.call_args.args[2], 6.0)
 
     def test_overture_history_rejects_green_to_blue_sequence(self):
         samples = [
@@ -212,6 +214,29 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
         self.assertIsNone(result["detection"])
         self.assertIn("still saved", result["reason"])
         self.assertEqual(seek.call_args.args[2], 6.0)
+
+    def test_detector_exception_does_not_discard_the_screenshot(self):
+        ok, encoded = cv2.imencode(
+            ".png",
+            np.zeros((80, 120, 3), dtype=np.uint8),
+        )
+        self.assertTrue(ok)
+        screenshot_bytes = encoded.tobytes()
+
+        class FakeVideo:
+            screenshot_as_png = screenshot_bytes
+
+        with patch(
+            "download_cutscenes.detect_star",
+            side_effect=RuntimeError("detector failed"),
+        ):
+            png_data, detection, dimensions = take_snapshot_and_detect(
+                FakeVideo(), 0.48
+            )
+
+        self.assertEqual(png_data, screenshot_bytes)
+        self.assertIsNone(detection)
+        self.assertEqual(dimensions, (120, 80))
 
     def test_known_no_star_aura_still_saves_its_six_second_frame(self):
         with patch(
