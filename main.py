@@ -3697,7 +3697,7 @@ class JaneWindow(QMainWindow):
         self.aura_capture_timer.stop()
         self.update_start_button()
         self.set_star_detection_status(
-            "STAR SCAN ACTIVE · building a stable gameplay baseline, then watching the center."
+            "STAR SCAN ACTIVE · building a stable gameplay baseline, then watching for the star silhouette."
         )
         self.set_monitor_status("Looking for the Roblox window…")
         self.star_scan_capture_timer.start()
@@ -4475,12 +4475,12 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Reveal cutscene detected · sampling aura")
             return
 
-        star_reason = star.get("reason", "waiting for the center star color")
-        self.set_monitor_status(f"Waiting for center star color · {star_reason}")
+        star_reason = star.get("reason", "waiting for a matching star silhouette")
+        self.set_monitor_status(f"Waiting for star silhouette · {star_reason}")
         self.aura_result_label.setText(
-            "Center-color scan: " + star_reason + ". Jane compares the exact "
-            "center against the stable gameplay reference; Roll-button detection "
-            "is only additional context."
+            "Star-silhouette scan: " + star_reason + ". Jane requires a matching "
+            "star shape, an obscured reveal backdrop, and a scene transition; "
+            "the Roll button is only additional context."
         )
 
     def on_roll_scan_failed(self, message):
