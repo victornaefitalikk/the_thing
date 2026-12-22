@@ -77,6 +77,39 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
         self.assertEqual(result["green_samples"], 2)
         self.assertEqual(result["selected_sample"]["timestamp"], 4.0)
 
+    def test_overture_scan_returns_the_final_green_star_snapshot(self):
+        detections = [
+            {"score": 0.85, "bbox": [105, 121, 142, 153], "center_hsv": [111, 152, 200]},
+            {"score": 0.85, "bbox": [105, 121, 142, 153], "center_hsv": [108, 148, 196]},
+            {"score": 0.85, "bbox": [105, 121, 142, 153], "center_hsv": [78, 145, 220]},
+            {"score": 0.85, "bbox": [105, 121, 142, 153], "center_hsv": [60, 133, 234]},
+        ]
+        call_count = {"value": 0}
+
+        def capture(_video, _minimum_score):
+            index = call_count["value"]
+            call_count["value"] += 1
+            if index < len(detections):
+                return f"frame-{index + 1}".encode(), detections[index], (384, 381)
+            return b"other-frame", None, (384, 381)
+
+        with patch(
+            "download_cutscenes.seek_to_timestamp",
+            side_effect=lambda _driver, _video, timestamp: timestamp,
+        ), patch(
+            "download_cutscenes.take_snapshot_and_detect",
+            side_effect=capture,
+        ):
+            result = scan_cutscene_reveal(
+                object(), object(), 40.0, "Overture : History", 0.48
+            )
+
+        self.assertEqual(result["status"], "COLOR_TRANSITION_FOUND")
+        self.assertEqual(result["timestamp"], 4.0)
+        self.assertEqual(result["png_data"], b"frame-4")
+        self.assertEqual(result["color_transition"]["blue_samples"], 2)
+        self.assertEqual(result["color_transition"]["green_samples"], 2)
+
     def test_overture_history_rejects_green_to_blue_sequence(self):
         samples = [
             self._star_sample(1.0, (60, 133, 234)),
