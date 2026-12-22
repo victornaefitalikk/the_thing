@@ -80,6 +80,59 @@ py download_cutscenes.py --links current_cutscene_links.txt --browser librewolf
 
 The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
 
+## Aura rarity and biome context batches
+
+Jane keeps user-supplied aura facts in `assets/aura_library/aura_names.json`, separately from the local star-image files in `catalog.json`. This means new metadata batches do **not** replace or rewrite your star images.
+
+Prepare one JSON file per batch. You can keep each batch small and merge them later:
+
+```json
+{
+  "auras": [
+    {
+      "name": "Example Aura",
+      "tier": "GLORIOUS",
+      "rarity": 1000000,
+      "native_biome": "Windy",
+      "obtained_in_native_biome": true,
+      "biome_conditions": [
+        {
+          "biome": "Windy",
+          "conditions": ["Rainy", "Night"]
+        }
+      ],
+      "other_conditions": [],
+      "obtainment_method": "Natural roll",
+      "event_exclusive": false,
+      "notes": ""
+    }
+  ]
+}
+```
+
+Rarity is stored as its denominator: `1000000` means `1 in 1,000,000`. The native-biome flag accepts true, false, or null/unknown. Biome conditions can be plain text or objects containing a biome and its conditions. Omitted fields in a later batch never erase facts already imported.
+
+Validate a batch before changing the local metadata:
+
+```powershell
+py tools/import_aura_context.py aura_context_part_001.json --dry-run
+```
+
+Then merge one or several parts:
+
+```powershell
+py tools/import_aura_context.py aura_context_part_001.json aura_context_part_002.json
+```
+
+Export a printable Markdown list, or JSON/CSV for later processing:
+
+```powershell
+py tools/export_aura_context.py --format md
+py tools/export_aura_context.py --format json --output aura_context_export.json
+```
+
+Exports are automatically divided into numbered parts when they reach 24,000,000 bytes, staying below a 25 MB file cap. The export combines metadata with the local star-reference file paths; it does not duplicate the image files.
+
 ## Current features
 
 - Dark desktop interface with Overview, Auras, Inventory and Settings sections
