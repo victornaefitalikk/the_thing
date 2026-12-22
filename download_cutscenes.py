@@ -33,7 +33,6 @@ except ImportError as error:
 
 
 BASE_DIR = Path(__file__).resolve().parent
-LINKS_FILE = BASE_DIR / "all_cutscene_links.txt"
 OUTPUT_DIR = BASE_DIR / "cutscene_snapshots"
 REPORT_FILE = OUTPUT_DIR / "star_scan_results.jsonl"
 NO_STAR_FILE = OUTPUT_DIR / "auras_without_star.txt"
@@ -50,223 +49,6 @@ KNOWN_NO_STAR_AURAS = {
 }
 
 
-def normalize_aura_key(name: str) -> str:
-    """Normalize aura labels for the small set of cutscene-specific rules."""
-    return re.sub(r"[^a-z0-9]+", "", str(name or "").casefold())
-
-
-def scan_timestamps_for_aura(aura_name: str, duration: float) -> list[float]:
-    """Every selected cutscene is captured at the same fixed six-second mark."""
-    if duration <= SNAPSHOT_TIME_SECONDS:
-        return []
-    return [SNAPSHOT_TIME_SECONDS]
-
-
-def _sample_star_color(sample: dict) -> tuple[float, float, float] | None:
-    """Read a detector-confirmed star's center HSV values."""
-    detection = sample.get("detection") if isinstance(sample, dict) else None
-    hsv = detection.get("center_hsv") if isinstance(detection, dict) else None
-    if not isinstance(hsv, (list, tuple)) or len(hsv) < 3:
-        return None
-    try:
-        hue, saturation, value = (float(component) for component in hsv[:3])
-    except (TypeError, ValueError):
-        return None
-    if saturation < 50.0 or value < 65.0:
-        return None
-    return hue, saturation, value
-
-
-def _sample_star_center_percent(sample: dict) -> tuple[float, float] | None:
-    """Convert a detector box center to percentages of its source frame."""
-    detection = sample.get("detection") if isinstance(sample, dict) else None
-    box = detection.get("bbox") if isinstance(detection, dict) else None
-    dimensions = sample.get("dimensions") if isinstance(sample, dict) else None
-    if not isinstance(box, (list, tuple)) or len(box) < 4:
-        return None
-    if not isinstance(dimensions, (list, tuple)) or len(dimensions) < 2:
-        return None
-    try:
-        width, height = float(dimensions[0]), float(dimensions[1])
-        x, y, box_width, box_height = (float(value) for value in box[:4])
-    except (TypeError, ValueError):
-        return None
-    if width <= 0 or height <= 0:
-        return None
-
-    scale = min(1.0, DETECTION_MAX_SIDE / max(width, height))
-    detector_width = max(1.0, round(width * scale))
-    detector_height = max(1.0, round(height * scale))
-    return (
-        (x + box_width / 2.0) / detector_width * 100.0,
-        (y + box_height / 2.0) / detector_height * 100.0,
-    )
-
-
-def detect_overture_history_transition(samples: list[dict]) -> dict:
-    """Confirm Overture : History's detector-verified blue-to-green star."""
-    result = {
-        "detected": False,
-        "reason": "no blue-to-green star-color sequence found",
-        "blue_samples": 0,
-        "green_samples": 0,
-        "color_trace": [],
-        "selected_sample": None,
-    }
-    observations = []
-    for sample in samples if isinstance(samples, (list, tuple)) else []:
-        color = _sample_star_color(sample)
-        center = _sample_star_center_percent(sample)
-        if color is None or center is None:
-            continue
-        hue, saturation, value = color
-        label = (
-            "blue" if 96.0 <= hue <= 145.0 else
-            "green" if 35.0 <= hue <= 86.0 else
-            None
-        )
-        if label is None:
-            continue
-        try:
-            timestamp = float(sample.get("timestamp"))
-        except (TypeError, ValueError):
-            continue
-        observations.append({
-            "sample": sample,
-            "timestamp": timestamp,
-            "hue": hue,
-            "saturation": saturation,
-            "value": value,
-            "label": label,
-            "center": center,
-        })
-
-    blue = [item for item in observations if item["label"] == "blue"]
-    green = [item for item in observations if item["label"] == "green"]
-    result["blue_samples"] = len(blue)
-    result["green_samples"] = len(green)
-    result["color_trace"] = [
-        {
-            "timestamp_seconds": round(item["timestamp"], 2),
-            "color": item["label"],
-            "hue": round(item["hue"], 1),
-            "saturation": round(item["saturation"], 1),
-        }
-        for item in observations
-    ][:40]
-
-    if not blue or not green:
-        result["reason"] = "blue opening phase or green finishing phase was not found"
-        return result
-
-    first = observations[0]
-    last = observations[-1]
-    blue_center = np.median(
-        np.asarray([item["center"] for item in blue], dtype=np.float32),
-        axis=0,
-    )
-    green_center = np.median(
-        np.asarray([item["center"] for item in green], dtype=np.float32),
-        axis=0,
-    )
-    center_drift = float(np.linalg.norm(blue_center - green_center))
-    ordered = (
-        first["label"] == "blue"
-        and last["label"] == "green"
-        and green[0]["timestamp"] > blue[0]["timestamp"]
-    )
-    same_star = center_drift <= 12.0
-    confirmed = ordered and same_star
-    result.update({
-        "detected": bool(confirmed),
-        "reason": (
-            "detector-confirmed star changed from blue to green"
-            if confirmed else
-            "blue/green colors did not form an ordered transition on the same centered star"
-        ),
-        "center_drift_percent": round(center_drift, 2),
-        "selected_sample": green[-1]["sample"] if confirmed else None,
-    })
-    return result
-
-
-def detect_matrix_overdrive_transition(
-    frames_rgb: list[np.ndarray],
-    samples: list[dict],
-) -> dict:
-    """Reuse Jane's Matrix detector and require a red star on the tracked center."""
-    result = {
-        "detected": False,
-        "reason": "Matrix baseline or delayed red star sample unavailable",
-        "color_trace": [],
-        "selected_sample": None,
-        "red_star_samples": 0,
-    }
-    valid = []
-    for sample in samples if isinstance(samples, (list, tuple)) else []:
-        color = _sample_star_color(sample)
-        center = _sample_star_center_percent(sample)
-        if color is None or center is None:
-            continue
-        try:
-            timestamp = float(sample.get("timestamp"))
-        except (TypeError, ValueError):
-            continue
-        valid.append({
-            "sample": sample,
-            "timestamp": timestamp,
-            "color": color,
-            "center": center,
-        })
-    if not valid:
-        return result
-
-    baseline = valid[0]
-    baseline_hsv = baseline["sample"]["detection"].get("center_hsv")
-    try:
-        from tools.session_detection import detect_matrix_overdrive
-        matrix_result = detect_matrix_overdrive(
-            frames_rgb,
-            baseline_hsv,
-            baseline["center"],
-        )
-    except Exception as error:
-        result["reason"] = f"Matrix color detector failed: {error}"
-        return result
-
-    red = [
-        item for item in valid
-        if item["color"][0] <= 10.0 or item["color"][0] >= 170.0
-    ]
-    baseline_center = np.asarray(baseline["center"], dtype=np.float32)
-    red_same_star = [
-        item for item in red
-        if float(np.linalg.norm(
-            np.asarray(item["center"], dtype=np.float32) - baseline_center
-        )) <= 12.0
-        and item["timestamp"] > baseline["timestamp"]
-    ]
-    result.update({
-        "red_star_samples": len(red_same_star),
-        "color_trace": matrix_result.get("rgb_trace", []),
-        "matrix_detector": {
-            key: value for key, value in matrix_result.items()
-            if key not in {"detected", "rgb_trace"}
-        },
-    })
-    confirmed = bool(matrix_result.get("detected")) and bool(red_same_star)
-    result.update({
-        "detected": confirmed,
-        "reason": (
-            "Matrix-like opening star followed by a sustained red phase"
-            if confirmed else
-            matrix_result.get("reason", result["reason"])
-        ),
-        "selected_sample": red_same_star[-1]["sample"] if confirmed else None,
-    })
-    return result
-
-
 def filename_from_url(url: str) -> str:
     """Extract a safe video filename from a Fandom CDN URL."""
     parts = [unquote(part) for part in urlsplit(url).path.split("/") if part]
@@ -281,50 +63,6 @@ def filename_from_url(url: str) -> str:
     if stem in reserved:
         filename = f"_{filename}"
     return filename
-
-
-def clean_aura_name(label: str, url: str) -> str:
-    """Turn the # label into a readable aura name."""
-    value = (label or filename_from_url(url)).strip()
-    for extension in (".mp4", ".webm", ".mov"):
-        if value.lower().endswith(extension):
-            value = value[:-len(extension)]
-            break
-    value = value.replace("_", " ").replace("-", " ")
-    value = re.sub(r"\s+", " ", value).strip(" .")
-    return value or Path(filename_from_url(url)).stem
-
-
-def read_entries(file_path: Path) -> list[tuple[str, str]]:
-    """Read comment-label/URL pairs, ignoring labels as non-download lines."""
-    if not file_path.is_file():
-        raise FileNotFoundError(f"Link file not found: {file_path}")
-
-    entries: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    pending_label = ""
-
-    with file_path.open("r", encoding="utf-8-sig") as file:
-        for line_number, raw_line in enumerate(file, start=1):
-            line = raw_line.strip()
-            if not line:
-                continue
-            if line.startswith("#"):
-                pending_label = line[1:].strip()
-                continue
-            if not line.lower().startswith(("http://", "https://")):
-                print(f"[WARN] Ignoring non-URL line {line_number}: {line}")
-                continue
-            if line in seen:
-                pending_label = ""
-                continue
-
-            seen.add(line)
-            entries.append((pending_label or filename_from_url(line), line))
-            pending_label = ""
-
-    return entries
-
 
 
 def read_report_entries(report_path: Path) -> tuple[list[tuple[str, str]], dict[str, str], dict]:
@@ -346,31 +84,15 @@ def read_report_entries(report_path: Path) -> tuple[list[tuple[str, str]], dict[
     if not isinstance(report, dict) or not isinstance(report.get("selected"), list):
         raise ValueError("The report must contain a 'selected' list.")
 
-    entries: list[tuple[str, str]] = []
-    tiers_by_url: dict[str, str] = {}
-    seen_urls: set[str] = set()
-    ignored = []
-    for row in report["selected"]:
-        if not isinstance(row, dict):
-            continue
-        name = str(row.get("name") or "").strip()
-        url = str(row.get("url") or "").strip()
-        if not name or not url:
-            ignored.append(name or "(unnamed row)")
-            continue
-        parsed = urlsplit(url)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.hostname
-            or re.search(r"\.(?:mp4|webm|mov)(?:/|$)", parsed.path.lower()) is None
-        ):
-            ignored.append(name)
-            continue
-        if url in seen_urls:
-            continue
-        seen_urls.add(url)
-        entries.append((name, url))
-        tiers_by_url[url] = str(row.get("tier") or "Unknown")
+    report_path = args.report.expanduser()
+    if not report_path.is_absolute():
+        report_path = BASE_DIR / report_path
+    try:
+        entries, tiers_by_url, report_metadata = read_report_entries(report_path)
+    except (OSError, UnicodeError, ValueError) as error:
+        print(f"[ERROR] {error}")
+        return 1
+    source_label = f"Cutscene report: {report_path}"
 
     if not entries:
         raise ValueError(
@@ -400,7 +122,7 @@ def build_destinations(entries: list[tuple[str, str]]) -> list[tuple[str, str, P
         if counts[filename.casefold()] > 1:
             suffix = hashlib.sha1(url.encode("utf-8")).hexdigest()[:8]
             stem = f"{stem}_{suffix}"
-        results.append((clean_aura_name(label, url), url, OUTPUT_DIR / f"{stem}.png"))
+        results.append((label, url, OUTPUT_DIR / f"{stem}.png"))
     return results
 
 
@@ -632,7 +354,6 @@ def scan_cutscene_reveal(
     driver,
     video,
     duration: float,
-    aura_name: str,
     minimum_score: float,
 ) -> dict:
     """Always save the six-second frame; star detection is diagnostic only."""
@@ -734,12 +455,6 @@ def main() -> int:
         help="JSON report; reads direct video URLs from each selected row's url field.",
     )
     parser.add_argument(
-        "--links",
-        type=Path,
-        default=None,
-        help="Optional legacy comment/URL TXT list instead of the JSON report.",
-    )
-    parser.add_argument(
         "--browser",
         choices=("auto", "librewolf", "firefox", "chrome", "edge"),
         default="auto",
@@ -815,10 +530,6 @@ def main() -> int:
         f"Capturing exactly {SNAPSHOT_TIME_SECONDS:.1f}s in every selected video. "
         "A detector miss never prevents the PNG from being saved."
     )
-    print(
-        "Known no-star cutscenes are also captured at the same timestamp: "
-        + ", ".join(sorted(KNOWN_NO_STAR_AURAS))
-    )
     print(f"Star threshold: {args.min_score:.2f}")
     print(f"PNG snapshots: {OUTPUT_DIR}")
     print(f"Detector misses (their PNGs are still saved): {NO_STAR_FILE}")
@@ -843,7 +554,6 @@ def main() -> int:
                     driver,
                     video,
                     duration,
-                    aura_name,
                     args.min_score,
                 )
                 status = result["status"]
