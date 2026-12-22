@@ -34,40 +34,7 @@ Run:
 py download_cutscenes.py --browser librewolf
 ```
 
-The scanner reads only the direct video `url` value in each selected report row, not `article_url` or fuzzy suggestions. To use the legacy TXT list:
-
-```powershell
-py download_cutscenes.py --links all_cutscene_links.txt --browser librewolf
-```
-
-## Build a cutscene list for currently obtainable high-tier auras
-
-The list builder reads the current aura index used by Jane's wiki integration and includes only the **MYTHIC, EXALTED, GLORIOUS, CHALLENGED and CHALLENGED+** sections. It then matches those aura names against the existing `all_cutscene_links.txt` source list.
-
-Run it from the repository root:
-
-```powershell
-py tools/build_current_cutscene_links.py
-```
-
-It creates:
-
-- `current_cutscene_links.txt`: the optional legacy TXT input for the scanner.
-- `current_cutscene_link_report.json`: matches, missing auras, and other available cutscene versions.
-- `cutscene_link_overrides.json`: an editable file for aura names that need a manual filename match or should be skipped.
-
-When more than one cutscene filename matches an aura, the builder initially selects the latest CDN revision timestamp and records the alternatives in the report. A recent upload timestamp is only a useful version hint, not a guarantee that the animation is the one currently shown in-game. The scanner now defaults to the report's direct `selected[].url` video links; the filtered TXT list can still be supplied with `--links`. Review those alternatives and use the overrides file to select a different filename when needed. The original `all_cutscene_links.txt` is never modified.
-
-To scan the report's directly selected cutscene videos, run:
-
-```powershell
-py download_cutscenes.py --browser librewolf
-```
-
-The legacy filtered TXT list remains available with `--links current_cutscene_links.txt`.
-
-The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
-
+The scanner reads only the direct video `url` value in each selected report row, not `article_url` or fuzzy suggestions. The old link-list builder and TXT fallback have been removed; the curated JSON report is now the sole input.
 ## Aura rarity and biome context batches
 
 Jane keeps user-supplied aura facts in `assets/aura_library/aura_names.json`, separately from the local star-image files in `catalog.json`. This means new metadata batches do **not** replace or rewrite your star images.
