@@ -18,7 +18,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import cv2
 import numpy as np
@@ -38,7 +38,7 @@ def safe_slug(value: str) -> str:
 
 
 def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[list[dict], dict]:
-    """Read aura article URLs directly from current_cutscene_link_report.json."""
+    """Read article URLs directly from either supported report JSON format."""
     if not path.is_file():
         raise FileNotFoundError(f"Cutscene report not found: {path}")
 
@@ -54,6 +54,19 @@ def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[li
     if not isinstance(report.get("selected"), list):
         raise ValueError("The report is missing its 'selected' aura list.")
 
+    source_wiki = urlsplit(str(report.get("source_wiki_url") or ""))
+    if source_wiki.scheme in {"http", "https"} and source_wiki.hostname:
+        wiki_host = source_wiki.hostname.casefold()
+        wiki_path = source_wiki.path.rstrip("/")
+        if "/wiki/" in wiki_path:
+            wiki_base_path = wiki_path.rsplit("/", 1)[0] + "/"
+        else:
+            wiki_base_path = "/wiki/"
+        wiki_base = f"{source_wiki.scheme}://{source_wiki.netloc}{wiki_base_path}"
+    else:
+        wiki_host = "sol-rng.fandom.com"
+        wiki_base = "https://sol-rng.fandom.com/wiki/"
+
     sections = ["selected", "missing", "multiple_versions"]
     if include_skipped:
         sections.append("skipped")
@@ -61,6 +74,7 @@ def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[li
     entries = []
     seen_urls = set()
     ignored = []
+    derived_urls = []
     for section in sections:
         rows = report.get(section, [])
         if rows is None:
@@ -71,14 +85,33 @@ def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[li
             if not isinstance(row, dict):
                 continue
             name = str(row.get("name") or "").strip()
+            if not name:
+                ignored.append("(unnamed row)")
+                continue
+
             article_url = str(row.get("article_url") or "").strip()
-            if not name or not article_url:
-                ignored.append(name or "(unnamed row)")
-                continue
-            parsed = urlsplit(article_url)
-            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-                ignored.append(name)
-                continue
+            parsed = urlsplit(article_url) if article_url else None
+            valid_article_url = bool(
+                parsed
+                and parsed.scheme in {"http", "https"}
+                and parsed.hostname
+                and parsed.hostname.casefold() == wiki_host
+                and parsed.path.startswith(wiki_base_path)
+            )
+
+            if not valid_article_url:
+                slug = (
+                    row.get("article_slug")
+                    or row.get("normalized")
+                    or name.replace(" ", "_")
+                )
+                slug = str(slug).strip().replace(" ", "_")
+                if not slug:
+                    ignored.append(name)
+                    continue
+                article_url = wiki_base + quote(slug, safe="_:-()'!,.")
+                derived_urls.append(name)
+
             if article_url in seen_urls:
                 continue
             seen_urls.add(article_url)
@@ -88,18 +121,29 @@ def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[li
                 "article_url": article_url,
                 "report_section": section,
                 "match_status": row.get("match_status") or row.get("selection_method"),
+                "article_url_derived": name in derived_urls,
             })
 
     if not entries:
         raise ValueError(
-            "No article_url values were found in the report's aura sections."
+            "No aura article pages could be read from the report's aura sections."
         )
 
+    reported_aura_count = (
+        report.get("counts", {}).get("wiki_auras")
+        if isinstance(report.get("counts"), dict) else None
+    )
     metadata = {
         "generated_at": report.get("generated_at"),
         "source_wiki_url": report.get("source_wiki_url"),
         "counts": report.get("counts", {}),
         "ignored_rows": ignored,
+        "derived_article_urls": derived_urls,
+        "reported_aura_count": reported_aura_count,
+        "unrepresented_aura_count": (
+            max(0, int(reported_aura_count) - len(entries))
+            if isinstance(reported_aura_count, int) else None
+        ),
         "included_skipped": include_skipped,
     }
     return entries, metadata
