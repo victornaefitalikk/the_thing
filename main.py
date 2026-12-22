@@ -794,10 +794,9 @@ def find_roblox_window():
                 # windows from the same Player process. Among equally ranked
                 # candidates, prefer the largest visible game surface.
                 priority = (
-                    0 if process_match and title_match
-                    else 1 if title_match
-                    else 2 if process_match and title
-                    else 3
+                    0 if process_match and title
+                    else 1 if process_match
+                    else 2
                 )
                 matches.append((
                     priority,
