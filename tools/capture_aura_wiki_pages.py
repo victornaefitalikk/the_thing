@@ -23,8 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from PIL import Image
-from io import BytesIO
+import cv2
+import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +57,12 @@ def read_link_entries(path: Path) -> list[tuple[str | None, str]]:
 
         if line.startswith("#"):
             label = line[1:].strip()
+            instruction = label.casefold()
+            if instruction.startswith((
+                "add one ", "optional:", "or place ", "format:",
+                "example:", "https://", "http://",
+            )):
+                continue
             pending_name = label or pending_name
             continue
 
@@ -249,7 +255,8 @@ def page_details(driver) -> dict:
             title: document.title || "",
             height: Math.max(root?.scrollHeight || 0, body?.scrollHeight || 0),
             viewport: window.innerHeight || 800,
-            width: window.innerWidth || 1200
+            width: window.innerWidth || 1200,
+            scrollY: Math.round(window.scrollY || 0)
         };
         """
     )
@@ -348,14 +355,20 @@ def capture_page(
         part += 1
         filename = f"{slug}_part_{part:03d}.jpg"
         destination = page_dir / filename
-        with Image.open(BytesIO(screenshot)) as image:
-            image.convert("RGB").save(
-                destination,
-                format="JPEG",
-                quality=88,
-                optimize=True,
-                progressive=True,
-            )
+        frame = cv2.imdecode(
+            np.frombuffer(screenshot, dtype=np.uint8),
+            cv2.IMREAD_COLOR,
+        )
+        if frame is None or frame.size == 0:
+            raise RuntimeError("Browser screenshot could not be decoded.")
+        ok, encoded = cv2.imencode(
+            ".jpg",
+            frame,
+            [cv2.IMWRITE_JPEG_QUALITY, 88, cv2.IMWRITE_JPEG_OPTIMIZE, 1],
+        )
+        if not ok:
+            raise RuntimeError("Could not encode the page screenshot as JPEG.")
+        destination.write_bytes(encoded.tobytes())
         images.append({
             "file": str(destination.relative_to(output_dir)).replace("\\", "/"),
             "scroll_y": int(details.get("scrollY") or y),
