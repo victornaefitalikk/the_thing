@@ -63,7 +63,7 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
             "https://static.wikia.nocookie.net/sol-rng/images/a/ab/ApostolosCutscene.mp4/revision/latest?cb=1",
         )])
         self.assertEqual(tiers[entries[0][1]], "MYTHIC")
-        self.assertEqual(metadata["ignored_rows"], ["Refraction", "Impeached"])
+        self.assertEqual(metadata["ignored_rows"], ["Refraction"])
         self.assertEqual(metadata["wiki_auras"], 3)
 
     def test_report_reader_deduplicates_direct_video_urls(self):
