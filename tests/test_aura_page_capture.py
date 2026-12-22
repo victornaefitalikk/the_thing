@@ -1,56 +1,103 @@
-"""Tests for TXT-driven aura wiki article screenshot input parsing."""
+"""Tests for report-driven aura wiki article screenshot input."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from tools.capture_aura_wiki_pages import read_link_entries, safe_slug
+from tools.capture_aura_wiki_pages import read_report_entries, safe_slug
 
 
-class AuraWikiPageInputTests(unittest.TestCase):
-    def test_reads_bare_urls_with_optional_comment_labels(self):
+class AuraWikiPageReportTests(unittest.TestCase):
+    def test_reads_selected_missing_and_skipped_pages(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "links.txt"
-            path.write_text(
-                "# Apostolos\n"
-                "https://solsrngwiki.com/wiki/apostolos/\n"
-                "\n"
-                "https://solsrngwiki.com/wiki/unknown/\n",
-                encoding="utf-8",
-            )
-            entries = read_link_entries(path)
+            path = Path(temporary) / "current_cutscene_link_report.json"
+            path.write_text(json.dumps({
+                "generated_at": "2026-12-22T00:00:00Z",
+                "counts": {"wiki_auras": 3},
+                "selected": [
+                    {
+                        "name": "Apostolos", "tier": "MYTHIC",
+                        "article_url": "https://sol-rng.fandom.com/wiki/Apostolos",
+                        "selection_method": "only_match",
+                    }
+                ],
+                "missing": [
+                    {
+                        "name": "Prologue", "tier": "GLORIOUS",
+                        "article_url": "https://sol-rng.fandom.com/wiki/Prologue",
+                        "match_status": "no_match",
+                    }
+                ],
+                "multiple_versions": [
+                    {
+                        "name": "Apostolos", "tier": "MYTHIC",
+                        "article_url": "https://sol-rng.fandom.com/wiki/Apostolos",
+                    }
+                ],
+                "skipped": [
+                    {
+                        "name": "Impeached", "tier": "GLORIOUS",
+                        "article_url": "https://sol-rng.fandom.com/wiki/Impeached",
+                    }
+                ],
+            }), encoding="utf-8")
 
-        self.assertEqual(entries, [
-            ("Apostolos", "https://solsrngwiki.com/wiki/apostolos/"),
-            (None, "https://solsrngwiki.com/wiki/unknown/"),
-        ])
+            entries, metadata = read_report_entries(path)
 
-    def test_reads_inline_name_and_url_pairs(self):
+        self.assertEqual(
+            [entry["name"] for entry in entries],
+            ["Apostolos", "Prologue", "Impeached"],
+        )
+        self.assertEqual(
+            [entry["report_section"] for entry in entries],
+            ["selected", "missing", "skipped"],
+        )
+        self.assertEqual(metadata["counts"], {"wiki_auras": 3})
+        self.assertTrue(metadata["included_skipped"])
+
+    def test_can_exclude_skipped_entries(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "links.txt"
-            path.write_text(
-                "Matrix : Overdrive | https://solsrngwiki.com/wiki/matrix-overdrive/\n",
-                encoding="utf-8",
-            )
-            entries = read_link_entries(path)
+            path = Path(temporary) / "report.json"
+            path.write_text(json.dumps({
+                "selected": [{
+                    "name": "A", "article_url": "https://example.com/wiki/A"
+                }],
+                "missing": [],
+                "skipped": [{
+                    "name": "B", "article_url": "https://example.com/wiki/B"
+                }],
+            }), encoding="utf-8")
 
-        self.assertEqual(entries[0][0], "Matrix : Overdrive")
-        self.assertTrue(entries[0][1].endswith("/matrix-overdrive/"))
+            entries, metadata = read_report_entries(path, include_skipped=False)
 
-    def test_ignores_instruction_comments_and_duplicate_urls(self):
+        self.assertEqual([entry["name"] for entry in entries], ["A"])
+        self.assertFalse(metadata["included_skipped"])
+
+    def test_ignores_rows_without_article_urls_and_bad_urls(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "links.txt"
-            path.write_text(
-                "# Add one aura wiki article URL per line.\n"
-                "# Optional: put a label before a URL.\n"
-                "https://solsrngwiki.com/wiki/example/\n"
-                "https://solsrngwiki.com/wiki/example/\n",
-                encoding="utf-8",
-            )
-            entries = read_link_entries(path)
+            path = Path(temporary) / "report.json"
+            path.write_text(json.dumps({
+                "selected": [
+                    {"name": "No article", "url": "https://cdn.example/cutscene.mp4"},
+                    {"name": "Bad article", "article_url": "not-a-url"},
+                    {"name": "Good", "article_url": "https://example.com/wiki/Good"},
+                ],
+                "missing": [],
+                "skipped": [],
+            }), encoding="utf-8")
 
-        self.assertEqual(len(entries), 1)
-        self.assertIsNone(entries[0][0])
+            entries, metadata = read_report_entries(path)
+
+        self.assertEqual([entry["name"] for entry in entries], ["Good"])
+        self.assertEqual(len(metadata["ignored_rows"]), 2)
+
+    def test_requires_selected_list(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "report.json"
+            path.write_text(json.dumps({"missing": []}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                read_report_entries(path)
 
     def test_safe_slug_produces_windows_friendly_names(self):
         self.assertEqual(safe_slug("Matrix : Overdrive"), "matrix-overdrive")
