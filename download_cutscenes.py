@@ -6,8 +6,9 @@ Most cutscenes are checked at 5 seconds. Selected unusual reveals are scanned
 through 35 seconds, Unknown's eye-shaped reveal is saved at 25 seconds, and
 known no-star cutscenes are recorded without forcing a star detection.
 
-Aura labels in comments in all_cutscene_links.txt are paired with the following
-URL. Results and the no-star list are rewritten for each fresh scan.
+By default, direct video URLs are read from selected[].url in
+current_cutscene_link_report.json. Use --links to fall back to the TXT list.
+Results and the no-star list are rewritten for each fresh scan.
 """
 
 from __future__ import annotations
@@ -351,6 +352,69 @@ def read_entries(file_path: Path) -> list[tuple[str, str]]:
             pending_label = ""
 
     return entries
+
+
+
+def read_report_entries(report_path: Path) -> tuple[list[tuple[str, str]], dict[str, str], dict]:
+    """Read direct cutscene video URLs from selected[].url in the JSON report.
+
+    Deliberately do not fall back to article_url: the 'url' property is the
+    direct cutscene video source this scanner needs.
+    """
+    if not report_path.is_file():
+        raise FileNotFoundError(f"Cutscene report not found: {report_path}")
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"{report_path.name} is not valid JSON "
+            f"(line {error.lineno}, column {error.colno})."
+        ) from error
+
+    if not isinstance(report, dict) or not isinstance(report.get("selected"), list):
+        raise ValueError("The report must contain a 'selected' list.")
+
+    entries: list[tuple[str, str]] = []
+    tiers_by_url: dict[str, str] = {}
+    seen_urls: set[str] = set()
+    ignored = []
+    for row in report["selected"]:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        url = str(row.get("url") or "").strip()
+        if not name or not url:
+            ignored.append(name or "(unnamed row)")
+            continue
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or not parsed.path.lower().endswith((".mp4", ".webm", ".mov"))
+        ):
+            ignored.append(name)
+            continue
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+        entries.append((name, url))
+        tiers_by_url[url] = str(row.get("tier") or "Unknown")
+
+    if not entries:
+        raise ValueError(
+            "No direct cutscene video URLs were found in selected[].url. "
+            "The scanner does not use article_url or suggestion candidates."
+        )
+
+    metadata = {
+        "generated_at": str(report.get("generated_at") or ""),
+        "wiki_auras": (
+            report.get("counts", {}).get("wiki_auras")
+            if isinstance(report.get("counts"), dict) else None
+        ),
+        "ignored_rows": ignored,
+    }
+    return entries, tiers_by_url, metadata
 
 
 def build_destinations(entries: list[tuple[str, str]]) -> list[tuple[str, str, Path]]:
@@ -800,10 +864,16 @@ def main() -> int:
         description="Scan the usual 5-second frame plus selected delayed reveals and save detected cutscenes."
     )
     parser.add_argument(
+        "--report",
+        type=Path,
+        default=BASE_DIR / "current_cutscene_link_report.json",
+        help="JSON report; reads direct video URLs from each selected row's url field.",
+    )
+    parser.add_argument(
         "--links",
         type=Path,
-        default=LINKS_FILE,
-        help="Input comment/URL list (default: all_cutscene_links.txt).",
+        default=None,
+        help="Optional legacy comment/URL TXT list instead of the JSON report.",
     )
     parser.add_argument(
         "--browser",
@@ -835,18 +905,32 @@ def main() -> int:
     if args.timeout < 30 or args.timeout > 3600:
         parser.error("--timeout must be between 30 and 3600 seconds.")
 
-    links_file = args.links.expanduser()
-    if not links_file.is_absolute():
-        links_file = BASE_DIR / links_file
-
-    try:
-        entries = read_entries(links_file)
-    except (OSError, UnicodeError) as error:
-        print(f"[ERROR] {error}")
-        return 1
+    entries: list[tuple[str, str]]
+    tiers_by_url: dict[str, str] = {}
+    report_metadata = {}
+    if args.links is not None:
+        links_file = args.links.expanduser()
+        if not links_file.is_absolute():
+            links_file = BASE_DIR / links_file
+        try:
+            entries = read_entries(links_file)
+        except (OSError, UnicodeError) as error:
+            print(f"[ERROR] {error}")
+            return 1
+        source_label = f"TXT link list: {links_file}"
+    else:
+        report_path = args.report.expanduser()
+        if not report_path.is_absolute():
+            report_path = BASE_DIR / report_path
+        try:
+            entries, tiers_by_url, report_metadata = read_report_entries(report_path)
+        except (OSError, UnicodeError, ValueError) as error:
+            print(f"[ERROR] {error}")
+            return 1
+        source_label = f"Cutscene report: {report_path}"
 
     if not entries:
-        print("[ERROR] No video URLs were found.")
+        print("[ERROR] No direct cutscene video URLs were found.")
         return 1
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -856,8 +940,8 @@ def main() -> int:
     REPORT_FILE.write_text("", encoding="utf-8")
     NO_STAR_FILE.write_text("", encoding="utf-8")
 
-    print(f"Input link list: {links_file}")
-    print(f"Found {len(jobs)} unique cutscene links.")
+    print(source_label)
+    print(f"Found {len(jobs)} unique direct cutscene video links.")
     print(
         f"Checking {SNAPSHOT_TIME_SECONDS:.1f}s by default; "
         f"extended cutscenes scan up to {EXTENDED_SCAN_END_SECONDS:.1f}s."
@@ -942,6 +1026,7 @@ def main() -> int:
                     "aura": aura_name,
                     "file": destination.name if png_data is not None else None,
                     "url": url,
+                    "tier": tiers_by_url.get(url),
                     "status": status,
                     "timestamp_seconds": (
                         round(actual_time, 3) if actual_time is not None else None
@@ -964,6 +1049,7 @@ def main() -> int:
                     "aura": aura_name,
                     "file": destination.name,
                     "url": url,
+                    "tier": tiers_by_url.get(url),
                     "status": "ERROR",
                     "reason": str(error),
                 })
