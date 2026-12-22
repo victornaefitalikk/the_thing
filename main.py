@@ -85,6 +85,7 @@ from tools.session_detection import (
     detect_cutscene_obscuration,
     detect_star_cutscene,
     should_refresh_star_scan_baseline,
+    should_scan_for_reveal,
     detect_virtual_fatal_error_center_color,
 )
 from tools.chromatic_detection import (
@@ -4125,6 +4126,18 @@ class JaneWindow(QMainWindow):
             # This prevents a centered glow, UI icon, or bright button from
             # being mistaken for the reveal star.
             for index, record in enumerate(buffered_records):
+                # A buffered gameplay frame is never valid reveal evidence
+                # while the normal Roll control is still detectable.
+                record_roll_match = matched if index == len(buffered_records) - 1 else (
+                    find_roll_button_match(
+                        record["gray"],
+                        template,
+                        display_scale=float(record.get("display_scale") or scale),
+                    )[0]
+                )
+                if record_roll_match:
+                    continue
+
                 obscuration = detect_cutscene_obscuration(record["gray"])
                 if not obscuration.get("detected"):
                     continue
@@ -4352,14 +4365,9 @@ class JaneWindow(QMainWindow):
         self._roll_last_match_scale = float(result.get("match_scale") or 0.0)
         self._roll_last_match_result = (matched, confidence)
         window_title = result.get("window_title") or "Roblox"
-        star = result.get("star_cutscene") or {}
 
-        # Freeze the reference across a real scene transition. If no centered
-        # star appears during the hold window, rebase on the new stable screen
-        # so later unrelated scene changes cannot compare against stale frames.
-        # A qualifying obscured reveal backdrop must also freeze the old
-        # gameplay reference while its first frame settles. The separate
-        # transition metric remains a stricter requirement for star hits.
+        # Keep a stable normal-gameplay reference. The candidate-frame worker
+        # now rejects any buffered frame where the Roll control is still seen.
         transition_seen = bool(result.get("cutscene_obscured_seen"))
         center_candidate_seen = bool(
             result.get("center_candidate_seen")
@@ -4390,17 +4398,75 @@ class JaneWindow(QMainWindow):
             )
             self._star_scan_baseline_frozen_at = None
 
-        # A first star-shaped candidate can also start the phased search when
-        # the Roll button was never visible in this capture session.
+        # The Roll button is a hard gate, not merely a status indicator.
+        # A positive match immediately disarms candidate accumulation.
+        if matched:
+            self._roll_match_hits += 1
+            self._roll_match_misses = 0
+            self._last_roll_ui_frame = screenshot
+            self._star_cutscene_streak = 0
+            self._star_cutscene_misses = 0
+            self._star_search_phase_started_at = None
+            self._last_star_cutscene_box = None
+            if not self._roll_button_visible and self._roll_match_hits >= 2:
+                self._roll_button_visible = True
+                self._roll_button_was_seen = True
+                self.set_monitor_status(
+                    f"Roll UI visible · {round(confidence * 100)}% match"
+                )
+                self.aura_result_label.setText(
+                    f"Monitoring Roblox · Roll button visible · {round(confidence * 100)}% template match"
+                )
+                self.notify_roll_button_detected()
+            elif self._roll_button_visible:
+                self.set_monitor_status(
+                    f"Waiting for Roll UI to disappear · {round(confidence * 100)}% match"
+                )
+            else:
+                self.set_monitor_status(
+                    f"Confirming normal Roll UI · {self._roll_match_hits}/2 matches"
+                )
+            return
+
+        self._roll_match_hits = 0
+        self._roll_match_misses += 1
+        if self._roll_button_visible and self._star_search_phase_started_at is None:
+            # The Roll UI disappearing starts the phased star-size search.
+            self._star_search_phase_started_at = time.monotonic()
+        self._roll_button_visible = False
+
+        reveal_scan_armed = should_scan_for_reveal(
+            roll_button_was_seen=self._roll_button_was_seen,
+            roll_button_matched=matched,
+            consecutive_misses=self._roll_match_misses,
+            minimum_misses=3,
+        )
+        if not reveal_scan_armed:
+            self._star_cutscene_streak = 0
+            if not self._roll_button_was_seen:
+                self.set_monitor_status("Waiting to confirm the normal Roll UI")
+                self.aura_result_label.setText(
+                    "Reveal detection is disarmed until Jane confirms the normal Roll button."
+                )
+            else:
+                self.set_monitor_status(
+                    f"Confirming Roll UI disappearance · "
+                    f"{min(self._roll_match_misses, 3)}/3 scans"
+                )
+                self.aura_result_label.setText(
+                    "Reveal detection is disarmed while the Roll UI disappearance is being confirmed."
+                )
+            return
+
+        star = result.get("star_cutscene") or {}
+
+        # Only inspect candidates after the Roll button has been confirmed
+        # absent for three consecutive scans.
         if star.get("box") is not None and self._star_search_phase_started_at is None:
             self._star_search_phase_started_at = time.monotonic()
         if star.get("detected") and star.get("box") is not None:
             self._last_star_cutscene_box = tuple(star["box"])
 
-        # The star silhouette + backdrop checks are already strong evidence.
-        # Start immediately on a high-confidence match so short reveal openings
-        # are not missed while waiting for a second scan; keep two-hit confirmation
-        # for weaker (but still valid) matches.
         if star.get("detected"):
             self._star_cutscene_streak += 1
             self._star_cutscene_misses = 0
@@ -4468,8 +4534,6 @@ class JaneWindow(QMainWindow):
                     self.set_monitor_status(
                         "Reveal cutscene detected · sampling star/RGB frames"
                     )
-                # Keep the detected frame and all newer pre-roll frames. The
-                # opening white star can vanish before the worker returns.
                 pre_roll = list(result.get("star_capture_frames") or [])
                 latest_buffered = [
                     record for record in self._star_scan_frame_buffer
@@ -4495,46 +4559,11 @@ class JaneWindow(QMainWindow):
         else:
             self._star_cutscene_streak = 0
             self._star_cutscene_misses += 1
-            # Rearm only after the star has been absent for several scans.
             if self._star_cutscene_misses >= 5:
                 self._star_cutscene_latched = False
                 self._last_star_cutscene_box = None
                 self._star_search_phase_started_at = None
 
-        # Roll-button detection remains useful as status/context only. It is
-        # deliberately not a prerequisite and never starts reveal sampling.
-        if matched:
-            self._star_search_phase_started_at = None
-            self._last_star_cutscene_box = None
-            self._roll_match_hits += 1
-            self._roll_match_misses = 0
-            self._last_roll_ui_frame = screenshot
-            if not self._roll_button_visible and self._roll_match_hits >= 2:
-                self._roll_button_visible = True
-                self._roll_button_was_seen = True
-                self.set_monitor_status(
-                    f"Roll UI visible · {round(confidence * 100)}% match"
-                )
-                self.aura_result_label.setText(
-                    f"Monitoring Roblox · Roll button visible · {round(confidence * 100)}% template match"
-                )
-                self.notify_roll_button_detected()
-            elif self._aura_reveal_pending:
-                self.set_monitor_status("Reveal capture · waiting for result")
-            else:
-                self.set_monitor_status(
-                    f"Waiting for star cutscene · Roll UI visible · {round(confidence * 100)}%"
-                )
-            return
-
-        self._roll_match_hits = 0
-        self._roll_match_misses += 1
-        if self._roll_button_visible and self._star_search_phase_started_at is None:
-            # The Roll UI disappearing is the first timing cue: widen the star
-            # size search briefly, restore the normal range, then widen it again
-            # after the star has had time to approach the camera.
-            self._star_search_phase_started_at = time.monotonic()
-        self._roll_button_visible = False
         if self._aura_reveal_pending:
             self.set_monitor_status("Reveal cutscene detected · sampling aura")
             return
@@ -4544,7 +4573,7 @@ class JaneWindow(QMainWindow):
         self.aura_result_label.setText(
             "Reveal scan: " + star_reason + ". Jane checks for a star silhouette "
             "when one is present; cutscenes without a star can still be captured "
-            "after an obscured scene transition and matched against full-frame references."
+            "after the confirmed Roll button disappearance and obscured scene transition."
         )
 
     def on_roll_scan_failed(self, message):

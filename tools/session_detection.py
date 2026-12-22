@@ -258,6 +258,25 @@ def should_refresh_star_scan_baseline(
     return elapsed >= max(0.0, float(max_hold_seconds))
 
 
+def should_scan_for_reveal(
+    roll_button_was_seen: bool,
+    roll_button_matched: bool,
+    consecutive_misses: int,
+    minimum_misses: int = 3,
+) -> bool:
+    """Only arm reveal detection after a known Roll UI disappears consistently."""
+    try:
+        misses = int(consecutive_misses)
+        required = max(1, int(minimum_misses))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return bool(
+        roll_button_was_seen
+        and not roll_button_matched
+        and misses >= required
+    )
+
+
 def detect_center_star_color(frame_rgb) -> dict:
     """Read only the fixed center patch where the reveal star always appears."""
     result = {

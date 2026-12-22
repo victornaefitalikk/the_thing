@@ -12,6 +12,7 @@ from tools.session_detection import (
     detect_reveal_transition,
     detect_star_cutscene,
     should_refresh_star_scan_baseline,
+    should_scan_for_reveal,
     detect_virtual_fatal_error,
     detect_virtual_fatal_error_center_color,
 )
@@ -86,6 +87,35 @@ class CutsceneObscurationTests(unittest.TestCase):
         self.assertGreater(single["hud_edge_ratio"], 0.025)
         self.assertFalse(sequence["detected"], sequence)
         self.assertEqual(sequence["obscured_frames"], 0)
+
+class RevealArmingTests(unittest.TestCase):
+    def test_never_arms_before_normal_roll_ui_was_seen(self):
+        self.assertFalse(should_scan_for_reveal(
+            roll_button_was_seen=False,
+            roll_button_matched=False,
+            consecutive_misses=20,
+        ))
+
+    def test_visible_roll_button_always_blocks_reveal_scan(self):
+        self.assertFalse(should_scan_for_reveal(
+            roll_button_was_seen=True,
+            roll_button_matched=True,
+            consecutive_misses=20,
+        ))
+
+    def test_requires_three_consecutive_roll_button_misses(self):
+        for misses in (0, 1, 2):
+            self.assertFalse(should_scan_for_reveal(
+                roll_button_was_seen=True,
+                roll_button_matched=False,
+                consecutive_misses=misses,
+            ))
+        self.assertTrue(should_scan_for_reveal(
+            roll_button_was_seen=True,
+            roll_button_matched=False,
+            consecutive_misses=3,
+        ))
+
 
 class StarScanBaselineTests(unittest.TestCase):
     def test_baseline_refreshes_while_screen_is_stable(self):
