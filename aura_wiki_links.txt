@@ -1,0 +1,6 @@
+# Add one aura wiki article URL per line.
+# Optional label format:
+# Aura Name | https://example-wiki.com/wiki/aura-name/
+# Or place a label on the line above the URL:
+# Aura Name
+# https://example-wiki.com/wiki/aura-name/
