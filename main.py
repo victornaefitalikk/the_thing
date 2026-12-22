@@ -5303,9 +5303,9 @@ class JaneWindow(QMainWindow):
                     f"motion {debug_motion}"
                 )
         context_lines = format_aura_context_lines(result)
-        context_text = "\\n" + "\\n".join(context_lines) if context_lines else ""
+        context_text = "\n" + "\n".join(context_lines) if context_lines else ""
         self.aura_result_label.setText(
-            f"Aura found: {name} · {tier}{rarity_text}\\n"
+            f"Aura found: {name} · {tier}{rarity_text}\n"
             f"{detail}{context_text} · session count x{count}"
         )
         self.set_monitor_status(f"Aura found · {name} (x{count})")
@@ -6115,7 +6115,7 @@ class JaneWindow(QMainWindow):
             metadata_label = QLabel(" · ".join(metadata_parts) or "Local match")
             context_lines = format_aura_context_lines(result)
             if context_lines:
-                metadata_label.setToolTip("\\n".join(context_lines))
+                metadata_label.setToolTip("\n".join(context_lines))
             metadata_label.setObjectName("AuraSessionMeta")
             count_label = QLabel("x1")
             count_label.setObjectName("AuraSessionCount")
