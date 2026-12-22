@@ -390,7 +390,7 @@ def read_report_entries(report_path: Path) -> tuple[list[tuple[str, str]], dict[
         if (
             parsed.scheme not in {"http", "https"}
             or not parsed.hostname
-            or not parsed.path.lower().endswith((".mp4", ".webm", ".mov"))
+            or re.search(r"\\.(?:mp4|webm|mov)(?:/|$)", parsed.path.lower()) is None
         ):
             ignored.append(name)
             continue
@@ -941,6 +941,11 @@ def main() -> int:
     NO_STAR_FILE.write_text("", encoding="utf-8")
 
     print(source_label)
+    if report_metadata:
+        print(f"Report generated: {report_metadata.get('generated_at') or 'unknown'}")
+        ignored_count = len(report_metadata.get("ignored_rows") or [])
+        if ignored_count:
+            print(f"[INFO] Skipped {ignored_count} selected row(s) without a valid direct video URL.")
     print(f"Found {len(jobs)} unique direct cutscene video links.")
     print(
         f"Checking {SNAPSHOT_TIME_SECONDS:.1f}s by default; "
