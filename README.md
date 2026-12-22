@@ -22,8 +22,10 @@ py main.py
 
 The cutscene script uses Jane's existing star detector (`tools/star_detection.py`). Most videos are checked at exactly 5.0 seconds. A small set of known unusual cutscenes is scanned from 1 through 35 seconds so delayed reveals are not missed:
 
-- `Overture : History`, `Matrix : Overdrive`, `Prologue`, and `Unknown` receive the extended scan.
-- If the detector does not recognize the eye-shaped reveal in `Unknown`, the frame at 25 seconds is still saved as a **special reveal**, not mislabeled as a star detection.
+- `Overture : History` receives a blue-to-green color-sequence check on the same detector-confirmed star. The reference examples show a blue opening phase (center hue 111) and green finishing phase (center hue 60).
+- `Matrix : Overdrive` reuses Jane's Matrix color-transition detector: it anchors on the opening Matrix-colored star, then confirms a sustained red phase at the same center and comparable saturation.
+- `Prologue` receives the extended scan and keeps the ordinary star-shape check, even if its reveal does not resemble the standard star.
+- `Unknown` receives the extended scan. If the detector does not recognize the eye-shaped reveal, the frame at 25 seconds is still saved as a **special reveal**, not mislabeled as a star detection.
 - `Oblivion`, `Ascendant`, and `Matrix : Reality` are marked as known no-star cutscenes. They are not forced through star detection.
 - Star snapshots are saved as PNG files in `cutscene_snapshots`. No-star aura names are written to `cutscene_snapshots/auras_without_star.txt`.
 - `star_scan_results.jsonl` records the status, sampled timestamps, and detector score when one is available.
