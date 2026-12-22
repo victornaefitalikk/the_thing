@@ -12,10 +12,10 @@
   "counts": {
     "wiki_auras": 183,
     "source_cutscene_urls": 369,
-    "selected_cutscenes": 160,
+    "selected_cutscenes": 159,
     "multiple_version_matches": 10,
     "missing_matches": 23,
-    "manual_skips": 0,
+    "manual_skips": 1,
     "generic_placeholder_matches": 1
   },
   "selected": [
@@ -1325,17 +1325,6 @@
       "cutscene_label": "Hypervolt_Everstorm_cutscene_new",
       "url": "https://static.wikia.nocookie.net/sol-rng/images/6/67/Hypervolt_Everstorm_cutscene_new.mp4/revision/latest?cb=20260510044605",
       "revision_timestamp": 20260510044605,
-      "selection_method": "only_match",
-      "alternative_versions": []
-    },
-    {
-      "name": "Impeached",
-      "tier": "GLORIOUS",
-      "article_url": "https://sol-rng.fandom.com/wiki/Impeached",
-      "article_slug": "Impeached",
-      "cutscene_label": "Impeached",
-      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/Impeached_imcrine_cutscene.mp4/revision/latest?cb=20260411192813",
-      "revision_timestamp": 20260411192813,
       "selection_method": "only_match",
       "alternative_versions": []
     },
@@ -2841,5 +2830,18 @@
       ]
     }
   ],
-  "skipped": []
+  "skipped": [
+    {
+      "name": "Impeached",
+      "tier": "GLORIOUS",
+      "article_url": "https://sol-rng.fandom.com/wiki/Impeached",
+      "article_slug": "Impeached",
+      "cutscene_label": "Impeached",
+      "url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/Impeached_imcrine_cutscene.mp4/revision/latest?cb=20260411192813",
+      "revision_timestamp": 20260411192813,
+      "selection_method": "only_match",
+      "alternative_versions": [],
+      "reason": "April Fools mutation (Impeached Imcrine); not a regular aura, excluded from aura cutscene matches."
+    }
+  ]
 }
