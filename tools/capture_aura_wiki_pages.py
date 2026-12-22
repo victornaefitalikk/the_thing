@@ -417,7 +417,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Read aura article URLs from current_cutscene_link_report.json and save readable page screenshots."
     )
-    parser.add_argument(\n        "--report", type=Path, default=ROOT / "current_cutscene_link_report.json",\n        help="Current cutscene link report JSON.",\n    )
+    parser.add_argument(
+        "--report", type=Path, default=ROOT / "current_cutscene_link_report.json",
+        help="Current cutscene link report JSON.",
+    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--browser", choices=("auto", "librewolf", "firefox", "chrome", "edge"), default="librewolf")
     parser.add_argument("--max-segments", type=int, default=DEFAULT_MAX_SEGMENTS)
