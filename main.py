@@ -4435,7 +4435,7 @@ class JaneWindow(QMainWindow):
                 "cutscene_obscured_seen": cutscene_obscured_seen,
                 "baseline_hold_started_at": baseline_hold_started_at,
                 "baseline_candidate": (
-                    screenshot if not cutscene_obscured_seen else None
+                    screenshot if not cutscene_obscured_seen and not center_candidate_seen else None
                 ),
             }
 
@@ -4471,7 +4471,10 @@ class JaneWindow(QMainWindow):
                 result.get("baseline_hold_started_at") or time.monotonic()
             )
         should_refresh_baseline = (
-            self._star_scan_baseline_frame is None
+            (
+                self._star_scan_baseline_frame is None
+                and not center_candidate_seen
+            )
             or should_refresh_star_scan_baseline(
                 transition_seen=transition_seen,
                 center_candidate_seen=center_candidate_seen,
