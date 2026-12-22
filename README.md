@@ -40,7 +40,7 @@ Run from the repository root:
 py download_cutscenes.py --browser librewolf
 ```
 
-The script opens each direct MP4 URL in a separate LibreWolf automation window, waits for the video (and any normal browser verification) to load, seeks to 5 seconds, captures one frame, and checks for a star. It ignores aura labels beginning with `#` in `all_cutscene_links.txt`. The scan is a fresh pass each time, so old result files are replaced and stale snapshots for no-star videos are removed.
+The script opens each direct video URL in a separate LibreWolf automation window, waits for the video (and any normal browser verification) to load, then seeks to the timestamp(s) selected for that aura. It ignores aura labels beginning with `#` in `all_cutscene_links.txt`. The scan is a fresh pass each time, so old result files are replaced and stale snapshots for no-star videos are removed.
 
 To make the detector more permissive:
 
