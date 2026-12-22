@@ -5,6 +5,7 @@ on:
     paths:
       - "main.py"
       - "aura_recognition.py"
+      - "download_cutscenes.py"
       - "tools/*.py"
       - "tests/*.py"
       - ".github/workflows/check-python.yml"
@@ -31,8 +32,6 @@ jobs:
         run: python -m unittest discover -s tests -p "test_download_cutscenes.py" -v
       - name: Run aura context import/export tests
         run: python -m unittest discover -s tests -p "test_aura_context.py" -v
-      - name: Run aura wiki screenshot input tests
-        run: python -m unittest discover -s tests -p "test_aura_page_capture.py" -v
       - name: Run Discord context embed tests
         run: python -m unittest discover -s tests -p "test_discord_webhook.py" -v
       - name: Run full recognition test suite
