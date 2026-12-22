@@ -404,6 +404,17 @@ def scan_cutscene_reveal(
             "reason": "User-verified cutscene has no star reveal.",
         }
 
+    if duration <= SNAPSHOT_TIME_SECONDS:
+        return {
+            "status": "NO_STAR",
+            "timestamp": None,
+            "png_data": None,
+            "detection": None,
+            "dimensions": (0, 0),
+            "sampled_timestamps": [],
+            "reason": "Video is shorter than the default 5-second snapshot time.",
+        }
+
     timestamps = scan_timestamps_for_aura(aura_name, duration)
     best = None
     special_sample = None
