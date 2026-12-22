@@ -41,59 +41,72 @@ def safe_slug(value: str) -> str:
     return value or "aura-page"
 
 
-def read_link_entries(path: Path) -> list[tuple[str | None, str]]:
-    """Read bare URLs, '# Aura Name' + URL pairs, or 'Aura | URL' lines."""
+def read_report_entries(path: Path, *, include_skipped: bool = True) -> tuple[list[dict], dict]:
+    """Read aura article URLs directly from current_cutscene_link_report.json."""
     if not path.is_file():
-        raise FileNotFoundError(f"Input TXT file not found: {path}")
+        raise FileNotFoundError(f"Cutscene report not found: {path}")
 
-    entries: list[tuple[str | None, str]] = []
-    seen: set[str] = set()
-    pending_name: str | None = None
+    try:
+        report = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"{path.name} is not valid JSON (line {error.lineno}, column {error.colno})."
+        ) from error
 
-    for line_number, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-        line = raw.strip()
-        if not line:
+    if not isinstance(report, dict):
+        raise ValueError("The report root must be a JSON object.")
+    if not isinstance(report.get("selected"), list):
+        raise ValueError("The report is missing its 'selected' aura list.")
+
+    sections = ["selected", "missing", "multiple_versions"]
+    if include_skipped:
+        sections.append("skipped")
+
+    entries = []
+    seen_urls = set()
+    ignored = []
+    for section in sections:
+        rows = report.get(section, [])
+        if rows is None:
             continue
-
-        if line.startswith("#"):
-            label = line[1:].strip()
-            instruction = label.casefold()
-            if instruction.startswith((
-                "add one ", "optional:", "or place ", "format:",
-                "example:", "https://", "http://",
-            )):
+        if not isinstance(rows, list):
+            raise ValueError(f"The report section '{section}' must be a list.")
+        for row in rows:
+            if not isinstance(row, dict):
                 continue
-            pending_name = label or pending_name
-            continue
+            name = str(row.get("name") or "").strip()
+            article_url = str(row.get("article_url") or "").strip()
+            if not name or not article_url:
+                ignored.append(name or "(unnamed row)")
+                continue
+            parsed = urlsplit(article_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                ignored.append(name)
+                continue
+            if article_url in seen_urls:
+                continue
+            seen_urls.add(article_url)
+            entries.append({
+                "name": name,
+                "tier": str(row.get("tier") or "Unknown"),
+                "article_url": article_url,
+                "report_section": section,
+                "match_status": row.get("match_status") or row.get("selection_method"),
+            })
 
-        if "|" in line:
-            possible_name, possible_url = line.split("|", 1)
-            possible_name = possible_name.strip()
-            possible_url = possible_url.strip()
-            if possible_url.lower().startswith(("http://", "https://")):
-                pending_name = possible_name or pending_name
-                line = possible_url
+    if not entries:
+        raise ValueError(
+            "No article_url values were found in the report's aura sections."
+        )
 
-        if not line.lower().startswith(("http://", "https://")):
-            print(f"[WARN] Ignoring non-URL line {line_number}: {line}")
-            continue
-
-        parsed = urlsplit(line)
-        if not parsed.hostname:
-            print(f"[WARN] Ignoring malformed URL on line {line_number}: {line}")
-            pending_name = None
-            continue
-
-        if line in seen:
-            print(f"[INFO] Duplicate URL ignored on line {line_number}.")
-            pending_name = None
-            continue
-
-        seen.add(line)
-        entries.append((pending_name, line))
-        pending_name = None
-
-    return entries
+    metadata = {
+        "generated_at": report.get("generated_at"),
+        "source_wiki_url": report.get("source_wiki_url"),
+        "counts": report.get("counts", {}),
+        "ignored_rows": ignored,
+        "included_skipped": include_skipped,
+    }
+    return entries, metadata
 
 
 def find_librewolf_binary():
@@ -408,11 +421,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Open aura wiki links and save readable screenshots of the entire page."
     )
-    parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
+    parser.add_argument("--report", type=Path, default=ROOT / "current_cutscene_link_report.json", help="Current cutscene link report JSON.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--browser", choices=("auto", "librewolf", "firefox", "chrome", "edge"), default="librewolf")
     parser.add_argument("--max-segments", type=int, default=DEFAULT_MAX_SEGMENTS)
     parser.add_argument("--delay", type=float, default=DEFAULT_DELAY)
+    parser.add_argument("--exclude-skipped", action="store_true", help="Exclude aura pages listed in the report skipped section.")
     parser.add_argument("--keep-open", action="store_true", help="Leave the browser open after capture.")
     args = parser.parse_args()
 
@@ -421,30 +435,30 @@ def main() -> int:
     if args.delay < 0.1 or args.delay > 5:
         parser.error("--delay must be from 0.1 to 5 seconds.")
 
-    input_path = args.input.expanduser()
-    if not input_path.is_absolute():
-        input_path = ROOT / input_path
+    report_path = args.report.expanduser()
+    if not report_path.is_absolute():
+        report_path = ROOT / report_path
     output_dir = args.output.expanduser()
     if not output_dir.is_absolute():
         output_dir = ROOT / output_dir
 
     try:
-        entries = read_link_entries(input_path)
-    except (OSError, UnicodeError) as error:
-        print(f"[ERROR] {error}", file=sys.stderr)
-        return 1
-    if not entries:
-        print(
-            f"[ERROR] No article URLs found in {input_path}. "
-            "Add one wiki page URL per line, optionally preceded by '# Aura Name'.",
-            file=sys.stderr,
+        entries, report_metadata = read_report_entries(
+            report_path,
+            include_skipped=not args.exclude_skipped,
         )
+    except (OSError, UnicodeError, ValueError) as error:
+        print(f"[ERROR] {error}", file=sys.stderr)
         return 1
 
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest = {
         "schema_version": 1,
-        "source_txt": str(input_path),
+        "source_report": str(report_path),
+        "report_generated_at": report_metadata.get("generated_at"),
+        "report_counts": report_metadata.get("counts"),
+        "ignored_report_rows": report_metadata.get("ignored_rows"),
+        "included_skipped": report_metadata.get("included_skipped"),
         "browser": None,
         "pages": [],
         "errors": [],
@@ -454,11 +468,13 @@ def main() -> int:
         driver, selected_browser = create_browser(args.browser)
         manifest["browser"] = selected_browser
         print(f"Browser opened: {selected_browser}")
-        print(f"Found {len(entries)} unique article links.")
+        print(f"Found {len(entries)} unique aura article pages in the report.")
         print(f"Screenshots will be saved under: {output_dir}\n")
 
-        for index, (name, url) in enumerate(entries, start=1):
-            label = name or url
+        for index, entry in enumerate(entries, start=1):
+            name = entry["name"]
+            url = entry["article_url"]
+            label = f"{name} · {entry['tier']}"
             print(f"[{index}/{len(entries)}] {label}", flush=True)
             try:
                 record = capture_page(
@@ -470,6 +486,9 @@ def main() -> int:
                     args.max_segments,
                     args.delay,
                 )
+                record["tier"] = entry["tier"]
+                record["report_section"] = entry["report_section"]
+                record["match_status"] = entry["match_status"]
                 manifest["pages"].append(record)
                 total_bytes = sum(item["bytes"] for item in record["images"])
                 status = " (PARTIAL: max segments reached)" if record["truncated"] else ""
@@ -481,7 +500,12 @@ def main() -> int:
             except KeyboardInterrupt:
                 raise
             except Exception as error:
-                manifest["errors"].append({"name": name, "url": url, "error": str(error)})
+                manifest["errors"].append({
+                    "name": name,
+                    "tier": entry["tier"],
+                    "url": url,
+                    "error": str(error),
+                })
                 print(f"  [ERROR] {error}", flush=True)
 
     except KeyboardInterrupt:
