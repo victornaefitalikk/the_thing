@@ -80,37 +80,24 @@ py download_cutscenes.py --links current_cutscene_links.txt --browser librewolf
 
 The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
 
-## Capture screenshots of aura wiki pages from the cutscene report
+## Capture star frames from the cutscene link report
 
-The screenshot tool reads `current_cutscene_link_report.json` directly. It uses the report's **article page URLs**, not its MP4 cutscene URLs, so you do not need a separate TXT link list.
-
-It includes unique aura pages from the report's `selected`, `missing`, and `multiple_versions` sections. Pages under `skipped` are also included by default; use `--exclude-skipped` to omit them. Duplicate article URLs are captured only once.
-
-For older report formats, if an entry has no valid wiki `article_url`, the tool builds the article page path from the aura's `normalized`/slug field. It never opens the direct MP4 `url` as a wiki page. Any count mismatch between the report's stated aura total and the rows it actually contains is reported rather than guessed.
-
-Install the existing optional browser dependencies if needed:
-
-```powershell
-py -m pip install -r requirements-download.txt
-```
+`download_cutscenes.py` reads `current_cutscene_link_report.json` by default. It uses **only each selected aura's direct `url` video link**; it does not use `article_url` or unselected suggestions. It validates the CDN video path, including Fandom URLs ending in `/revision/latest`.
 
 Run from the repository root:
 
 ```powershell
-py tools/capture_aura_wiki_pages.py
+py -m pip install -r requirements-download.txt
+py download_cutscenes.py
 ```
 
-LibreWolf opens visibly. If a human-verification page appears, complete it in the browser; the script resumes automatically after the challenge clears. The script scrolls through each article and saves overlapping, readable viewport screenshots as compressed JPEGs under `aura_page_screenshots`. Long pages become multiple numbered images. It also writes `capture_manifest.json` with the page URL, aura name, tier, image paths, and capture status.
+The scanner opens LibreWolf (or the selected supported browser), captures the frame(s) selected by Jane's star detector, and saves PNGs under `cutscene_snapshots`. It uses the existing per-aura rules for Overture : History, Matrix : Overdrive, Prologue, Unknown, and the known no-star cutscenes. Tier information is copied into `star_scan_results.jsonl`.
 
-Optional arguments:
+The `selected` list is scanned by default. Rows without a direct video `url` are skipped rather than guessed. To use the older TXT list instead:
 
 ```powershell
-py tools/capture_aura_wiki_pages.py --report current_cutscene_link_report.json --browser librewolf
-py tools/capture_aura_wiki_pages.py --exclude-skipped
-py tools/capture_aura_wiki_pages.py --max-segments 100 --delay 0.7
+py download_cutscenes.py --links all_cutscene_links.txt --browser librewolf
 ```
-
-Send the saved screenshots in smaller groups. This tool only captures the wiki pages clearly; Jane's existing wiki metadata handling remains responsible for the descriptions and links.
 
 ## Aura rarity and biome context batches
 
