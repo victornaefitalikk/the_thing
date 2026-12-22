@@ -100,6 +100,54 @@ from tools.discord_webhook import (
 )
 
 
+def format_aura_context_lines(metadata: dict) -> list[str]:
+    """Format user-supplied biome and obtainment facts for the UI."""
+    if not isinstance(metadata, dict):
+        return []
+    lines = []
+    if metadata.get("native_biome"):
+        lines.append(f"Native biome: {metadata['native_biome']}")
+    if "obtained_in_native_biome" in metadata:
+        value = metadata.get("obtained_in_native_biome")
+        if isinstance(value, bool):
+            answer = "Yes" if value else "No"
+            lines.append(f"Obtained in native biome: {answer}")
+    biome_conditions = metadata.get("biome_conditions")
+    if biome_conditions:
+        parts = []
+        for item in biome_conditions if isinstance(biome_conditions, list) else [biome_conditions]:
+            if isinstance(item, dict):
+                biome = str(item.get("biome") or "Biome")
+                conditions = item.get("conditions") or []
+                text = biome
+                if conditions:
+                    text += " — " + ", ".join(str(part) for part in conditions)
+                extras = [
+                    f"{key}: {value}" for key, value in item.items()
+                    if key not in {"biome", "conditions"} and value not in (None, "", [], {})
+                ]
+                if extras:
+                    text += " (" + "; ".join(extras) + ")"
+                parts.append(text)
+            else:
+                parts.append(str(item))
+        if parts:
+            lines.append("Biome conditions: " + "; ".join(parts))
+    other = metadata.get("other_conditions")
+    if other:
+        values = other if isinstance(other, list) else [other]
+        lines.append("Other conditions: " + "; ".join(str(value) for value in values))
+    if metadata.get("obtainment_method"):
+        lines.append(f"Obtainment: {metadata['obtainment_method']}")
+    if isinstance(metadata.get("event_exclusive"), bool):
+        lines.append(
+            "Event exclusive: " + ("Yes" if metadata["event_exclusive"] else "No")
+        )
+    if metadata.get("notes"):
+        lines.append(f"Notes: {metadata['notes']}")
+    return lines
+
+
 class WorkerSignals(QObject):
     finished = Signal(object)
     failed = Signal(str)
@@ -5254,9 +5302,11 @@ class JaneWindow(QMainWindow):
                     f"hue span {debug_span} HSV · {debug_sectors} sectors · "
                     f"motion {debug_motion}"
                 )
+        context_lines = format_aura_context_lines(result)
+        context_text = "\\n" + "\\n".join(context_lines) if context_lines else ""
         self.aura_result_label.setText(
-            f"Aura found: {name} · {tier}{rarity_text}\n"
-            f"{detail} · session count x{count}"
+            f"Aura found: {name} · {tier}{rarity_text}\\n"
+            f"{detail}{context_text} · session count x{count}"
         )
         self.set_monitor_status(f"Aura found · {name} (x{count})")
 
@@ -5650,7 +5700,10 @@ class JaneWindow(QMainWindow):
             key: aura_result.get(key)
             for key in (
                 "name", "tier", "rarity", "recognition_basis",
-                "visual_score", "confidence",
+                "visual_score", "confidence", "native_biome",
+                "obtained_in_native_biome", "biome_conditions",
+                "other_conditions", "obtainment_method",
+                "event_exclusive", "notes",
             )
         }
         self._start_discord_background_task(
@@ -6057,7 +6110,12 @@ class JaneWindow(QMainWindow):
                 metadata_parts.append(str(result["tier"]))
             if result.get("rarity"):
                 metadata_parts.append(f"1 in {int(result['rarity']):,}")
+            if result.get("native_biome"):
+                metadata_parts.append(f"Native: {result['native_biome']}")
             metadata_label = QLabel(" · ".join(metadata_parts) or "Local match")
+            context_lines = format_aura_context_lines(result)
+            if context_lines:
+                metadata_label.setToolTip("\\n".join(context_lines))
             metadata_label.setObjectName("AuraSessionMeta")
             count_label = QLabel("x1")
             count_label.setObjectName("AuraSessionCount")
