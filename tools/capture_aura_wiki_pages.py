@@ -501,6 +501,8 @@ def main() -> int:
         "report_generated_at": report_metadata.get("generated_at"),
         "report_counts": report_metadata.get("counts"),
         "ignored_report_rows": report_metadata.get("ignored_rows"),
+        "derived_article_urls": report_metadata.get("derived_article_urls"),
+        "unrepresented_aura_count": report_metadata.get("unrepresented_aura_count"),
         "included_skipped": report_metadata.get("included_skipped"),
         "browser": None,
         "pages": [],
@@ -512,6 +514,15 @@ def main() -> int:
         manifest["browser"] = selected_browser
         print(f"Browser opened: {selected_browser}")
         print(f"Found {len(entries)} unique aura article pages in the report.")
+        derived_count = len(report_metadata.get("derived_article_urls") or [])
+        if derived_count:
+            print(f"Built {derived_count} article URL(s) from aura slugs because the report had missing or invalid article_url fields.")
+        unrepresented = report_metadata.get("unrepresented_aura_count")
+        if unrepresented:
+            print(
+                f"[WARN] The report claims {unrepresented} more wiki aura(s) than it contains rows for. "
+                "Those missing names cannot be recovered from this report alone."
+            )
         print(f"Screenshots will be saved under: {output_dir}\n")
 
         for index, entry in enumerate(entries, start=1):
@@ -532,6 +543,7 @@ def main() -> int:
                 record["tier"] = entry["tier"]
                 record["report_section"] = entry["report_section"]
                 record["match_status"] = entry["match_status"]
+                record["article_url_derived"] = entry["article_url_derived"]
                 manifest["pages"].append(record)
                 total_bytes = sum(item["bytes"] for item in record["images"])
                 status = " (PARTIAL: max segments reached)" if record["truncated"] else ""
