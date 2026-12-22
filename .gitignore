@@ -5,3 +5,4 @@ __pycache__/
 venv/
 *.log
 .jane_update/
+aura_page_screenshots/
