@@ -2890,6 +2890,8 @@ class JaneWindow(QMainWindow):
         # still available when the slower template detector finishes a scan.
         self._star_scan_frame_buffer = deque(maxlen=80)
         self._star_scan_capture_sequence = 0
+        # Keep only the newest native-resolution gray frame for Roll matching.
+        self._latest_roll_scan_frame = None
         self._last_star_scan_processed_sequence = 0
         self._aura_reveal_frames = []
         self._aura_reveal_frame_times = []
@@ -4108,6 +4110,9 @@ class JaneWindow(QMainWindow):
         if gray is None or color is None:
             return
 
+        # Preserve the native-resolution frame for Roll matching before the
+        # smaller pre-roll copy is made for star and biome processing.
+        roll_gray = gray
         height, width = gray.shape[:2]
         display_scale = min(1.0, 560.0 / max(width, height))
         if display_scale < 1.0:
@@ -4133,6 +4138,10 @@ class JaneWindow(QMainWindow):
             )
 
         self._star_scan_capture_sequence += 1
+        self._latest_roll_scan_frame = {
+            "sequence": self._star_scan_capture_sequence,
+            "gray": roll_gray,
+        }
         record = {
             "sequence": self._star_scan_capture_sequence,
             "captured_at": time.monotonic(),
@@ -4190,7 +4199,17 @@ class JaneWindow(QMainWindow):
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
         template = self.roll_template
-        if scale < 1.0 and template is not None:
+        roll_screenshot = screenshot
+        latest_roll_frame = self._latest_roll_scan_frame
+        if (
+            isinstance(latest_roll_frame, dict)
+            and latest_roll_frame.get("sequence") == buffered_records[-1]["sequence"]
+        ):
+            native_gray = latest_roll_frame.get("gray")
+            if isinstance(native_gray, np.ndarray) and native_gray.size:
+                roll_screenshot = native_gray
+        elif scale < 1.0 and template is not None:
+            # Defensive fallback for a frame restored from the small buffer.
             template = cv2.resize(
                 template,
                 (
@@ -4227,7 +4246,9 @@ class JaneWindow(QMainWindow):
         def inspect_roll_ui():
             # Always evaluate the fresh frame. The Roll button is small enough
             # that a coarse signature cache could miss its appearance.
-            matched, confidence = find_roll_button_match(screenshot, template)
+            # Match Roll against the native-resolution capture. The 560px
+            # pre-roll copy is retained only for star/background analysis.
+            matched, confidence = find_roll_button_match(roll_screenshot, template)
             star_hits = []
             full_frame_capture_hits = []
             center_candidate_seen = False
