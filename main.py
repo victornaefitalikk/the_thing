@@ -3754,9 +3754,6 @@ class JaneWindow(QMainWindow):
         self._last_roll_ui_frame = None
         self._star_scan_baseline_frame = None
         self._star_scan_baseline_frozen_at = None
-        self._roll_last_match_signature = None
-        self._roll_last_match_scale = None
-        self._roll_last_match_result = (False, 0.0)
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
         self._virtual_fatal_error_pending = False
@@ -3835,9 +3832,6 @@ class JaneWindow(QMainWindow):
         self._last_roll_ui_frame = None
         self._star_scan_baseline_frame = None
         self._star_scan_baseline_frozen_at = None
-        self._roll_last_match_signature = None
-        self._roll_last_match_scale = None
-        self._roll_last_match_result = (False, 0.0)
         self._last_transition_metrics = {}
         self.update_start_button()
         self.set_monitor_status("Detection stopped")
@@ -4610,14 +4604,24 @@ class JaneWindow(QMainWindow):
             if not reveal_scan_armed and not validated_reveal:
                 self._star_cutscene_streak = 0
                 if not self._roll_button_was_seen:
-                    self.set_monitor_status("Waiting for Roblox reveal evidence")
+                    self.set_monitor_status(
+                        f"Roll UI not matched · best template score {confidence:.0%}"
+                    )
+                    template_state = (
+                        "loaded" if self.roll_template is not None
+                        else "MISSING"
+                    )
                     self.aura_result_label.setText(
-                        "Waiting for a verified cutscene transition; Roll UI matching is optional."
+                        "Roblox window captured · "
+                        f"Roll template {template_state} · "
+                        f"best match {confidence:.1%} · "
+                        "waiting for a valid Roll button match."
                     )
                 else:
                     self.set_monitor_status(
                         f"Confirming Roll UI disappearance · "
-                        f"{min(self._roll_match_misses, 3)}/3 scans"
+                        f"{min(self._roll_match_misses, 3)}/3 scans · "
+                        f"best score {confidence:.0%}"
                     )
                     self.aura_result_label.setText(
                         "Waiting for verified reveal evidence while confirming the Roll UI disappearance."
