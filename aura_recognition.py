@@ -475,6 +475,20 @@ class AuraReferenceLibrary:
         self.error: str | None = None
         self._load()
 
+    @staticmethod
+    def _context_fields(aura: dict) -> dict:
+        """Return user-supplied rarity/biome context without inventing defaults."""
+        fields = (
+            "native_biome",
+            "obtained_in_native_biome",
+            "biome_conditions",
+            "other_conditions",
+            "obtainment_method",
+            "event_exclusive",
+            "notes",
+        )
+        return {field: aura[field] for field in fields if field in aura}
+
     @property
     def ready(self) -> bool:
         return bool(self.auras and self.reference_count)
@@ -645,6 +659,19 @@ class AuraReferenceLibrary:
                     "slug": entry.get("slug", ""),
                     "tier": metadata.get("tier") or entry.get("tier"),
                     "rarity": metadata.get("rarity"),
+                    **{
+                        field: metadata[field]
+                        for field in (
+                            "native_biome",
+                            "obtained_in_native_biome",
+                            "biome_conditions",
+                            "other_conditions",
+                            "obtainment_method",
+                            "event_exclusive",
+                            "notes",
+                        )
+                        if field in metadata
+                    },
                     "references": references,
                 })
                 self.reference_count += len(references)
@@ -885,6 +912,7 @@ class AuraReferenceLibrary:
             "stability": stability,
             "margin": best_score - second_score,
             "rarity": aura.get("rarity"),
+            **self._context_fields(aura),
             "votes": vote_count,
             "samples": len(frame_results),
             "star_points": None,
@@ -1016,6 +1044,7 @@ class AuraReferenceLibrary:
             "stability": stability,
             "margin": best_margin,
             "rarity": aura.get("rarity"),
+            **self._context_fields(aura),
             "votes": votes[best_index],
             "samples": len(per_frame),
             "star_points": star_points,
@@ -1159,6 +1188,7 @@ class AuraReferenceLibrary:
             "name": aura["name"],
             "tier": aura.get("tier"),
             "rarity": aura.get("rarity"),
+            **self._context_fields(aura),
             "recognition_basis": "center_star_color",
             "confidence": mean_score * stability,
             "visual_score": mean_score,
