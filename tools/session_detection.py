@@ -293,7 +293,7 @@ def detect_center_star_color(frame_rgb) -> dict:
     if minimum_side < 24:
         result["reason"] = "Captured frame is too small"
         return result
-    side = min(49, minimum_side)
+    side = min(49, max(7, int(round(minimum_side * 0.035))))
     half = side // 2
     center_x, center_y = width // 2, height // 2
     left, right = max(0, center_x - half), min(width, center_x + half + 1)
@@ -333,7 +333,7 @@ def detect_center_star_color(frame_rgb) -> dict:
     center_rgb = [int(round(float(v))) for v in np.median(selected_rgb.astype(np.float32), axis=0)]
     # The opening star may occupy only a small fraction of this tiny patch.
     # The absolute pixel floor above still rejects the small center dot.
-    detected = coverage >= 0.008 and center_value >= 72.0 and contrast >= 14.0
+    detected = coverage >= 0.035 and center_value >= 72.0 and contrast >= 14.0
     result.update({
         "detected": bool(detected),
         "reason": "Center star color found" if detected else "Center color is not distinct enough from the background",
@@ -674,10 +674,12 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     """Validate the matched patch as the actual star silhouette, not just edges."""
     result = {
         "valid": False,
+        "clipped": False,
         "shape_similarity": 0.0,
         "shape_precision": 0.0,
         "shape_recall": 0.0,
         "radial_points": None,
+        "contour_box": None,
     }
     if (
         not isinstance(frame_gray, np.ndarray)
@@ -774,6 +776,29 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     _candidate_cost, contour, center_x, center_y = min(
         candidates, key=lambda item: item[0]
     )
+    contour_x, contour_y, contour_width, contour_height = cv2.boundingRect(
+        contour
+    )
+    result["contour_box"] = (
+        int(x0 + contour_x),
+        int(y0 + contour_y),
+        int(contour_width),
+        int(contour_height),
+    )
+    # A template box that cuts through even one of the long Sol rays must
+    # never be accepted. Returning this flag lets the multi-peak matcher try
+    # a larger scale at the same location instead of sampling a cropped star.
+    edge_tolerance = max(1, int(round(min(patch_w, patch_h) * 0.012)))
+    touches_edge = (
+        contour_x <= edge_tolerance
+        or contour_y <= edge_tolerance
+        or contour_x + contour_width >= patch_w - edge_tolerance
+        or contour_y + contour_height >= patch_h - edge_tolerance
+    )
+    if touches_edge:
+        result["clipped"] = True
+        return result
+
     radial_points = radial_star_points(
         contour,
         (float(center_x), float(center_y)),
@@ -855,7 +880,9 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     )
     result.update({
         "valid": bool(valid),
+        "clipped": False,
         "shape_similarity": similarity,
+        "contour_box": result["contour_box"],
         "shape_precision": precision,
         "shape_recall": recall,
         "radial_points": int(radial_points),
@@ -1204,46 +1231,6 @@ def detect_virtual_fatal_error_center_color(
 
     obscured_indices = set(obscuration.get("obscured_frame_indices", []))
     observations = []
-    # Keep diagnostics representative of every captured color sample,
-    # even when the obscuration classifier excludes a frame from confirmation.
-    raw_red_window_samples = 0
-    for raw_index, raw_frame in enumerate(frames):
-        if (
-            not isinstance(raw_frame, np.ndarray)
-            or raw_frame.size == 0
-            or raw_frame.ndim != 3
-            or raw_frame.shape[2] < 3
-        ):
-            continue
-        raw_elapsed = None
-        if isinstance(frame_times, (list, tuple)) and raw_index < len(frame_times):
-            try:
-                raw_elapsed = float(frame_times[raw_index])
-            except (TypeError, ValueError, OverflowError):
-                raw_elapsed = None
-        if raw_elapsed is None or not np.isfinite(raw_elapsed):
-            raw_elapsed = raw_index * max(0.001, float(sample_interval_seconds))
-        if not 7.0 <= raw_elapsed <= 9.75:
-            continue
-        raw_h, raw_w = raw_frame.shape[:2]
-        raw_side = min(49, max(7, int(round(min(raw_h, raw_w) * 0.035))))
-        raw_half = raw_side // 2
-        raw_patch = raw_frame[
-            max(0, raw_h // 2 - raw_half):min(raw_h, raw_h // 2 + raw_half + 1),
-            max(0, raw_w // 2 - raw_half):min(raw_w, raw_w // 2 + raw_half + 1),
-            :3,
-        ]
-        if raw_patch.size == 0:
-            continue
-        raw_hsv = cv2.cvtColor(raw_patch, cv2.COLOR_RGB2HSV)
-        raw_sat = raw_hsv[:, :, 1].astype(np.float32)
-        raw_val = raw_hsv[:, :, 2].astype(np.float32)
-        raw_visible = (raw_val >= 72.0) | ((raw_sat >= 65.0) & (raw_val >= 48.0))
-        if int(np.count_nonzero(raw_visible)) < 4:
-            continue
-        raw_rgb = np.median(raw_patch[raw_visible].astype(np.float32), axis=0)
-        if _classify_vfe_star_color(raw_rgb, tolerance=32.0) == "red":
-            raw_red_window_samples += 1
     for frame_index, frame in enumerate(frames):
         if (
             frame_index not in obscured_indices
@@ -1443,7 +1430,7 @@ def detect_virtual_fatal_error_center_color(
         ),
         "blue_window_samples": len(blue),
         "green_window_samples": len(green),
-        "red_window_samples": max(len(red), raw_red_window_samples),
+        "red_window_samples": len(red),
         "target_window_samples": len(target),
         "target_color_samples": len(target_colors),
         "target_color_ratio": float(target_ratio),
@@ -1621,12 +1608,11 @@ def detect_virtual_fatal_error(
     white_reference=None,
     include_frame_images: bool = False,
 ) -> dict:
-    """Recognize VFE from a white opening or late red/blue star anchor.
+    """Recognize VFE only from a tracked, genuinely white opening star.
 
-    The star can be sampled after its white opening has passed. In that case,
-    the first #3D4BCC blue or #CC3D3D red sample anchors the same star; a later
-    #3DCC4B green or continued #3D4BCC blue phase must coincide with clear
-    screenward growth. The tracked star may be offset from screen center.
+    The star silhouette and white pixel dominance establish the opening
+    reference. A later blue/green phase must belong to that same tracked star;
+    red/blue-only late starts are intentionally rejected.
     """
     result = {
         "detected": False,
@@ -1664,7 +1650,7 @@ def detect_virtual_fatal_error(
     )
 
     templates = (
-        _load_cutscene_star_templates()
+        _load_vfe_star_templates()
         if template_images is None
         else tuple(template_images)
     )
@@ -1689,7 +1675,6 @@ def detect_virtual_fatal_error(
     # already saved it. This is the per-roll reference image, not a global
     # generic star template.
     opening_white_reference = None
-    opening_color_reference = None
     if isinstance(white_reference, dict):
         reference_crop = white_reference.get("crop")
         reference_mask = white_reference.get("mask")
@@ -1785,8 +1770,20 @@ def detect_virtual_fatal_error(
         ):
             continue
 
+        # The white opening is short, so search every captured frame until
+        # its 1.8s window closes. Once locked, refresh the full-frame location
+        # only occasionally while color sampling continues on every frame.
+        if (
+            tracked_box is None
+            and opening_white_reference is None
+            and frame_elapsed > 1.8
+        ):
+            continue
+
         best = None
-        should_relocate = tracked_box is None or frame_index % 6 == 0
+        should_relocate = (
+            tracked_box is None or frame_index % 12 == 0
+        )
         if should_relocate:
             search_templates = (
                 prepared
@@ -1800,18 +1797,18 @@ def detect_virtual_fatal_error(
                 elapsed = frame_elapsed
                 if elapsed < 1.15:
                     phase_ratios = (
-                        0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.075,
-                        0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68,
+                        0.008, 0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.075,
+                        0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68, 0.82, 0.90, 0.96, 0.985,
                     )
                 elif elapsed < 2.65:
                     phase_ratios = (
-                        0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.06,
-                        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
+                        0.008, 0.012, 0.018, 0.025, 0.035, 0.045, 0.055, 0.06,
+                        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66, 0.82, 0.90, 0.96, 0.985,
                     )
                 else:
                     phase_ratios = (
-                        0.012, 0.018, 0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
-                        0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78,
+                        0.008, 0.012, 0.018, 0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
+                        0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78, 0.88, 0.94,
                     )
                 matches = _match_star(
                     frame,
@@ -1907,11 +1904,10 @@ def detect_virtual_fatal_error(
             accepted_match is not None
             and tracked_box is None
             and opening_white_reference is None
-            and opening_color_reference is None
         ):
             score, box, name, mask, crop = accepted_match
             bx, by, bw, bh = (int(value) for value in box)
-            if frame_elapsed > 8.5:
+            if frame_elapsed > 1.8:
                 accepted_match = None
             else:
                 snapshot = frame[by:by + bh, bx:bx + bw, :3].copy()
@@ -1940,8 +1936,8 @@ def detect_virtual_fatal_error(
                         axis=0,
                     )
                 anchor_label = _classify_vfe_star_color(anchor_rgb)
-                # The inspector can miss the white opening. VFE can first be
-                # seen as its exact blue/red palette before the star approaches.
+                # VFE cannot be armed by a colored star; its opening anchor
+                # must be a genuinely white star silhouette.
                 if anchor_label == "white":
                     # A white-looking median alone is not enough: a tiny
                     # white glint on a blue star must not arm the white path.
@@ -1975,18 +1971,9 @@ def detect_virtual_fatal_error(
                             reference_mask,
                             reference_gray,
                         )
-                elif anchor_label in ("blue", "red"):
-                    # Late-start anchor: retain the first valid RGB baseline
-                    # and track this same star with the original shape mask.
-                    opening_color_reference = {
-                        "label": anchor_label,
-                        "rgb": [
-                            float(value) for value in anchor_rgb
-                        ],
-                        "box": tuple(int(value) for value in box),
-                        "elapsed_seconds": float(frame_elapsed),
-                    }
                 else:
+                    # A red/blue star is not sufficient evidence for VFE.
+                    # Only a verified neutral-white star may arm this detector.
                     accepted_match = None
 
         if accepted_match is not None:
@@ -2423,8 +2410,8 @@ def detect_virtual_fatal_error(
     star_labels = [item["star_label"] for item in stable]
     background_labels = [item["background_label"] for item in stable]
 
-    # The opening white image is the strongest anchor. If that brief phase
-    # was missed, use the first exact VFE red/blue star color instead.
+    # VFE must begin with an actual tracked white star. Red/blue-only
+    # late-start guesses are deliberately not accepted as an alternative.
     if opening_white_reference is not None:
         reference_elapsed = float(
             opening_white_reference["elapsed_seconds"]
@@ -2435,16 +2422,6 @@ def detect_virtual_fatal_error(
         )
         baseline_box = opening_white_reference["box"]
         late_start = False
-    elif opening_color_reference is not None:
-        reference_elapsed = float(
-            opening_color_reference["elapsed_seconds"]
-        )
-        baseline_label = opening_color_reference["label"]
-        baseline_rgb = np.asarray(
-            opening_color_reference["rgb"], dtype=np.float32
-        )
-        baseline_box = opening_color_reference["box"]
-        late_start = baseline_label in ("red", "blue")
     else:
         reference_elapsed = 0.0
         baseline_label = None
@@ -2466,12 +2443,14 @@ def detect_virtual_fatal_error(
     )
     candidate = white_start or late_start
 
-    # Late red/blue detection is intentionally timed later: the star should
-    # now be approaching the screen and either turn VFE-green or remain blue.
+    # The white star is the identity anchor. Once that same tracked star
+    # turns blue or green from about 7 seconds onward, VFE can be confirmed;
+    # green is not mandatory because slow screenshot processing may still
+    # show blue at the end of the capture window.
     if late_start:
         target_start = max(reference_elapsed + 2.0, 5.5)
     else:
-        target_start = reference_elapsed + 4.25
+        target_start = max(reference_elapsed + 4.25, 7.0)
     target_window = [
         item for item in stable
         if target_start <= item["elapsed_seconds"] <= 13.2
@@ -2488,7 +2467,10 @@ def detect_virtual_fatal_error(
         item for item in target_window
         if item["star_label"] == "blue"
     ]
-    final_color_samples = green_samples + blue_samples
+    final_color_samples = [
+        item for item in target_window
+        if item["star_label"] in ("green", "blue")
+    ]
     final_color_ratio = (
         len(final_color_samples) / len(target_color_samples)
         if target_color_samples else 0.0
@@ -2660,11 +2642,10 @@ def detect_virtual_fatal_error(
         "thresholds": {
             "minimum_template_score": 0.34,
             "minimum_stable_samples": 8,
-            "initial_anchor_max_seconds": 8.5,
-            "late_target_start_after_anchor_seconds": 2.0,
-            "late_target_start_not_before_seconds": 5.5,
+            "initial_white_star_max_seconds": 1.8,
+            "target_window_start_seconds": round(float(target_start), 2),
             "target_window_end_seconds": 13.2,
-            "minimum_late_color_samples": 2,
+            "minimum_blue_or_green_samples": 2,
             "minimum_late_color_ratio": 0.45,
             "minimum_late_growth_ratio": 1.28,
             "minimum_width_height_growth_ratio": 1.20,
@@ -2682,7 +2663,7 @@ def detect_virtual_fatal_error(
             if detected else
             "Late red/blue VFE star found · waiting for green/blue approach growth"
             if late_start else
-            "White opening star tracked · waiting for blue/green near 7–8.25 seconds"
+            "White opening star tracked · waiting for blue/green near 8 seconds"
             if candidate else
             "Initial VFE white/red/blue star anchor not confirmed"
         ),
