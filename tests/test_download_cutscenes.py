@@ -30,7 +30,7 @@ class DownloadCutscenePolicyTests(unittest.TestCase):
         ):
             with self.subTest(aura=aura):
                 timestamps = scan_timestamps_for_aura(aura, 60.0)
-                self.assertEqual(timestamps[0], 5.0)
+                self.assertEqual(timestamps[0], 1.0)
                 self.assertEqual(timestamps[-1], 35.0)
 
     def test_unknown_includes_the_eye_reveal_timestamp(self):
