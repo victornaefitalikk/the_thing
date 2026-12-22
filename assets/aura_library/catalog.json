@@ -2105,52 +2105,5 @@
         }
       ]
     }
-  ],
-  "cutscene_reference_coverage": {
-    "source_report": "current_cutscene_link_report.json",
-    "report_generated_at": "2026-12-22T00:03:48.317Z",
-    "report_selected_rows": 181,
-    "matched_full_frame_images": 175,
-    "missing_aura_references": 6,
-    "matched_by_tier": {
-      "GLORIOUS": 52,
-      "MYTHIC": 58,
-      "EXALTED": 47,
-      "CHALLENGED+": 6,
-      "CHALLENGED": 12
-    },
-    "selected_by_tier": {
-      "MYTHIC": 58,
-      "EXALTED": 48,
-      "GLORIOUS": 54,
-      "CHALLENGED": 13,
-      "CHALLENGED+": 8
-    },
-    "missing": [
-      {
-        "name": "Virtual : Fatal Error",
-        "tier": "EXALTED"
-      },
-      {
-        "name": "Matrix : Overdrive",
-        "tier": "GLORIOUS"
-      },
-      {
-        "name": "Dream Catcher",
-        "tier": "CHALLENGED"
-      },
-      {
-        "name": "Dreammetric",
-        "tier": "CHALLENGED+"
-      },
-      {
-        "name": "Illusionary",
-        "tier": "CHALLENGED+"
-      },
-      {
-        "name": "Overture : History",
-        "tier": "GLORIOUS"
-      }
-    ]
-  }
+  ]
 }

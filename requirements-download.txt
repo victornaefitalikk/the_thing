@@ -1,4 +1,0 @@
-# Optional dependencies for download_cutscenes.py (not needed to run Jane)
-selenium>=4.27,<5
-numpy>=1.26,<3
-opencv-python-headless>=4.10,<5

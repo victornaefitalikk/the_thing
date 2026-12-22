@@ -18,64 +18,11 @@ py -m pip install -r requirements.txt
 py main.py
 ```
 
-## Capture cutscene snapshots at 5 seconds
+## Cutscene reference matching
 
-The cutscene script checks **only the frame at exactly 5.0 seconds** in each MP4. It uses Jane's existing star detector (`tools/star_detection.py`) on that frame.
+Jane's full-frame matcher uses local cutscene images registered in `assets/aura_library/catalog.json`. It is separate from star-shape detection and can recognize reveals that do not contain a star.
 
-- If a star is detected, the full-resolution frame is saved as a PNG in `cutscene_snapshots`.
-- If no star is detected at 5 seconds (or the video is shorter than 5 seconds), any old PNG for that video is deleted.
-- Aura names without a star are written to `cutscene_snapshots/auras_without_star.txt`.
-- `star_scan_results.jsonl` records each result, including the tested timestamp and detector score.
-
-Install the optional dependencies once:
-
-```powershell
-py -m pip install -r requirements-download.txt
-```
-
-Run from the repository root:
-
-```powershell
-py download_cutscenes.py --browser librewolf
-```
-
-The script opens each direct MP4 URL in a separate LibreWolf automation window, waits for the video (and any normal browser verification) to load, seeks to 5 seconds, captures one frame, and checks for a star. It ignores aura labels beginning with `#` in `all_cutscene_links.txt`. The scan is a fresh pass each time, so old result files are replaced and stale snapshots for no-star videos are removed.
-
-To make the detector more permissive:
-
-```powershell
-py download_cutscenes.py --browser librewolf --min-score 0.42
-```
-
-A lower score can catch faint or unusual stars, but may also count non-star shapes as stars. Selenium starts a separate controlled LibreWolf session; it does not attach to an already-open LibreWolf window or reuse its existing profile.
-
-
-
-## Build a cutscene list for currently obtainable high-tier auras
-
-The list builder reads the current aura index used by Jane's wiki integration and includes only the **MYTHIC, EXALTED, GLORIOUS, CHALLENGED and CHALLENGED+** sections. It then matches those aura names against the existing `all_cutscene_links.txt` source list.
-
-Run it from the repository root:
-
-```powershell
-py tools/build_current_cutscene_links.py
-```
-
-It creates:
-
-- `current_cutscene_links.txt`: the filtered list used by the scanner.
-- `current_cutscene_link_report.json`: matches, missing auras, and other available cutscene versions.
-- `cutscene_link_overrides.json`: an editable file for aura names that need a manual filename match or should be skipped.
-
-When more than one cutscene filename matches an aura, the builder initially selects the latest CDN revision timestamp and records the alternatives in the report. A recent upload timestamp is only a useful version hint, not a guarantee that the animation is the one currently shown in-game. Review those alternatives and use the overrides file to select a different filename when needed. The original `all_cutscene_links.txt` is never modified.
-
-After reviewing the report and overrides, run the scanner against the filtered list:
-
-```powershell
-py download_cutscenes.py --links current_cutscene_links.txt --browser librewolf
-```
-
-The builder uses Python's standard library and does not require additional packages. It needs an internet connection to read the current aura index.
+The old browser-based URL scanner and cutscene-link builder are no longer part of the project. To add a local video reference, use **Settings → Import local videos** in Jane. The import tool keeps the original video in place and stores usable star crops or full-frame context images in the local aura library.
 
 ## Current features
 
@@ -87,7 +34,7 @@ The builder uses Python's standard library and does not require additional packa
 - Detect the supplied Roll-button reference image
 - Watch for the normal Roll button, then wait for the HUD and full game screen to transition
 - Capture reveal frames only after that UI-transition gate fires
-- Compare the reveal against locally stored aura references using center-color matching
+- Compare reveal frames against local star references and full-frame cutscene context references, with a separate matcher for non-star reveals
 - Add recognized auras to the current session, increasing duplicates as x2, x3, and so on
 - Show total rolls and unique auras in the Auras session page; counts reset when Jane closes
 - Optional Windows notifications for Roll-button and possible aura matches
