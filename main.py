@@ -4332,24 +4332,11 @@ class JaneWindow(QMainWindow):
             cutscene_obscured_seen = False
             baseline_hold_started_at = None
             star_match_debug = None
-            # Do not require a recognized Roll button. A real reveal must pass
-            # three independent checks: an obscured scene, a broad transition
-            # from the stable gameplay frame, and the actual star silhouette.
-            # This prevents a centered glow, UI icon, or bright button from
-            # being mistaken for the reveal star.
+            # The Roll template is deliberately not used as a reveal gate.
+            # A candidate still needs an obscured frame, a scene transition
+            # from the stable gameplay baseline, and either a real star
+            # silhouette or a later full-frame aura-reference match.
             for index, record in enumerate(buffered_records):
-                # A buffered gameplay frame is never valid reveal evidence
-                # while the normal Roll control is still detectable.
-                record_roll_match = matched if index == len(buffered_records) - 1 else (
-                    find_roll_button_match(
-                        record["gray"],
-                        template,
-                        display_scale=float(record.get("display_scale") or scale),
-                    )[0]
-                )
-                if record_roll_match:
-                    continue
-
                 obscuration = detect_cutscene_obscuration(record["gray"])
                 if not obscuration.get("detected"):
                     continue
