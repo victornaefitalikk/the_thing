@@ -293,7 +293,7 @@ def detect_center_star_color(frame_rgb) -> dict:
     if minimum_side < 24:
         result["reason"] = "Captured frame is too small"
         return result
-    side = min(49, max(7, int(round(minimum_side * 0.05))))
+    side = min(49, max(7, int(round(minimum_side * 0.035))))
     half = side // 2
     center_x, center_y = width // 2, height // 2
     left, right = max(0, center_x - half), min(width, center_x + half + 1)
@@ -350,16 +350,9 @@ def _load_cutscene_star_templates():
         _default_template_path,
         _extract_star_crop,
         _load_chromatic_star_template,
-        _load_sol_star_template,
     )
 
     templates = []
-    # Use the clean, isolated Sol silhouette as the primary reveal shape.
-    # Screenshot-derived and Chromatic references remain for compatibility.
-    sol_template = _load_sol_star_template()
-    if sol_template is not None:
-        templates.append(("Sol", sol_template))
-
     general_path = _default_template_path()
     if general_path is not None and general_path.is_file():
         image = cv2.imread(str(general_path), cv2.IMREAD_COLOR)
@@ -415,24 +408,17 @@ def _load_cutscene_star_template_features():
     )
 
 
-def center_star_search_roi(frame_shape, fraction: float = 0.20):
-    """Return the fixed center square used by the reveal-star detector."""
-    from tools.star_detection import center_star_roi
-
-    return center_star_roi(frame_shape, fraction=fraction, max_side=181)
-
-
 def detect_star_cutscene(
     frame_gray,
     minimum_template_score: float = 0.36,
     search_phase: str = "normal",
     previous_box=None,
 ) -> dict:
-    """Detect the reveal star from radial geometry at the exact screen center.
+    """Detect the star-on-obscured-background reveal without using the Roll UI.
 
-    The Roll button is deliberately irrelevant here. Initial detection is
-    constrained to a compact centered ROI; during the approach phase that same
-    ROI expands around the midpoint to keep tracking the growing star.
+    A candidate must match a known star silhouette anywhere in the usable window
+    and sit on a predominantly dark, low-detail cutscene backdrop.
+    This is intentionally stricter than a generic star/shape detector.
     """
     empty = {
         "detected": False,
@@ -448,8 +434,6 @@ def detect_star_cutscene(
         "shape_precision": 0.0,
         "shape_recall": 0.0,
         "radial_points": None,
-        "center_roi_box": None,
-        "trigger_mode": "star_template",
     }
     if (
         frame_gray is None
@@ -460,130 +444,229 @@ def detect_star_cutscene(
 
     frame = frame_gray
     if frame.ndim == 3:
-        if frame.shape[2] < 3:
-            return empty
         frame = cv2.cvtColor(frame[:, :, :3], cv2.COLOR_BGR2GRAY)
     elif frame.ndim != 2:
         return empty
-    frame = np.asarray(frame, dtype=np.uint8)
 
-    from tools.star_detection import detect_center_star_shape
-
-    # Keep a compact 20% center square for the opening star. When the star is
-    # already tracked and growing, widen around the same midpoint; never search
-    # unrelated corners of the Roblox window.
-    approach = search_phase == "approach_wide" or previous_box is not None
-    geometry = detect_center_star_shape(
-        frame,
-        roi_fraction=0.72 if approach else 0.20,
-        max_roi_side=None if approach else 181,
-    )
-    center_roi = geometry.get("roi_box")
-    if not geometry.get("detected"):
-        result = dict(empty)
-        result["reason"] = geometry.get("reason", "No radial star in center ROI")
-        result["center_roi_box"] = center_roi
-        result["radial_points"] = geometry.get("radial_points")
-        result["center_star_score"] = float(geometry.get("score") or 0.0)
-        return result
-
-    x, y, box_width, box_height = (
-        int(value) for value in geometry["box"]
-    )
     height, width = frame.shape[:2]
-    margin_x = max(8, int(round(box_width * 1.20)))
-    margin_y = max(8, int(round(box_height * 1.20)))
-    left = max(0, x - margin_x)
-    top = max(0, y - margin_y)
-    right = min(width, x + box_width + margin_x)
-    bottom = min(height, y + box_height + margin_y)
-    background_mask = np.ones((height, width), dtype=bool)
-    background_mask[top:bottom, left:right] = False
-    background = frame[background_mask]
-    if background.size < frame.size * 0.35:
+    scale = min(1.0, 960.0 / max(width, height))
+    if scale < 1.0:
+        frame = cv2.resize(
+            frame,
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    height, width = frame.shape[:2]
+
+    from tools.chromatic_detection import _match_star
+
+    templates = _load_cutscene_star_templates()
+    if not templates:
         result = dict(empty)
-        result.update({
-            "reason": "Not enough background remains around the centered star",
-            "box": (x, y, box_width, box_height),
-            "center_roi_box": center_roi,
-            "radial_points": int(geometry["radial_points"]),
-            "center_star_score": float(geometry["score"]),
-        })
+        result["reason"] = "No star template is available"
         return result
 
-    dark_ratio = float(np.mean(background <= 80.0))
-    background_mean = float(np.mean(background))
-    background_std = float(np.std(background))
-    edges = cv2.Canny(frame, 55, 125)
-    background_edge_ratio = float(np.mean(edges[background_mask] > 0))
-    star_patch = frame[y:y + box_height, x:x + box_width]
-    if star_patch.size == 0:
-        return empty
-    star_contrast = float(
-        np.percentile(star_patch, 95.0)
-        - np.percentile(background, 85.0)
-    )
-    white_star_brightness = float(np.percentile(star_patch, 92.0))
-    white_star_bright_ratio = float(np.mean(star_patch >= 185.0))
-    shape_score = float(geometry["score"])
+    # Keep tiny sizes searchable in every phase. Roll UI can be absent from
+    # the very first captured frame, so the detector must not depend on a
+    # candidate appearing before it starts its timed wide-search phases.
+    phase_ratios = {
+        "initial_wide": (
+            0.025, 0.035, 0.045, 0.055, 0.075,
+            0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68,
+        ),
+        "normal": (
+            0.025, 0.035, 0.045, 0.055, 0.06,
+            0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
+        ),
+        "approach_wide": (
+            0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
+            0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78,
+        ),
+    }.get(search_phase, (
+        0.025, 0.035, 0.045, 0.055, 0.06,
+        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
+    ))
 
-    dark_backdrop = (
-        dark_ratio >= 0.42
-        and background_mean <= 112.0
-        and background_edge_ratio <= 0.14
-        and star_contrast >= 24.0
-    )
-    smooth_colored_backdrop = (
-        background_edge_ratio <= 0.085
-        and background_std <= 48.0
-        and star_contrast >= 12.0
-    )
-    white_star_dark_backdrop = (
-        white_star_brightness >= 205.0
-        and white_star_bright_ratio >= 0.12
-        and shape_score >= 0.44
-        and dark_ratio >= 0.36
-        and background_mean <= 118.0
-        and background_edge_ratio <= 0.24
-        and star_contrast >= 48.0
-    )
-
-    result = dict(empty)
-    result.update({
-        "template_score": float(max(
-            float(minimum_template_score),
-            min(0.99, 0.86 + shape_score * 0.13),
-        )),
-        "template": "center_radial_8",
-        "box": (x, y, box_width, box_height),
-        "center_roi_box": center_roi,
-        "center": geometry.get("center"),
-        "center_star_score": shape_score,
-        "radial_points": int(geometry["radial_points"]),
-        "shape_similarity": shape_score,
-        "shape_precision": shape_score,
-        "shape_recall": shape_score,
-        "dark_ratio": dark_ratio,
-        "background_mean": background_mean,
-        "background_std": background_std,
-        "background_edge_ratio": background_edge_ratio,
-        "star_contrast": star_contrast,
-        "white_star_brightness": white_star_brightness,
-        "white_star_bright_ratio": white_star_bright_ratio,
-        "trigger_mode": "star_template",
-    })
-
-    if dark_backdrop or smooth_colored_backdrop or white_star_dark_backdrop:
-        result["detected"] = True
-        result["reason"] = (
-            "Centered radial star and reveal backdrop confirmed"
+    candidates = []
+    for name, template in templates:
+        matches = _match_star(
+            frame,
+            template,
+            search_full_frame=True,
+            target_height_ratios=phase_ratios,
+            return_all_candidates=True,
+        ) or []
+        candidates.extend(
+            (score, box, name, template)
+            for score, box in matches
+            if _is_growth_compatible(
+                box,
+                previous_box,
+                keep_largest=(
+                    search_phase == "approach_wide"
+                ),
+            )
         )
-    else:
-        result["reason"] = (
-            "Centered radial star found, but the surrounding scene is not "
-            "obscured enough to count as a reveal"
+
+    if not candidates:
+        result = dict(empty)
+        result["reason"] = "No star-shaped template match"
+        return result
+
+    # Do not blindly choose the single highest correlation: small background
+    # specks can resemble the star template. Test each scale's best match for
+    # the actual silhouette and cutscene backdrop, then prefer the strongest
+    # valid star with a clear contrast margin.
+    best_debug = None
+    valid_candidates = []
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    for score, box, template_name, matched_template in candidates:
+        x, y, box_width, box_height = (
+            int(value) for value in box
         )
+        candidate = dict(empty)
+        candidate.update({
+            "template_score": float(score),
+            "template": template_name,
+            "box": (x, y, box_width, box_height),
+        })
+        if score < minimum_template_score:
+            if best_debug is None:
+                candidate["reason"] = "Star template match is too weak"
+                best_debug = candidate
+            continue
+
+        center_x = (x + box_width / 2.0) / max(1, width)
+        center_y = (y + box_height / 2.0) / max(1, height)
+        aspect = box_width / max(1.0, float(box_height))
+        height_ratio = box_height / max(1.0, float(height))
+        if not (
+            0.02 <= center_x <= 0.98
+            and 0.02 <= center_y <= 0.98
+        ):
+            if best_debug is None:
+                candidate["reason"] = "Star is too close to the window edge"
+                best_debug = candidate
+            continue
+        if not (
+            0.45 <= aspect <= 2.10
+            and 0.02 <= height_ratio <= 0.80
+        ):
+            if best_debug is None:
+                candidate["reason"] = "Star size or proportions do not match a reveal"
+                best_debug = candidate
+            continue
+
+        shape_check = _star_silhouette_check(
+            frame,
+            box,
+            matched_template,
+        )
+        candidate.update({
+            "shape_similarity": shape_check["shape_similarity"],
+            "shape_precision": shape_check["shape_precision"],
+            "shape_recall": shape_check["shape_recall"],
+            "radial_points": shape_check["radial_points"],
+        })
+        if not shape_check["valid"]:
+            if best_debug is None:
+                candidate["reason"] = (
+                    "Matched region does not have the expected star silhouette"
+                )
+                best_debug = candidate
+            continue
+
+        margin_x = int(box_width * 1.20)
+        margin_y = int(box_height * 1.20)
+        left = max(0, x - margin_x)
+        top = max(0, y - margin_y)
+        right = min(width, x + box_width + margin_x)
+        bottom = min(height, y + box_height + margin_y)
+        background_mask = np.ones((height, width), dtype=bool)
+        background_mask[top:bottom, left:right] = False
+        background = frame[background_mask]
+        if background.size < frame.size * 0.35:
+            candidate["reason"] = "Not enough background remains around the star"
+            if best_debug is None:
+                best_debug = candidate
+            continue
+
+        dark_ratio = float(np.mean(background <= 80))
+        background_mean = float(np.mean(background))
+        background_std = float(np.std(background))
+        edges = cv2.Canny(frame, 55, 125)
+        background_edge_ratio = float(
+            np.mean(edges[background_mask] > 0)
+        )
+        star_patch = frame[y:y + box_height, x:x + box_width]
+        star_contrast = float(
+            np.percentile(star_patch, 95)
+            - np.percentile(background, 85)
+        )
+        candidate.update({
+            "dark_ratio": dark_ratio,
+            "background_mean": background_mean,
+            "background_std": background_std,
+            "background_edge_ratio": background_edge_ratio,
+            "star_contrast": star_contrast,
+        })
+
+        # The VFE opening is a bright white star on a dark, star-speckled
+        # backdrop. That backdrop can have more edges than the later smooth
+        # blue phase, so give a genuinely bright, high-contrast star its own
+        # carefully bounded path instead of waiting for the blue transition.
+        white_star_brightness = float(np.percentile(star_patch, 92))
+        white_star_bright_ratio = float(np.mean(star_patch >= 185.0))
+        bright_white_star = (
+            white_star_brightness >= 205.0
+            and white_star_bright_ratio >= 0.12
+            and float(shape_check["shape_similarity"]) >= 0.44
+        )
+
+        dark_backdrop = (
+            dark_ratio >= 0.42
+            and background_mean <= 112.0
+            and background_edge_ratio <= 0.14
+            and star_contrast >= 24.0
+        )
+        smooth_colored_backdrop = (
+            background_edge_ratio <= 0.085
+            and background_std <= 48.0
+            and star_contrast >= 12.0
+        )
+        white_star_dark_backdrop = (
+            bright_white_star
+            and dark_ratio >= 0.36
+            and background_mean <= 118.0
+            and background_edge_ratio <= 0.24
+            and star_contrast >= 48.0
+        )
+        candidate["white_star_brightness"] = white_star_brightness
+        candidate["white_star_bright_ratio"] = white_star_bright_ratio
+        if dark_backdrop or smooth_colored_backdrop or white_star_dark_backdrop:
+            candidate["detected"] = True
+            candidate["reason"] = "Star cutscene conditions matched"
+            rank = (
+                float(score)
+                + min(120.0, max(0.0, star_contrast)) / 400.0
+                + shape_check["shape_similarity"] * 0.10
+            )
+            valid_candidates.append((rank, candidate))
+        elif best_debug is None:
+            candidate["reason"] = (
+                "Star found, but the surrounding screen does not look like a reveal cutscene"
+            )
+            best_debug = candidate
+
+    if valid_candidates:
+        result = max(valid_candidates, key=lambda item: item[0])[1]
+        result["candidates_considered"] = len(candidates)
+        return result
+
+    result = best_debug if best_debug is not None else dict(empty)
+    result["candidates_considered"] = len(candidates)
     return result
+
 
 
 
@@ -596,9 +679,6 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         "shape_precision": 0.0,
         "shape_recall": 0.0,
         "radial_points": None,
-        "expected_radial_points": None,
-        "ray_count_delta": None,
-        "reason": "No usable silhouette candidate",
         "contour_box": None,
     }
     if (
@@ -723,55 +803,10 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         contour,
         (float(center_x), float(center_y)),
     )
-    expected_mask = _make_star_mask(template_crop)
-    expected_contours, _expected_hierarchy = cv2.findContours(
-        expected_mask.astype(np.uint8),
-        cv2.RETR_EXTERNAL,
-        cv2.CHAIN_APPROX_SIMPLE,
-    )
-    if not expected_contours:
-        result["reason"] = "Reference template has no isolated star silhouette"
-        return result
-
-    expected_contour = max(expected_contours, key=cv2.contourArea)
-    expected_moments = cv2.moments(expected_contour)
-    if expected_moments["m00"] <= 0:
-        result["reason"] = "Reference template has no measurable star center"
-        return result
-    expected_center = (
-        expected_moments["m10"] / expected_moments["m00"],
-        expected_moments["m01"] / expected_moments["m00"],
-    )
-    expected_radial_points = radial_star_points(
-        expected_contour,
-        (float(expected_center[0]), float(expected_center[1])),
-    )
-    result["radial_points"] = (
-        int(radial_points) if radial_points is not None else None
-    )
-    result["expected_radial_points"] = (
-        int(expected_radial_points)
-        if expected_radial_points is not None else None
-    )
     if radial_points is None:
-        result["reason"] = "Candidate has no clear repeating radial star tips"
-        return result
-    if expected_radial_points is None:
-        # Some older screenshot-derived templates contain glow/background
-        # pixels and do not yield a clean radial profile. The isolated Sol
-        # reference normally supplies the expected count; retain a safe
-        # eight-ray fallback when older references are used independently.
-        expected_radial_points = 8
-
-    ray_count_delta = abs(int(radial_points) - int(expected_radial_points))
-    result["ray_count_delta"] = int(ray_count_delta)
-    if not (6 <= int(radial_points) <= 10) or ray_count_delta > 1:
-        result["reason"] = (
-            f"Candidate has {int(radial_points)} radial tips; "
-            f"the reference star has {int(expected_radial_points)}"
-        )
         return result
 
+    expected_mask = _make_star_mask(template_crop)
     target_size = (96, 96)
     expected = cv2.resize(
         expected_mask.astype(np.uint8),
@@ -786,8 +821,8 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         expected_center_x = expected_moments["m10"] / expected_moments["m00"]
         expected_center_y = expected_moments["m01"] / expected_moments["m00"]
     else:
-        result["reason"] = "Reference star mask has no measurable center"
-        return result
+        expected_center_x = target_size[0] / 2.0
+        expected_center_y = target_size[1] / 2.0
     actual_center_x = center_x / max(1.0, patch_w) * target_size[0]
     actual_center_y = center_y / max(1.0, patch_h) * target_size[1]
     shift_x = int(round(actual_center_x - expected_center_x))
@@ -836,12 +871,8 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     # A genuine reveal star should have several clear radial tips and a
     # silhouette that overlaps the supplied star mask. Rings, character
     # effects and random bright blobs are rejected even if their edges score.
-    # A vague radial object is not enough. Require the same ray count as
-    # the supplied reference plus close silhouette overlap. The looser legacy
-    # 0.20 IoU gate allowed unrelated rounded UI icons to survive validation.
     valid = (
-        6 <= int(radial_points) <= 10
-        and abs(int(radial_points) - int(expected_radial_points)) <= 1
+        4 <= int(radial_points) <= 10
         and precision >= 0.42
         and recall >= 0.30
         and iou >= 0.20
@@ -855,13 +886,6 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         "shape_precision": precision,
         "shape_recall": recall,
         "radial_points": int(radial_points),
-        "expected_radial_points": int(expected_radial_points),
-        "ray_count_delta": int(ray_count_delta),
-        "reason": (
-            "Reference star silhouette confirmed"
-            if valid else
-            "Candidate silhouette is too different from the reference star"
-        ),
     })
     return result
 
@@ -1180,7 +1204,7 @@ def detect_virtual_fatal_error_center_color(
         "star_trace": [],
         "match_position": [50, 50],
         "thresholds": {
-            "center_patch": "fixed 5% center patch for color; 20% center ROI only for white-star shape",
+            "center_patch": "fixed 3.5% center patch for color; 20% center ROI only for white-star shape",
             "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.0],
             "opening_white_shape": "4–12 radial tips in a fixed center ROI",
@@ -1616,7 +1640,6 @@ def detect_virtual_fatal_error(
         "star_box": None,
         "white_reference_white_ratio": 0.0,
         "white_reference_neutral_ratio": 0.0,
-        "growth_confirmed": False,
     }
     if not isinstance(frames, (list, tuple)) or len(frames) < 8:
         return result

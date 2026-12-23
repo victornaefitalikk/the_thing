@@ -88,17 +88,6 @@ from tools.session_detection import (
     should_scan_for_reveal,
     detect_virtual_fatal_error_center_color,
 )
-
-from tools.roll_detection import (
-    load_roll_button_template as load_roll_button_template_impl,
-    find_roll_button_match as find_roll_button_match_impl,
-    same_candidate_location as same_roll_candidate_location,
-)
-from tools.reveal_detection import (
-    analyze_reveal_batch,
-    same_star_candidate_location,
-)
-
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
     detect_chromatic_center_color,
@@ -111,12 +100,6 @@ from tools.discord_webhook import (
     unprotect_webhook_secret,
     send_test_notification,
     send_aura_notification,
-)
-from tools.biome_detection import (
-    BIOME_NAMES,
-    BiomeStabilizer,
-    detect_biome_from_frame,
-    is_biome_ocr_engine_error,
 )
 
 
@@ -718,10 +701,6 @@ def find_roblox_window():
             wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
         ]
         user32.GetWindowTextW.restype = ctypes.c_int
-        user32.GetWindowRect.argtypes = [
-            wintypes.HWND, ctypes.POINTER(wintypes.RECT)
-        ]
-        user32.GetWindowRect.restype = wintypes.BOOL
         user32.GetWindowThreadProcessId.argtypes = [
             wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
         ]
@@ -792,26 +771,9 @@ def find_roblox_window():
             title_match = "roblox" in lowered and "studio" not in lowered
             process_match = is_roblox_player(hwnd)
             if process_match or title_match:
-                rect = wintypes.RECT()
-                if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                    return True
-                width = max(0, int(rect.right) - int(rect.left))
-                height = max(0, int(rect.bottom) - int(rect.top))
-                area = width * height
-                if width < 240 or height < 180:
-                    return True
                 handle = getattr(hwnd, "value", hwnd)
-                # A titled Roblox game window outranks titleless utility
-                # windows from the same Player process. Among equally ranked
-                # candidates, prefer the largest visible game surface.
-                priority = (
-                    0 if process_match and title
-                    else 1 if process_match
-                    else 2
-                )
                 matches.append((
-                    priority,
-                    -area,
+                    0 if process_match else 1,
                     int(handle),
                     title or "Roblox",
                 ))
@@ -821,8 +783,8 @@ def find_roblox_window():
         user32.EnumWindows(callback, 0)
         if not matches:
             return None, None
-        matches.sort(key=lambda item: (item[0], item[1]))
-        _priority, _negative_area, handle, title = matches[0]
+        matches.sort(key=lambda item: item[0])
+        _priority, handle, title = matches[0]
         return handle, title
     except (AttributeError, OSError, TypeError, ValueError):
         return None, None
@@ -1359,23 +1321,103 @@ def capture_window_frame(window_handle, include_color=True):
 
 
 def load_roll_button_template():
-    """Load the bundled Roll reference through the dedicated detector."""
-    return load_roll_button_template_impl(BASE_DIR)
+    """Decode the bundled reference image for local screenshot matching."""
+    template_path = BASE_DIR / "assets" / "roll_button_template.jpg.b64"
+    if not template_path.exists():
+        return None
+
+    try:
+        encoded = template_path.read_text(encoding="ascii").strip()
+        image_bytes = base64.b64decode(encoded, validate=True)
+        return cv2.imdecode(
+            np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE
+        )
+    except (OSError, ValueError, cv2.error):
+        return None
 
 
-def find_roll_button_match(
-    screen_image,
-    template,
-    display_scale=1.0,
-    return_details=False,
-):
-    """Compatibility wrapper for the standalone Roll detector."""
-    return find_roll_button_match_impl(
-        screen_image,
-        template,
-        display_scale=display_scale,
-        return_details=return_details,
-    )
+_ROLL_TEMPLATE_SCALES = (
+    0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40,
+)
+_ROLL_TEMPLATE_VARIANT_CACHE = {}
+
+
+def _get_roll_template_variants(template, display_scale=1.0):
+    """Reuse resized Roll templates between scans; pixel sizes match old logic."""
+    if template is None or not isinstance(template, np.ndarray) or template.size == 0:
+        return ()
+
+    scale = max(0.01, min(1.0, float(display_scale)))
+    cache_key = (id(template), scale)
+    cached = _ROLL_TEMPLATE_VARIANT_CACHE.get(cache_key)
+    if cached is not None and cached[0] is template:
+        return cached[1]
+
+    base = template
+    if scale < 1.0:
+        base = cv2.resize(
+            template,
+            (
+                max(1, round(template.shape[1] * scale)),
+                max(1, round(template.shape[0] * scale)),
+            ),
+            interpolation=cv2.INTER_AREA,
+        )
+
+    template_h, template_w = base.shape[:2]
+    variants = []
+    for match_scale in _ROLL_TEMPLATE_SCALES:
+        width = max(1, round(template_w * match_scale))
+        height = max(1, round(template_h * match_scale))
+        interpolation = (
+            cv2.INTER_AREA if match_scale < 1.0 else cv2.INTER_CUBIC
+        )
+        scaled = cv2.resize(
+            base,
+            (width, height),
+            interpolation=interpolation,
+        )
+        variants.append((scaled, width, height))
+
+    # Only a handful of window sizes are used in practice. Bound the cache so
+    # changing monitor/window resolution cannot accumulate old variants.
+    _ROLL_TEMPLATE_VARIANT_CACHE[cache_key] = (template, tuple(variants))
+    while len(_ROLL_TEMPLATE_VARIANT_CACHE) > 6:
+        oldest_key = next(iter(_ROLL_TEMPLATE_VARIANT_CACHE))
+        if oldest_key == cache_key and len(_ROLL_TEMPLATE_VARIANT_CACHE) == 1:
+            break
+        _ROLL_TEMPLATE_VARIANT_CACHE.pop(oldest_key, None)
+    return _ROLL_TEMPLATE_VARIANT_CACHE[cache_key][1]
+
+
+def find_roll_button_match(screen_image, template, display_scale=1.0):
+    """Find the Roll UI using cached scales without changing match thresholds."""
+    if (
+        screen_image is None
+        or not isinstance(screen_image, np.ndarray)
+        or screen_image.size == 0
+        or template is None
+    ):
+        return False, 0.0
+
+    frame_h, frame_w = screen_image.shape[:2]
+    best_score = 0.0
+    for scaled, width, height in _get_roll_template_variants(
+        template, display_scale
+    ):
+        if width > frame_w or height > frame_h:
+            continue
+        result = cv2.matchTemplate(
+            screen_image, scaled, cv2.TM_CCOEFF_NORMED
+        )
+        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(result)
+        best_score = max(best_score, float(maximum))
+        # Once a scale produces a near-perfect match, evaluating larger
+        # scales cannot materially improve the detection decision.
+        if best_score >= 0.93:
+            break
+
+    return best_score >= 0.76, best_score
 
 
 class Card(QFrame):
@@ -2964,7 +3006,6 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_frame_times = []
         # Keep a small, local-only image trail for the Detection Debugger.
         self._detection_debug_frames = []
-        self._latest_roll_debug_data = None
         self._detection_debug_sequence = 0
         self._detection_debug_status = "Waiting for the next reveal capture."
         self._detection_debug_vfe = {}
@@ -2996,17 +3037,14 @@ class JaneWindow(QMainWindow):
         self._matrix_overdrive_deadline = 0.0
         self._aura_session_counts = {}
         self._aura_session_total = 0
-        self._biome_tracker = BiomeStabilizer(confirmations=2)
-        self._biome_detection_in_flight = False
-        self._biome_detection_worker = None
-        self._last_biome_detection_submitted = 0.0
-        self._biome_ocr_error_shown = False
-        self.current_biome_label = None
         self._aura_library_loading = False
         self.aura_library = None
         self._aura_library_worker = None
         self._aura_recognition_worker = None
         self._roll_scan_worker = None
+        self._roll_last_match_signature = None
+        self._roll_last_match_scale = None
+        self._roll_last_match_result = (False, 0.0)
         self._scan_generation = 0
         # Limit background work so recognition cannot occupy every CPU core.
         self.thread_pool = QThreadPool(self)
@@ -3018,11 +3056,6 @@ class JaneWindow(QMainWindow):
         self.capture_thread_pool = QThreadPool(self)
         self.capture_thread_pool.setMaxThreadCount(1)
         self.capture_thread_pool.setExpiryTimeout(1000)
-        # Biome OCR runs independently at a low sampling rate and can never
-        # occupy the star-scan or aura-recognition worker.
-        self.biome_thread_pool = QThreadPool(self)
-        self.biome_thread_pool.setMaxThreadCount(1)
-        self.biome_thread_pool.setExpiryTimeout(1000)
         self._frame_capture_in_flight = False
         self._frame_capture_worker = None
         self._frame_capture_mode = None
@@ -3331,7 +3364,6 @@ class JaneWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         if index == 4 and hasattr(self, "debugger_timeline"):
             self._refresh_detection_debug_timeline()
-            self.render_latest_roll_debug_preview()
         titles = [
             ("Overview", "Session, auras and inventory."),
             ("Auras", "Your tracked auras."),
@@ -3692,17 +3724,6 @@ class JaneWindow(QMainWindow):
             return
         self._scan_generation += 1
         self.monitoring_active = True
-        self._biome_tracker = BiomeStabilizer(confirmations=2)
-        self._biome_ocr_error_shown = False
-        self._last_biome_detection_submitted = 0.0
-        self._biome_detection_in_flight = (
-            self._biome_detection_worker is not None
-        )
-        if self.current_biome_label is not None:
-            self.current_biome_label.setText("BIOME · Waiting for label…")
-            self.current_biome_label.setToolTip(
-                "Jane reads only the bracketed biome label in the lower-left Roblox HUD."
-            )
         self._roll_button_visible = False
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
@@ -3715,6 +3736,9 @@ class JaneWindow(QMainWindow):
         self._last_roll_ui_frame = None
         self._star_scan_baseline_frame = None
         self._star_scan_baseline_frozen_at = None
+        self._roll_last_match_signature = None
+        self._roll_last_match_scale = None
+        self._roll_last_match_result = (False, 0.0)
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
         self._virtual_fatal_error_pending = False
@@ -3793,6 +3817,9 @@ class JaneWindow(QMainWindow):
         self._last_roll_ui_frame = None
         self._star_scan_baseline_frame = None
         self._star_scan_baseline_frozen_at = None
+        self._roll_last_match_signature = None
+        self._roll_last_match_scale = None
+        self._roll_last_match_result = (False, 0.0)
         self._last_transition_metrics = {}
         self.update_start_button()
         self.set_monitor_status("Detection stopped")
@@ -3948,7 +3975,7 @@ class JaneWindow(QMainWindow):
                 return
 
             self._star_scan_capture_sequence += 1
-            record = {
+            self._star_scan_frame_buffer.append({
                 "sequence": self._star_scan_capture_sequence,
                 "captured_at": captured_at,
                 "gray": gray,
@@ -3957,9 +3984,7 @@ class JaneWindow(QMainWindow):
                 "display_scale": float(
                     payload.get("display_scale") or 1.0
                 ),
-            }
-            self._star_scan_frame_buffer.append(record)
-            self._maybe_queue_biome_detection(record)
+            })
             return
 
         if mode == "aura_reveal":
@@ -4041,115 +4066,6 @@ class JaneWindow(QMainWindow):
             ):
                 self.finish_virtual_fatal_error_verification()
 
-    def _maybe_queue_biome_detection(self, record):
-        """Read the lower-left [BIOME] HUD label at a low sampling rate."""
-        if (
-            not self.monitoring_active
-            or self._app_minimized
-            or self._biome_detection_in_flight
-            or self._biome_detection_worker is not None
-            or self._biome_ocr_error_shown
-        ):
-            return
-
-        now = time.monotonic()
-        if now - self._last_biome_detection_submitted < 2.5:
-            return
-
-        frame = _star_scan_record_rgb(record)
-        if not isinstance(frame, np.ndarray) or frame.size == 0:
-            return
-
-        self._last_biome_detection_submitted = now
-        self._biome_detection_in_flight = True
-        # The capture record is immutable and remains alive through this
-        # worker call. The detector crops its small lower-left ROI itself.
-        generation = self._scan_generation
-        worker = FunctionWorker(
-            lambda: detect_biome_from_frame(frame, include_preview=False)
-        )
-        self._biome_detection_worker = worker
-        worker.signals.finished.connect(
-            lambda result, scan_generation=generation:
-                self._on_biome_detection_finished(scan_generation, result)
-        )
-        worker.signals.failed.connect(
-            lambda message, scan_generation=generation:
-                self._on_biome_detection_failed(scan_generation, message)
-        )
-        self.biome_thread_pool.start(worker)
-
-    def _on_biome_detection_finished(self, generation, result):
-        self._biome_detection_worker = None
-        self._biome_detection_in_flight = False
-        if (
-            generation != self._scan_generation
-            or not self.monitoring_active
-            or self._app_minimized
-        ):
-            return
-
-        result = result if isinstance(result, dict) else {}
-        biome = result.get("biome")
-        if biome not in BIOME_NAMES:
-            self._biome_tracker.reset_pending()
-            reason = str(result.get("reason") or "No bracketed biome label found")
-            if is_biome_ocr_engine_error(reason):
-                self._biome_ocr_error_shown = True
-                if self.current_biome_label is not None:
-                    current = self._biome_tracker.current_biome
-                    self.current_biome_label.setText(
-                        f"BIOME · {current}" if current
-                        else "BIOME · OCR unavailable"
-                    )
-                    self.current_biome_label.setToolTip(
-                        "Biome OCR could not start. "
-                        + reason
-                        + "\nAutomatic OCR retries are paused until monitoring restarts."
-                    )
-            elif self.current_biome_label is not None:
-                current = self._biome_tracker.current_biome
-                self.current_biome_label.setText(
-                    f"BIOME · {current}" if current else "BIOME · Scanning…"
-                )
-                self.current_biome_label.setToolTip(
-                    "Jane reads only the bracketed biome label in the lower-left HUD.\n"
-                    f"Latest read: {reason}\n"
-                    f"OCR text: {result.get('raw_text') or 'none'}"
-                )
-            return
-
-        transition = self._biome_tracker.observe(biome)
-        current = self._biome_tracker.current_biome
-        if current and self.current_biome_label is not None:
-            self.current_biome_label.setText(f"BIOME · {current}")
-            self.current_biome_label.setToolTip(
-                "Recognized from the bracketed biome label in the lower-left Roblox HUD.\n"
-                f"OCR text: {result.get('raw_text') or f'[{current}]'}"
-            )
-
-    def _on_biome_detection_failed(self, generation, message):
-        self._biome_detection_worker = None
-        self._biome_detection_in_flight = False
-        if (
-            generation != self._scan_generation
-            or not self.monitoring_active
-            or self._app_minimized
-        ):
-            return
-
-        self._biome_ocr_error_shown = True
-        if self.current_biome_label is not None:
-            current = self._biome_tracker.current_biome
-            self.current_biome_label.setText(
-                f"BIOME · {current}" if current else "BIOME · OCR unavailable"
-            )
-            self.current_biome_label.setToolTip(
-                "Biome detector worker failed. Automatic OCR retries are paused "
-                "until monitoring restarts.\n"
-                + str(message or "Unknown worker error")
-            )
-
     def capture_star_scan_frame(self):
         """Request one pre-roll frame without blocking the Qt UI thread."""
         if (
@@ -4217,6 +4133,26 @@ class JaneWindow(QMainWindow):
 
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
+        signature = cv2.resize(
+            screenshot,
+            (160, 90),
+            interpolation=cv2.INTER_AREA,
+        )
+        previous_signature = self._roll_last_match_signature
+        previous_scale = self._roll_last_match_scale
+        reuse_match = (
+            isinstance(previous_signature, np.ndarray)
+            and previous_signature.shape == signature.shape
+            and previous_scale is not None
+            and abs(float(previous_scale) - float(scale)) < 0.0001
+        )
+        if reuse_match:
+            difference = cv2.absdiff(signature, previous_signature)
+            changed_ratio = float(np.count_nonzero(difference > 4)) / float(
+                max(1, difference.size)
+            )
+            reuse_match = changed_ratio <= 0.0005
+        cached_match, cached_confidence = self._roll_last_match_result
         template = self.roll_template
         generation = self._scan_generation
         # Captured frames are immutable after insertion into the buffer.
@@ -4227,6 +4163,9 @@ class JaneWindow(QMainWindow):
             if isinstance(self._star_scan_baseline_frame, np.ndarray) else None
         )
         self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
+
+        def frame_rgb_for_analysis(record):
+            return _star_scan_record_rgb(record)
 
         search_started_at = self._star_search_phase_started_at
         previous_star_box = self._last_star_cutscene_box
@@ -4241,31 +4180,239 @@ class JaneWindow(QMainWindow):
         )
 
         def inspect_roll_ui():
-            # Always evaluate the fresh frame. The Roll button is small enough
-            # that a coarse signature cache could miss its appearance.
-            matched, confidence, roll_match_debug = find_roll_button_match(
-                screenshot,
-                template,
-                display_scale=scale,
-                return_details=True,
-            )
-            reveal_analysis = analyze_reveal_batch(
-                buffered_records,
-                baseline_reference,
-                search_phase=search_phase,
-                previous_box=(
-                    previous_star_box
-                    if search_phase == "approach_wide" else None
-                ),
-            )
+            if reuse_match:
+                matched, confidence = cached_match, cached_confidence
+            else:
+                matched, confidence = find_roll_button_match(
+                    screenshot, template, display_scale=scale
+                )
+            star_hits = []
+            full_frame_capture_hits = []
+            center_candidate_seen = False
+            baseline_transition_seen = False
+            cutscene_obscured_seen = False
+            baseline_hold_started_at = None
+            star_match_debug = None
+            # Do not require a recognized Roll button. A real reveal must pass
+            # three independent checks: an obscured scene, a broad transition
+            # from the stable gameplay frame, and the actual star silhouette.
+            # This prevents a centered glow, UI icon, or bright button from
+            # being mistaken for the reveal star.
+            for index, record in enumerate(buffered_records):
+                # A buffered gameplay frame is never valid reveal evidence
+                # while the normal Roll control is still detectable.
+                record_roll_match = matched if index == len(buffered_records) - 1 else (
+                    find_roll_button_match(
+                        record["gray"],
+                        template,
+                        display_scale=float(record.get("display_scale") or scale),
+                    )[0]
+                )
+                if record_roll_match:
+                    continue
+
+                obscuration = detect_cutscene_obscuration(record["gray"])
+                if not obscuration.get("detected"):
+                    continue
+
+                cutscene_obscured_seen = True
+                if baseline_reference is None:
+                    continue
+
+                transition = detect_reveal_transition(
+                    baseline_reference, record["gray"]
+                )
+                if not transition.get("detected"):
+                    continue
+
+                baseline_transition_seen = True
+                if baseline_hold_started_at is None:
+                    baseline_hold_started_at = float(
+                        record.get("captured_at") or time.monotonic()
+                    )
+
+                # Full-frame cutscene references must also work for auras
+                # whose reveal has no star at all. Keep every obscured,
+                # transitioned frame as a possible full-scene capture start;
+                # the reference matcher makes the final aura decision later.
+                full_frame_capture_hits.append({
+                    "index": index,
+                    "captured_at": record["captured_at"],
+                    "transition": transition,
+                    "obscuration": obscuration,
+                })
+
+                star_shape = detect_star_cutscene(
+                    record["gray"],
+                    search_phase=search_phase,
+                    previous_box=(
+                        previous_star_box
+                        if search_phase == "approach_wide" else None
+                    ),
+                )
+                if not star_shape.get("detected"):
+                    if (
+                        star_match_debug is None
+                        or float(star_shape.get("template_score") or 0.0)
+                        > float(star_match_debug.get("template_score") or 0.0)
+                    ):
+                        star_match_debug = star_shape
+                    continue
+
+                record_rgb = frame_rgb_for_analysis(record)
+                center_color = (
+                    detect_center_star_color(record_rgb)
+                    if isinstance(record_rgb, np.ndarray) and record_rgb.size
+                    else {}
+                )
+                center_candidate_seen = True
+                star_hits.append({
+                    "index": index,
+                    "captured_at": record["captured_at"],
+                    "shape": star_shape,
+                    "color": center_color,
+                    "transition": transition,
+                    "obscuration": obscuration,
+                })
+
+            star_capture_frames = []
+            star_capture_started_at = None
+            if star_hits:
+                first_index = star_hits[0]["index"]
+                strongest = max(
+                    star_hits,
+                    key=lambda item: (
+                        float(item["shape"].get("template_score") or 0.0)
+                        + 0.10 * float(item["shape"].get("shape_similarity") or 0.0)
+                        + min(
+                            120.0,
+                            max(0.0, float(item["shape"].get("star_contrast") or 0.0)),
+                        ) / 1200.0
+                    ),
+                )
+                shape = strongest["shape"]
+                color = strongest["color"]
+                star_cutscene = {
+                    "detected": True,
+                    "reason": "Star silhouette and obscured reveal backdrop confirmed after a scene transition",
+                    "trigger_mode": "star_template",
+                    "template": shape.get("template"),
+                    "template_score": float(shape.get("template_score") or 0.0),
+                    "dark_ratio": float(shape.get("dark_ratio") or 0.0),
+                    "background_edge_ratio": float(shape.get("background_edge_ratio") or 0.0),
+                    "star_contrast": float(shape.get("star_contrast") or 0.0),
+                    "shape_similarity": float(shape.get("shape_similarity") or 0.0),
+                    "shape_precision": float(shape.get("shape_precision") or 0.0),
+                    "shape_recall": float(shape.get("shape_recall") or 0.0),
+                    "box": shape.get("box"),
+                    "center_box": color.get("box") if isinstance(color, dict) else None,
+                    "center_rgb": color.get("rgb") if isinstance(color, dict) else None,
+                    "center_hsv": color.get("hsv") if isinstance(color, dict) else None,
+                    "center_coverage": color.get("coverage") if isinstance(color, dict) else None,
+                    "center_contrast": color.get("contrast") if isinstance(color, dict) else None,
+                    "transition": strongest["transition"],
+                    "obscuration": strongest["obscuration"],
+                    "batch_hits": len(star_hits),
+                }
+                star_capture_started_at = star_hits[0]["captured_at"]
+                star_capture_frames = [
+                    {
+                        "captured_at": record["captured_at"],
+                        "color": frame_rgb_for_analysis(record),
+                    }
+                    for record in buffered_records[first_index:]
+                ]
+                star_capture_frames = [
+                    item for item in star_capture_frames
+                    if isinstance(item.get("color"), np.ndarray)
+                    and item["color"].size
+                ]
+            elif full_frame_capture_hits:
+                # Some valid aura cutscenes do not contain a star silhouette.
+                # Start a conservative capture after the same obscuration and
+                # gameplay-transition gates, then let the full-frame matcher
+                # identify the aura from the actual cutscene context.
+                first_hit = full_frame_capture_hits[0]
+                first_index = first_hit["index"]
+                star_cutscene = {
+                    "detected": True,
+                    "reason": (
+                        "Obscured reveal backdrop and scene transition confirmed; "
+                        "using full-frame aura references without requiring a star."
+                    ),
+                    "trigger_mode": "full_frame_context",
+                    "batch_hits": len(full_frame_capture_hits),
+                    "transition": first_hit["transition"],
+                    "obscuration": first_hit["obscuration"],
+                }
+                star_capture_started_at = first_hit["captured_at"]
+                star_capture_frames = [
+                    {
+                        "captured_at": record["captured_at"],
+                        "color": frame_rgb_for_analysis(record),
+                    }
+                    for record in buffered_records[first_index:]
+                ]
+                star_capture_frames = [
+                    item for item in star_capture_frames
+                    if isinstance(item.get("color"), np.ndarray)
+                    and item["color"].size
+                ]
+            else:
+                if baseline_reference is None:
+                    reason = "Building the initial gameplay reference"
+                elif not cutscene_obscured_seen:
+                    reason = "Gameplay background or HUD remains visible"
+                elif not baseline_transition_seen:
+                    reason = "No broad transition from the stable gameplay screen"
+                elif star_match_debug is not None:
+                    reason = str(star_match_debug.get("reason") or "Star silhouette not confirmed")
+                else:
+                    reason = "Waiting for a matching star silhouette"
+                star_cutscene = {
+                    "detected": False,
+                    "reason": reason,
+                    "template_score": (
+                        float(star_match_debug.get("template_score") or 0.0)
+                        if isinstance(star_match_debug, dict) else 0.0
+                    ),
+                    "shape_similarity": (
+                        float(star_match_debug.get("shape_similarity") or 0.0)
+                        if isinstance(star_match_debug, dict) else 0.0
+                    ),
+                    "dark_ratio": (
+                        float(star_match_debug.get("dark_ratio") or 0.0)
+                        if isinstance(star_match_debug, dict) else 0.0
+                    ),
+                    "background_edge_ratio": (
+                        float(star_match_debug.get("background_edge_ratio") or 0.0)
+                        if isinstance(star_match_debug, dict) else 0.0
+                    ),
+                    "box": (
+                        star_match_debug.get("box")
+                        if isinstance(star_match_debug, dict) else None
+                    ),
+                    "trigger_mode": "star_template",
+                }
+
             return {
                 "generation": generation,
                 "window_title": window_title,
                 "screenshot": screenshot,
                 "matched": matched,
                 "confidence": confidence,
-                "roll_match_debug": roll_match_debug,
-                **reveal_analysis,
+                "match_signature": signature,
+                "match_scale": scale,
+                "star_cutscene": star_cutscene,
+                "star_capture_frames": star_capture_frames,
+                "star_capture_started_at": star_capture_started_at,
+                "center_candidate_seen": center_candidate_seen,
+                "baseline_transition_seen": baseline_transition_seen,
+                "cutscene_obscured_seen": cutscene_obscured_seen,
+                "baseline_hold_started_at": baseline_hold_started_at,
+                "baseline_candidate": (
+                    screenshot if not cutscene_obscured_seen else None
+                ),
             }
 
         worker = FunctionWorker(inspect_roll_ui)
@@ -4285,22 +4432,20 @@ class JaneWindow(QMainWindow):
         screenshot = result["screenshot"]
         matched = bool(result["matched"])
         confidence = float(result["confidence"])
+        signature = result.get("match_signature")
+        if isinstance(signature, np.ndarray):
+            self._roll_last_match_signature = signature
+        self._roll_last_match_scale = float(result.get("match_scale") or 0.0)
+        self._roll_last_match_result = (matched, confidence)
         window_title = result.get("window_title") or "Roblox"
-        self._latest_roll_debug_data = {
-            "frame": screenshot,
-            "matched": matched,
-            "confidence": confidence,
-            "details": result.get("roll_match_debug") or {},
-            "captured_at": time.monotonic(),
-        }
-        if self.pages.currentIndex() == 4:
-            self.render_latest_roll_debug_preview()
 
-        # Freeze the stable gameplay baseline during a real transition or
-        # as soon as an obscured star candidate is seen; never replace it
-        # with the reveal frame itself.
-        transition_seen = bool(result.get("baseline_transition_seen"))
-        center_candidate_seen = bool(result.get("center_candidate_seen"))
+        # Keep a stable normal-gameplay reference. The candidate-frame worker
+        # now rejects any buffered frame where the Roll control is still seen.
+        transition_seen = bool(result.get("cutscene_obscured_seen"))
+        center_candidate_seen = bool(
+            result.get("center_candidate_seen")
+            and result.get("cutscene_obscured_seen")
+        )
         if (
             (transition_seen or center_candidate_seen)
             and self._star_scan_baseline_frozen_at is None
@@ -4309,10 +4454,7 @@ class JaneWindow(QMainWindow):
                 result.get("baseline_hold_started_at") or time.monotonic()
             )
         should_refresh_baseline = (
-            (
-                self._star_scan_baseline_frame is None
-                and not center_candidate_seen
-            )
+            self._star_scan_baseline_frame is None
             or should_refresh_star_scan_baseline(
                 transition_seen=transition_seen,
                 center_candidate_seen=center_candidate_seen,
@@ -4322,31 +4464,23 @@ class JaneWindow(QMainWindow):
         )
         if should_refresh_baseline:
             baseline_candidate = result.get("baseline_candidate")
-            if isinstance(baseline_candidate, np.ndarray):
-                self._star_scan_baseline_frame = baseline_candidate
-                self._star_scan_baseline_frozen_at = None
+            self._star_scan_baseline_frame = (
+                baseline_candidate
+                if isinstance(baseline_candidate, np.ndarray)
+                else screenshot
+            )
+            self._star_scan_baseline_frozen_at = None
 
-        # The Roll template is a status signal, not a prerequisite for
-        # recognizing a reveal. The worker has already checked the scene
-        # transition, cutscene obscuration, and star/full-frame evidence.
-        star = result.get("star_cutscene") or {}
-        validated_reveal = bool(star.get("detected"))
-
-        roll_box = (result.get("roll_match_debug") or {}).get("box")
-        matched = bool(matched and roll_box is not None)
+        # The Roll button is a hard gate, not merely a status indicator.
+        # A positive match immediately disarms candidate accumulation.
         if matched:
-            previous_roll_box = getattr(self, "_roll_match_last_box", None)
-            if same_roll_candidate_location(
-                previous_roll_box,
-                roll_box,
-                screenshot.shape[:2],
-            ):
-                self._roll_match_hits += 1
-            else:
-                self._roll_match_hits = 1
-            self._roll_match_last_box = tuple(roll_box)
+            self._roll_match_hits += 1
             self._roll_match_misses = 0
             self._last_roll_ui_frame = screenshot
+            self._star_cutscene_streak = 0
+            self._star_cutscene_misses = 0
+            self._star_search_phase_started_at = None
+            self._last_star_cutscene_box = None
             if not self._roll_button_visible and self._roll_match_hits >= 2:
                 self._roll_button_visible = True
                 self._roll_button_was_seen = True
@@ -4365,68 +4499,45 @@ class JaneWindow(QMainWindow):
                 self.set_monitor_status(
                     f"Confirming normal Roll UI · {self._roll_match_hits}/2 matches"
                 )
+            return
 
-            if not validated_reveal:
-                self._star_cutscene_streak = 0
-                self._star_cutscene_misses = 0
-                self._star_search_phase_started_at = None
-                self._last_star_cutscene_box = None
-                return
-        else:
-            self._roll_match_hits = 0
-            self._roll_match_last_box = None
-            self._roll_match_misses += 1
-            if self._roll_button_visible and self._star_search_phase_started_at is None:
-                self._star_search_phase_started_at = time.monotonic()
-            self._roll_button_visible = False
+        self._roll_match_hits = 0
+        self._roll_match_misses += 1
+        if self._roll_button_visible and self._star_search_phase_started_at is None:
+            # The Roll UI disappearing starts the phased star-size search.
+            self._star_search_phase_started_at = time.monotonic()
+        self._roll_button_visible = False
 
-            reveal_scan_armed = should_scan_for_reveal(
-                roll_button_was_seen=self._roll_button_was_seen,
-                roll_button_matched=False,
-                consecutive_misses=self._roll_match_misses,
-                minimum_misses=3,
-            )
-            if not reveal_scan_armed and not validated_reveal:
-                self._star_cutscene_streak = 0
-                if not self._roll_button_was_seen:
-                    self.set_monitor_status(
-                        f"Roll UI not matched · best template score {confidence:.0%}"
-                    )
-                    template_state = (
-                        "loaded" if self.roll_template is not None
-                        else "MISSING"
-                    )
-                    self.aura_result_label.setText(
-                        "Roblox window captured · "
-                        f"Roll template {template_state} · "
-                        f"best match {confidence:.1%} · "
-                        "waiting for a valid Roll button match."
-                    )
-                else:
-                    self.set_monitor_status(
-                        f"Confirming Roll UI disappearance · "
-                        f"{min(self._roll_match_misses, 3)}/3 scans · "
-                        f"best score {confidence:.0%}"
-                    )
-                    self.aura_result_label.setText(
-                        "Waiting for verified reveal evidence while confirming the Roll UI disappearance."
-                    )
-                return
+        reveal_scan_armed = should_scan_for_reveal(
+            roll_button_was_seen=self._roll_button_was_seen,
+            roll_button_matched=matched,
+            consecutive_misses=self._roll_match_misses,
+            minimum_misses=3,
+        )
+        if not reveal_scan_armed:
+            self._star_cutscene_streak = 0
+            if not self._roll_button_was_seen:
+                self.set_monitor_status("Waiting to confirm the normal Roll UI")
+                self.aura_result_label.setText(
+                    "Reveal detection is disarmed until Jane confirms the normal Roll button."
+                )
+            else:
+                self.set_monitor_status(
+                    f"Confirming Roll UI disappearance · "
+                    f"{min(self._roll_match_misses, 3)}/3 scans"
+                )
+                self.aura_result_label.setText(
+                    "Reveal detection is disarmed while the Roll UI disappearance is being confirmed."
+                )
+            return
 
+        star = result.get("star_cutscene") or {}
+
+        # Only inspect candidates after the Roll button has been confirmed
+        # absent for three consecutive scans.
         if star.get("box") is not None and self._star_search_phase_started_at is None:
             self._star_search_phase_started_at = time.monotonic()
-        previous_star_box = self._last_star_cutscene_box
         if star.get("detected") and star.get("box") is not None:
-            if (
-                star.get("candidate_only")
-                and self._star_cutscene_streak
-                and not same_star_candidate_location(
-                    previous_star_box,
-                    star["box"],
-                    screenshot.shape[:2],
-                )
-            ):
-                self._star_cutscene_streak = 0
             self._last_star_cutscene_box = tuple(star["box"])
 
         if star.get("detected"):
@@ -4436,12 +4547,9 @@ class JaneWindow(QMainWindow):
             shape = float(star.get("shape_similarity") or 0.0)
             strong_single_frame = (
                 star.get("trigger_mode") == "star_template"
-                and score >= 0.82
-                and shape >= 0.78
-                and float(star.get("star_contrast") or 0.0) >= 56.0
-                and float(star.get("dark_ratio") or 0.0) >= 0.58
-                and float(star.get("background_mean") or 255.0) <= 116.0
-                and float(star.get("background_edge_ratio") or 1.0) <= 0.10
+                and score >= 0.72
+                and shape >= 0.72
+                and float(star.get("star_contrast") or 0.0) >= 40.0
             )
             buffered_confirmation = (
                 star.get("trigger_mode") == "star_template"
@@ -6160,13 +6268,6 @@ class JaneWindow(QMainWindow):
         title.setObjectName("CardTitle")
         header.addWidget(title)
         header.addStretch()
-        self.current_biome_label = QLabel("BIOME · Waiting for detection")
-        self.current_biome_label.setObjectName("AuraSessionMeta")
-        self.current_biome_label.setToolTip(
-            "Current biome read from the bracketed label in the lower-left Roblox HUD."
-        )
-        self.current_biome_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        header.addWidget(self.current_biome_label)
         clear_button = MotionButton("Clear session")
         clear_button.setObjectName("SecondaryButton")
         clear_button.setFixedWidth(132)
@@ -6560,98 +6661,6 @@ class JaneWindow(QMainWindow):
         controls_layout.addLayout(counts)
         layout.addWidget(controls)
 
-        roll_preview_card = Card()
-        roll_preview_layout = QVBoxLayout(roll_preview_card)
-        roll_preview_layout.setContentsMargins(14, 12, 14, 12)
-        roll_preview_layout.setSpacing(8)
-
-        roll_preview_title = QLabel("Center star scan + ROLL label · live view")
-        roll_preview_title.setObjectName("CardTitle")
-        roll_preview_note = QLabel(
-            "The green square is Jane's centered star-search area. The small "
-            "word box marks the literal ROLL label candidate; green means matched, "
-            "orange means rejected."
-        )
-        roll_preview_note.setObjectName("SmallMuted")
-        roll_preview_note.setWordWrap(True)
-
-        roll_preview_row = QHBoxLayout()
-        roll_preview_row.setSpacing(12)
-        self.debugger_roll_frame_preview = QLabel(
-            "Start monitoring with Roblox open to see the live Roll scan."
-        )
-        self.debugger_roll_frame_preview.setAlignment(Qt.AlignCenter)
-        self.debugger_roll_frame_preview.setMinimumSize(470, 235)
-        self.debugger_roll_frame_preview.setStyleSheet(
-            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
-            "color:#86a6ba; padding:6px;"
-        )
-        self.debugger_roll_frame_preview.setScaledContents(False)
-
-        roll_info_layout = QVBoxLayout()
-        roll_info_layout.setSpacing(7)
-        self.debugger_roll_status_label = QLabel("Roll matcher: waiting for a frame")
-        self.debugger_roll_status_label.setObjectName("EyebrowAccent")
-        self.debugger_roll_status_label.setWordWrap(True)
-        self.debugger_roll_details_label = QLabel(
-            "Candidate coordinates and score will appear here."
-        )
-        self.debugger_roll_details_label.setObjectName("SmallMuted")
-        self.debugger_roll_details_label.setWordWrap(True)
-        roll_info_layout.addWidget(self.debugger_roll_status_label)
-        roll_info_layout.addWidget(self.debugger_roll_details_label)
-
-        roll_thumbnails = QHBoxLayout()
-        roll_thumbnails.setSpacing(8)
-        candidate_column = QVBoxLayout()
-        candidate_title = QLabel("Best candidate crop")
-        candidate_title.setObjectName("SmallMuted")
-        self.debugger_roll_candidate_preview = QLabel("No candidate")
-        self.debugger_roll_candidate_preview.setAlignment(Qt.AlignCenter)
-        self.debugger_roll_candidate_preview.setMinimumSize(150, 105)
-        self.debugger_roll_candidate_preview.setMaximumHeight(125)
-        self.debugger_roll_candidate_preview.setStyleSheet(
-            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
-            "color:#86a6ba;"
-        )
-        candidate_column.addWidget(candidate_title)
-        candidate_column.addWidget(self.debugger_roll_candidate_preview)
-
-        template_column = QVBoxLayout()
-        template_title = QLabel("Stored Roll reference")
-        template_title.setObjectName("SmallMuted")
-        self.debugger_roll_template_preview = QLabel("Template unavailable")
-        self.debugger_roll_template_preview.setAlignment(Qt.AlignCenter)
-        self.debugger_roll_template_preview.setMinimumSize(150, 105)
-        self.debugger_roll_template_preview.setMaximumHeight(125)
-        self.debugger_roll_template_preview.setStyleSheet(
-            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
-            "color:#86a6ba;"
-        )
-        template_column.addWidget(template_title)
-        template_column.addWidget(self.debugger_roll_template_preview)
-        roll_thumbnails.addLayout(candidate_column, 1)
-        roll_thumbnails.addLayout(template_column, 1)
-        roll_info_layout.addLayout(roll_thumbnails)
-        roll_info_layout.addStretch(1)
-
-        roll_preview_row.addWidget(self.debugger_roll_frame_preview, 3)
-        roll_preview_row.addLayout(roll_info_layout, 2)
-        roll_preview_layout.addWidget(roll_preview_title)
-        roll_preview_layout.addWidget(roll_preview_note)
-        roll_preview_layout.addLayout(roll_preview_row)
-        layout.addWidget(roll_preview_card)
-
-        template_qimage = self._debug_qimage(self.roll_template)
-        if template_qimage is not None:
-            self.debugger_roll_template_preview.setPixmap(
-                QPixmap.fromImage(template_qimage).scaled(
-                    self.debugger_roll_template_preview.size(),
-                    Qt.KeepAspectRatio,
-                    Qt.SmoothTransformation,
-                )
-            )
-
         timeline_card = Card()
         timeline_layout = QVBoxLayout(timeline_card)
         timeline_layout.setContentsMargins(14, 11, 14, 11)
@@ -6772,161 +6781,6 @@ class JaneWindow(QMainWindow):
         inspection_row.addWidget(details_card, 1)
         layout.addLayout(inspection_row, 1)
         return page
-
-    def render_latest_roll_debug_preview(self):
-        """Show the center star-search square and the literal ROLL text candidate."""
-        if not hasattr(self, "debugger_roll_frame_preview"):
-            return
-
-        data = self._latest_roll_debug_data
-        if not isinstance(data, dict):
-            self.debugger_roll_frame_preview.setPixmap(QPixmap())
-            self.debugger_roll_frame_preview.setText(
-                "Start monitoring with Roblox open to see the live Roll scan."
-            )
-            self.debugger_roll_candidate_preview.setPixmap(QPixmap())
-            self.debugger_roll_candidate_preview.setText("No candidate")
-            self.debugger_roll_details_label.setText(
-                "Candidate coordinates and score will appear here."
-            )
-            return
-
-        frame = data.get("frame")
-        if not isinstance(frame, np.ndarray) or frame.size == 0:
-            self.debugger_roll_frame_preview.setPixmap(QPixmap())
-            self.debugger_roll_frame_preview.setText("No usable Roblox frame.")
-            return
-
-        matched = bool(data.get("matched"))
-        confidence = float(data.get("confidence") or 0.0)
-        details = data.get("details") or {}
-        box = details.get("box")
-        overlay = cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB)
-
-        # Always draw the exact centered square used by detect_star_cutscene.
-        frame_h, frame_w = overlay.shape[:2]
-        roi_side = max(25, int(round(min(frame_h, frame_w) * 0.20)))
-        roi_side = min(roi_side, 181, frame_h, frame_w)
-        roi_left = (frame_w - roi_side) // 2
-        roi_top = (frame_h - roi_side) // 2
-        roi_right = roi_left + roi_side - 1
-        roi_bottom = roi_top + roi_side - 1
-        cv2.rectangle(
-            overlay, (roi_left, roi_top), (roi_right, roi_bottom),
-            (70, 225, 145), 2
-        )
-        cv2.putText(
-            overlay, "CENTER STAR SEARCH",
-            (roi_left + 7, min(frame_h - 8, roi_top + 19)),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.48, (70, 225, 145), 1,
-            cv2.LINE_AA
-        )
-
-        candidate_crop = None
-        if isinstance(box, (tuple, list)) and len(box) == 4:
-            x, y, width, height = (int(value) for value in box)
-            frame_h, frame_w = overlay.shape[:2]
-            left = max(0, min(frame_w - 1, x))
-            top = max(0, min(frame_h - 1, y))
-            right = max(left + 1, min(frame_w, x + width))
-            bottom = max(top + 1, min(frame_h, y + height))
-            color = (70, 225, 145) if matched else (255, 170, 65)
-            cv2.rectangle(
-                overlay, (left, top), (right - 1, bottom - 1), color, 2
-            )
-            tag = (
-                f"ROLL MATCH {confidence:.1%}"
-                if matched else f"BEST CANDIDATE {confidence:.1%}"
-            )
-            text_y = max(18, top - 7)
-            cv2.putText(
-                overlay,
-                tag,
-                (left, text_y),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.48,
-                color,
-                1,
-                cv2.LINE_AA,
-            )
-            pad_x = max(4, int(round(width * 0.10)))
-            pad_y = max(4, int(round(height * 0.10)))
-            crop_left = max(0, left - pad_x)
-            crop_top = max(0, top - pad_y)
-            crop_right = min(frame_w, right + pad_x)
-            crop_bottom = min(frame_h, bottom + pad_y)
-            candidate_crop = frame[crop_top:crop_bottom, crop_left:crop_right]
-
-            match_scale = details.get("scale")
-            self.debugger_roll_details_label.setText(
-                f"ROLL text match: {confidence:.1%} · required: "
-                f"{float(details.get('threshold') or 0.76):.0%}\n"
-                f"Result: {'MATCHED' if matched else 'REJECTED'}\n"
-                f"Box: x={x}, y={y}, w={width}, h={height}\n"
-                f"Template scale: {float(match_scale):.2f}× · "
-                f"Frame: {frame_w}×{frame_h}"
-                if match_scale is not None else
-                f"Confidence: {confidence:.1%} · required: 76.0%\n"
-                f"Box: x={x}, y={y}, w={width}, h={height}\n"
-                f"Frame: {frame_w}×{frame_h}"
-            )
-        else:
-            template_available = bool(details.get("template_available"))
-            self.debugger_roll_details_label.setText(
-                f"ROLL text match: {confidence:.1%} · required: "
-                f"{float(details.get('threshold') or 0.76):.0%}\n"
-                + (
-                    "No candidate location returned by template matching."
-                    if template_available
-                    else "Roll reference template is missing or could not be loaded."
-                )
-                + f"\nFrame: {overlay.shape[1]}×{overlay.shape[0]}"
-            )
-
-        self.debugger_roll_status_label.setText(
-            "ROLL LABEL FOUND" if matched
-            else "ROLL TEXT CANDIDATE · BELOW THRESHOLD"
-            if box is not None
-            else "NO ROLL TEXT CANDIDATE"
-        )
-        frame_image = self._debug_qimage(overlay)
-        if frame_image is not None:
-            self.debugger_roll_frame_preview.setText("")
-            self.debugger_roll_frame_preview.setPixmap(
-                QPixmap.fromImage(frame_image).scaled(
-                    self.debugger_roll_frame_preview.size(),
-                    Qt.KeepAspectRatio,
-                    Qt.SmoothTransformation,
-                )
-            )
-
-        crop_image = self._debug_qimage(candidate_crop)
-        if crop_image is not None:
-            self.debugger_roll_candidate_preview.setText("")
-            self.debugger_roll_candidate_preview.setPixmap(
-                QPixmap.fromImage(crop_image).scaled(
-                    self.debugger_roll_candidate_preview.size(),
-                    Qt.KeepAspectRatio,
-                    Qt.SmoothTransformation,
-                )
-            )
-        else:
-            self.debugger_roll_candidate_preview.setPixmap(QPixmap())
-            self.debugger_roll_candidate_preview.setText("No candidate")
-
-        template_image = self._debug_qimage(self.roll_template)
-        if template_image is not None:
-            self.debugger_roll_template_preview.setText("")
-            self.debugger_roll_template_preview.setPixmap(
-                QPixmap.fromImage(template_image).scaled(
-                    self.debugger_roll_template_preview.size(),
-                    Qt.KeepAspectRatio,
-                    Qt.SmoothTransformation,
-                )
-            )
-        else:
-            self.debugger_roll_template_preview.setPixmap(QPixmap())
-            self.debugger_roll_template_preview.setText("Template unavailable")
 
     @staticmethod
     def _debug_qimage(array):
