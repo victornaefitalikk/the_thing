@@ -533,6 +533,7 @@ def detect_star_cutscene(
     accepted = []
     best_debug = None
     considered = 0
+    silhouette_cache = {}
 
     for template_name, template, template_feature in templates:
         matches = _match_star(
@@ -576,13 +577,6 @@ def detect_star_cutscene(
                 max(1, int(round(bh / scale))),
             )
 
-            if not _is_growth_compatible(
-                box_original,
-                previous_box,
-                keep_largest=(search_phase == "approach_wide"),
-            ):
-                continue
-
             candidate = {
                 "template": template_name,
                 "template_score": score,
@@ -602,9 +596,11 @@ def detect_star_cutscene(
                 and 0.50 <= bw / max(1.0, float(bh)) <= 2.0
                 and bh >= 12
             ):
-                silhouette = _star_silhouette_check(
-                    frame, box_frame, template
-                )
+                if template_name not in silhouette_cache:
+                    silhouette_cache[template_name] = _star_silhouette_check(
+                        frame, box_frame, template
+                    )
+                silhouette = silhouette_cache[template_name]
                 candidate.update({
                     "shape_similarity": float(
                         silhouette.get("shape_similarity") or 0.0
@@ -643,10 +639,53 @@ def detect_star_cutscene(
             ):
                 best_debug = {**candidate, "_debug_rank": debug_rank}
 
+            # Even rejected center candidates use the full contour bounds
+            # in the live debugger, making it obvious whether the complete
+            # star or only a small fragment was segmented.
+            contour_box = (
+                silhouette.get("contour_box")
+                if isinstance(silhouette, dict) else None
+            )
+            contour_center = (
+                silhouette.get("center")
+                if isinstance(silhouette, dict) else None
+            )
+            if (
+                isinstance(contour_box, (tuple, list))
+                and len(contour_box) == 4
+            ):
+                cx, cy, cw, ch = (int(value) for value in contour_box)
+                candidate["box"] = (
+                    int(round(cx / scale)),
+                    int(round(cy / scale)),
+                    max(1, int(round(cw / scale))),
+                    max(1, int(round(ch / scale))),
+                )
+                if (
+                    isinstance(contour_center, (tuple, list))
+                    and len(contour_center) == 2
+                ):
+                    candidate["center"] = (
+                        float(contour_center[0] / scale),
+                        float(contour_center[1] / scale),
+                    )
+
             if silhouette is None or not silhouette.get("valid"):
                 continue
 
-            margin_x = max(2, int(round(bw * 1.15)))
+            validated_box_original = candidate.get("box") or box_original
+            if not _is_growth_compatible(
+                validated_box_original,
+                previous_box,
+                keep_largest=(search_phase == "approach_wide"),
+            ):
+                continue
+
+            x, y, bw, bh = (
+                int(round(value * scale))
+                for value in validated_box_original
+            )
+            margin_x = max(2, int(round(bw * 0.12)))
             margin_y = max(2, int(round(bh * 1.15)))
             bg_left = max(0, x - margin_x)
             bg_top = max(0, y - margin_y)
@@ -697,8 +736,14 @@ def detect_star_cutscene(
                 "reason": (
                     "Complete supplied star silhouette matched at screen center"
                 ),
-                "box": box_original,
+                "box": validated_box_original,
                 "center": (
+                    float(contour_center[0] / scale),
+                    float(contour_center[1] / scale),
+                ) if (
+                    isinstance(contour_center, (tuple, list))
+                    and len(contour_center) == 2
+                ) else (
                     float(center_x / scale),
                     float(center_y / scale),
                 ),
@@ -754,9 +799,12 @@ def detect_star_cutscene(
             and float(best_center_distance)
             <= max(5.0, min(original_height, original_width) * 0.055)
         )
+        silhouette_reason = best_debug.get("silhouette_reason")
         result["reason"] = (
-            "A centered template candidate was found, but its complete "
-            "silhouette did not pass reference validation"
+            str(silhouette_reason or (
+                "A centered template candidate was found, but its complete "
+                "silhouette did not pass reference validation"
+            ))
             if is_centered_candidate
             else
             "Template candidates were found, but not at the screen center"
@@ -768,7 +816,12 @@ def detect_star_cutscene(
     return result
 
 def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
-    """Validate the matched patch as the actual star silhouette, not just edges."""
+    """Validate the complete centered star silhouette, not a tiny match fragment.
+
+    The template matcher can lock onto one bright ray/core fragment. Inspect a
+    centered context crop around that candidate, segment the whole reveal
+    object, and compare its normalized contour against the isolated reference.
+    """
     result = {
         "valid": False,
         "clipped": False,
@@ -780,6 +833,7 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         "ray_count_delta": None,
         "reason": "No usable silhouette candidate",
         "contour_box": None,
+        "center": None,
     }
     if (
         not isinstance(frame_gray, np.ndarray)
@@ -794,21 +848,33 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     from tools.chromatic_detection import _make_star_mask
     from tools.star_detection import radial_star_points
 
-    x, y, width, height = (int(value) for value in box)
-    frame_h, frame_w = frame_gray.shape[:2]
-    x0, y0 = max(0, x), max(0, y)
-    x1, y1 = min(frame_w, x + width), min(frame_h, y + height)
-    if x1 - x0 < 12 or y1 - y0 < 12:
+    frame = frame_gray
+    if frame.ndim == 3:
+        if frame.shape[2] < 3:
+            return result
+        frame = cv2.cvtColor(frame[:, :, :3], cv2.COLOR_RGB2GRAY)
+    elif frame.ndim != 2:
+        return result
+    frame = np.asarray(frame, dtype=np.uint8)
+
+    frame_h, frame_w = frame.shape[:2]
+    min_dimension = min(frame_h, frame_w)
+    if min_dimension < 32:
         return result
 
-    patch = frame_gray[y0:y1, x0:x1]
-    if patch.ndim == 3:
-        # Captured reveal frames are RGB, not BGR.
-        patch = cv2.cvtColor(patch[:, :, :3], cv2.COLOR_RGB2GRAY)
-    patch = np.asarray(patch, dtype=np.uint8)
+    # The star is centered in the game view. Use the largest centered square
+    # available rather than trusting the template match's often tiny box.
+    side = min_dimension
+    x0 = (frame_w - side) // 2
+    y0 = (frame_h - side) // 2
+    x1, y1 = x0 + side, y0 + side
+    patch = frame[y0:y1, x0:x1]
+    if patch.size == 0:
+        return result
     patch_h, patch_w = patch.shape[:2]
+    patch_area = float(patch_h * patch_w)
 
-    border = max(2, min(patch_h, patch_w) // 10)
+    border = max(2, min(patch_h, patch_w) // 12)
     border_pixels = np.concatenate((
         patch[:border, :].reshape(-1),
         patch[-border:, :].reshape(-1),
@@ -816,25 +882,23 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         patch[:, -border:].reshape(-1),
     ))
     background_level = float(np.median(border_pixels))
-    peak_level = float(np.percentile(patch, 98))
+    peak_level = float(np.max(patch))
     contrast = peak_level - background_level
     if contrast < 22.0:
+        result["reason"] = "Centered scene has too little star-to-background contrast"
         return result
 
     threshold = int(np.clip(
-        background_level + max(14.0, contrast * 0.20),
-        18.0,
+        background_level + max(12.0, contrast * 0.18),
+        16.0,
         245.0,
     ))
     candidate_binary = (patch >= threshold).astype(np.uint8)
-    # A 3x3 close can erase the thin rays of a very small star. Keep the
-    # raw threshold silhouette at tiny scales and only close larger patches.
-    morphology_size = 3 if min(patch_h, patch_w) >= 18 else 1
-    if morphology_size > 1:
+    if min(patch_h, patch_w) >= 18:
         candidate_binary = cv2.morphologyEx(
             candidate_binary,
             cv2.MORPH_CLOSE,
-            np.ones((morphology_size, morphology_size), dtype=np.uint8),
+            np.ones((3, 3), dtype=np.uint8),
             iterations=1,
         )
     contours, _hierarchy = cv2.findContours(
@@ -843,76 +907,18 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         cv2.CHAIN_APPROX_SIMPLE,
     )
     if not contours:
+        result["reason"] = "No complete bright contour found around the screen center"
         return result
 
-    expected_area_ratio = float(np.mean(_make_star_mask(template_crop) > 0))
-    candidates = []
-    patch_area = float(patch_h * patch_w)
-    for contour in contours:
-        area = float(cv2.contourArea(contour))
-        if area < patch_area * 0.035 or area > patch_area * 0.88:
-            continue
-        moments = cv2.moments(contour)
-        if moments["m00"] <= 0:
-            continue
-        center_x = moments["m10"] / moments["m00"]
-        center_y = moments["m01"] / moments["m00"]
-        offset = np.hypot(
-            (center_x - patch_w / 2.0) / max(1.0, patch_w),
-            (center_y - patch_h / 2.0) / max(1.0, patch_h),
-        )
-        # The asymmetric rays can shift the star core away from the crop
-        # center. Permit that offset; the mask is translated to the measured
-        # center below before comparing the actual silhouette.
-        if offset > 0.38:
-            continue
-        area_ratio = area / patch_area
-        area_penalty = abs(area_ratio - expected_area_ratio)
-        candidates.append((offset * 3.0 + area_penalty, contour, center_x, center_y))
-
-    if not candidates:
-        return result
-
-    _candidate_cost, contour, center_x, center_y = min(
-        candidates, key=lambda item: item[0]
-    )
-    contour_x, contour_y, contour_width, contour_height = cv2.boundingRect(
-        contour
-    )
-    result["contour_box"] = (
-        int(x0 + contour_x),
-        int(y0 + contour_y),
-        int(contour_width),
-        int(contour_height),
-    )
-    # A template box that cuts through even one of the long Sol rays must
-    # never be accepted. Returning this flag lets the multi-peak matcher try
-    # a larger scale at the same location instead of sampling a cropped star.
-    edge_tolerance = max(1, int(round(min(patch_w, patch_h) * 0.012)))
-    touches_edge = (
-        contour_x <= edge_tolerance
-        or contour_y <= edge_tolerance
-        or contour_x + contour_width >= patch_w - edge_tolerance
-        or contour_y + contour_height >= patch_h - edge_tolerance
-    )
-    if touches_edge:
-        result["clipped"] = True
-        return result
-
-    radial_points = radial_star_points(
-        contour,
-        (float(center_x), float(center_y)),
-    )
-    expected_mask = _make_star_mask(template_crop)
+    expected_mask = (_make_star_mask(template_crop) > 0).astype(np.uint8)
     expected_contours, _expected_hierarchy = cv2.findContours(
-        expected_mask.astype(np.uint8),
+        expected_mask,
         cv2.RETR_EXTERNAL,
         cv2.CHAIN_APPROX_SIMPLE,
     )
     if not expected_contours:
         result["reason"] = "Reference template has no isolated star silhouette"
         return result
-
     expected_contour = max(expected_contours, key=cv2.contourArea)
     expected_moments = cv2.moments(expected_contour)
     if expected_moments["m00"] <= 0:
@@ -926,760 +932,225 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         expected_contour,
         (float(expected_center[0]), float(expected_center[1])),
     )
-    result["radial_points"] = (
-        int(radial_points) if radial_points is not None else None
-    )
-    result["expected_radial_points"] = (
-        int(expected_radial_points)
-        if expected_radial_points is not None else None
-    )
     if expected_radial_points is None:
-        # Some older screenshot-derived templates contain glow/background
-        # pixels and do not yield a clean radial profile. The isolated Sol
-        # reference normally supplies the expected count; retain a safe
-        # eight-ray fallback when older references are used independently.
         expected_radial_points = 8
 
-    ray_count_delta = (
-        abs(int(radial_points) - int(expected_radial_points))
-        if radial_points is not None else None
-    )
-    result["ray_count_delta"] = ray_count_delta
+    def normalize_silhouette(mask):
+        """Crop to the actual shape, pad to square, and normalize its scale."""
+        ys, xs = np.where(mask > 0)
+        if xs.size < 12 or ys.size < 12:
+            return None
+        left, right = int(xs.min()), int(xs.max()) + 1
+        top, bottom = int(ys.min()), int(ys.max()) + 1
+        crop = mask[top:bottom, left:right]
+        crop_h, crop_w = crop.shape[:2]
+        square_side = max(crop_h, crop_w)
+        if square_side < 4:
+            return None
+        square = np.zeros((square_side, square_side), dtype=np.uint8)
+        offset_x = (square_side - crop_w) // 2
+        offset_y = (square_side - crop_h) // 2
+        square[
+            offset_y:offset_y + crop_h,
+            offset_x:offset_x + crop_w,
+        ] = crop
+        return cv2.resize(
+            square,
+            (96, 96),
+            interpolation=cv2.INTER_NEAREST,
+        ) > 0
 
-    # Radial peak counting becomes quantized at small capture sizes: a genuine
-    # 20–30px eight-ray star can collapse to four measured peaks even though
-    # its complete binary silhouette still matches the reference. Defer that
-    # low-resolution decision to the stricter mask-overlap check below.
-    low_resolution_silhouette = min(patch_h, patch_w) <= 40
-    if not low_resolution_silhouette:
-        if radial_points is None:
-            result["reason"] = "Candidate has no clear repeating radial star tips"
-            return result
-        if not (6 <= int(radial_points) <= 10) or ray_count_delta > 1:
-            result["reason"] = (
-                f"Candidate has {int(radial_points)} radial tips; "
-                f"the reference star has {int(expected_radial_points)}"
-            )
-            return result
-    elif radial_points is not None and not (3 <= int(radial_points) <= 12):
-        result["reason"] = (
-            f"Low-resolution candidate has {int(radial_points)} radial tips"
-        )
+    expected = normalize_silhouette(expected_mask)
+    if expected is None:
+        result["reason"] = "Reference star mask is too small to compare"
         return result
 
-    target_size = (96, 96)
-    expected = cv2.resize(
-        expected_mask.astype(np.uint8),
-        target_size,
-        interpolation=cv2.INTER_NEAREST,
-    ) > 0
-    # Compare shapes after aligning the expected-mask centroid with the
-    # measured contour centroid. This handles both an offset live star and
-    # any slight asymmetry in the supplied template crop.
     expected_moments = cv2.moments(expected.astype(np.uint8))
-    if expected_moments["m00"] > 0:
-        expected_center_x = expected_moments["m10"] / expected_moments["m00"]
-        expected_center_y = expected_moments["m01"] / expected_moments["m00"]
-    else:
+    if expected_moments["m00"] <= 0:
         result["reason"] = "Reference star mask has no measurable center"
         return result
-    actual_center_x = center_x / max(1.0, patch_w) * target_size[0]
-    actual_center_y = center_y / max(1.0, patch_h) * target_size[1]
-    shift_x = int(round(actual_center_x - expected_center_x))
-    shift_y = int(round(actual_center_y - expected_center_y))
-    translation = np.float32([[1, 0, shift_x], [0, 1, shift_y]])
-    expected = cv2.warpAffine(
-        expected.astype(np.uint8),
-        translation,
-        target_size,
-        flags=cv2.INTER_NEAREST,
-        borderMode=cv2.BORDER_CONSTANT,
-        borderValue=0,
-    ) > 0
-    actual_full = np.zeros((patch_h, patch_w), dtype=np.uint8)
-    cv2.drawContours(actual_full, [contour], -1, 1, thickness=-1)
-    actual = cv2.resize(
-        actual_full,
-        target_size,
-        interpolation=cv2.INTER_NEAREST,
-    ) > 0
+    expected_cx = expected_moments["m10"] / expected_moments["m00"]
+    expected_cy = expected_moments["m01"] / expected_moments["m00"]
 
-    expected_area = int(np.count_nonzero(expected))
-    actual_area = int(np.count_nonzero(actual))
-    if expected_area < 24 or actual_area < 24:
-        return result
-
-    intersection = int(np.count_nonzero(expected & actual))
-    union = expected_area + actual_area - intersection
-    iou = intersection / max(1, union)
-
-    tolerance_kernel = np.ones((5, 5), dtype=np.uint8)
-    expected_tolerant = cv2.dilate(
-        expected.astype(np.uint8), tolerance_kernel, iterations=1
-    ) > 0
-    actual_tolerant = cv2.dilate(
-        actual.astype(np.uint8), tolerance_kernel, iterations=1
-    ) > 0
-    precision = float(
-        np.count_nonzero(actual & expected_tolerant) / max(1, actual_area)
-    )
-    recall = float(
-        np.count_nonzero(expected & actual_tolerant) / max(1, expected_area)
-    )
-    similarity = float(0.40 * iou + 0.30 * precision + 0.30 * recall)
-
-    # A genuine reveal star should have several clear radial tips and a
-    # silhouette that overlaps the supplied star mask. Rings, character
-    # effects and random bright blobs are rejected even if their edges score.
-    # A vague radial object is not enough. Require the same ray count as
-    # the supplied reference plus close silhouette overlap. The looser legacy
-    # 0.20 IoU gate allowed unrelated rounded UI icons to survive validation.
-    if low_resolution_silhouette:
-        # At this size the silhouette mask is more reliable than counting
-        # angular peaks. Require strong overlap and both-direction coverage so
-        # a cropped ray/partial star cannot pass as the whole reference.
-        valid = (
-            precision >= 0.55
-            and recall >= 0.62
-            and iou >= 0.38
-            and similarity >= 0.53
-        )
-    else:
-        valid = (
-            radial_points is not None
-            and 6 <= int(radial_points) <= 10
-            and abs(int(radial_points) - int(expected_radial_points)) <= 1
-            and precision >= 0.42
-            and recall >= 0.30
-            and iou >= 0.20
-            and similarity >= 0.40
-        )
-    result.update({
-        "valid": bool(valid),
-        "clipped": False,
-        "shape_similarity": similarity,
-        "contour_box": result["contour_box"],
-        "shape_precision": precision,
-        "shape_recall": recall,
-        "radial_points": int(radial_points),
-        "expected_radial_points": int(expected_radial_points),
-        "ray_count_delta": int(ray_count_delta),
-        "reason": (
-            "Reference star silhouette confirmed"
-            if valid else
-            "Candidate silhouette is too different from the reference star"
-        ),
-    })
-    return result
-
-
-def detect_matrix_overdrive(
-    frames: list[np.ndarray],
-    baseline_hsv,
-    match_position=(50, 50),
-) -> dict:
-    """Spot Matrix: Overdrive's delayed red phase at Matrix-like saturation."""
-    result = {
-        "detected": False,
-        "reason": "not enough verification frames",
-        "samples": 0,
-        "red_samples": 0,
-        "red_ratio": 0.0,
-        "median_saturation": None,
-        "baseline_saturation": None,
-        "saturation_delta": None,
-        "rgb_trace": [],
-    }
-    if (
-        not isinstance(frames, (list, tuple))
-        or not isinstance(baseline_hsv, (list, tuple, np.ndarray))
-        or len(baseline_hsv) < 2
-    ):
-        result["reason"] = "Matrix baseline color unavailable"
-        return result
-
-    try:
-        baseline_hue = float(baseline_hsv[0])
-        baseline_saturation = float(baseline_hsv[1])
-        px = float(match_position[0]) / 100.0
-        py = float(match_position[1]) / 100.0
-    except (TypeError, ValueError, IndexError):
-        result["reason"] = "Matrix baseline color or position is invalid"
-        return result
-
-    result["baseline_saturation"] = baseline_saturation
-    # A red baseline cannot prove a delayed transition into red.
-    baseline_is_red = baseline_hue <= 10.0 or baseline_hue >= 170.0
-    if baseline_is_red:
-        result["reason"] = "baseline is already red; Overdrive transition is ambiguous"
-        return result
-
-    saturation_tolerance = max(16.0, min(42.0, baseline_saturation * 0.18))
-    observations = []
-    for frame in frames:
-        if (
-            not isinstance(frame, np.ndarray)
-            or frame.size == 0
-            or frame.ndim != 3
-            or frame.shape[2] < 3
-        ):
-            continue
-        height, width = frame.shape[:2]
-        cx = int(np.clip(round(px * width), 0, width - 1))
-        cy = int(np.clip(round(py * height), 0, height - 1))
-        radius = max(3, int(round(min(width, height) * 0.035)))
-        patch = frame[
-            max(0, cy - radius):min(height, cy + radius + 1),
-            max(0, cx - radius):min(width, cx + radius + 1),
-            :3,
-        ]
-        if patch.size == 0:
-            continue
-        hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
-        valid = (hsv[:, :, 1] >= max(35.0, baseline_saturation * 0.40)) & (
-            hsv[:, :, 2] >= 35
-        )
-        if int(np.count_nonzero(valid)) < 4:
-            continue
-        hue = float(np.median(hsv[:, :, 0][valid]))
-        saturation = float(np.median(hsv[:, :, 1][valid]))
-        red = hue <= 10.0 or hue >= 170.0
-        saturation_match = abs(saturation - baseline_saturation) <= saturation_tolerance
-        observations.append({
-            "hue": hue,
-            "saturation": saturation,
-            "red": bool(red),
-            "saturation_match": bool(saturation_match),
-        })
-
-    if len(observations) < 4:
-        result["reason"] = "fewer than four usable color samples"
-        result["samples"] = len(observations)
-        return result
-
-    red_samples = sum(1 for item in observations if item["red"] and item["saturation_match"])
-    median_saturation = float(np.median([
-        item["saturation"] for item in observations
-    ]))
-    red_ratio = red_samples / len(observations)
-    saturation_delta = abs(median_saturation - baseline_saturation)
-    detected = (
-        red_samples >= max(3, int(np.ceil(len(observations) * 0.55)))
-        and red_ratio >= 0.55
-        and saturation_delta <= saturation_tolerance
-    )
-    result.update({
-        "detected": bool(detected),
-        "reason": (
-            "delayed red phase confirmed at Matrix-like saturation"
-            if detected else
-            "no sustained red phase at Matrix-like saturation"
-        ),
-        "samples": len(observations),
-        "red_samples": red_samples,
-        "red_ratio": red_ratio,
-        "median_saturation": median_saturation,
-        "saturation_delta": saturation_delta,
-        "rgb_trace": [
-            [round(item["hue"], 1), round(item["saturation"], 1)]
-            for item in observations[:10]
-        ],
-    })
-    return result
-
-
-def _classify_virtual_fatal_color(rgb, tolerance=78.0, allow_dark=False):
-    """Classify a star or dim background tint against the VFE color palette.
-
-    Bright star pixels use the original RGB-distance check. The surrounding
-    reveal backdrop is intentionally much darker, so its hue is measured in
-    HSV instead of comparing its low brightness to the bright palette swatches.
-    """
-    color = np.asarray(rgb, dtype=np.float32).reshape(-1)[:3]
-    if color.size < 3:
-        return None
-    if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
-        return "white"
-
-    if allow_dark:
-        sample = np.clip(np.round(color), 0, 255).astype(np.uint8)
-        hsv = cv2.cvtColor(sample.reshape(1, 1, 3), cv2.COLOR_RGB2HSV)[0, 0]
-        hue, saturation, value = (float(component) for component in hsv)
-        if saturation >= 42.0 and value >= 5.0:
-            if hue <= 12.0 or hue >= 168.0:
-                return "red"
-            if 35.0 <= hue <= 86.0:
-                return "green"
-            if 96.0 <= hue <= 145.0:
-                return "blue"
-        return None
-
-    palette = {
-        "red": np.array([0xCC, 0x3D, 0x3D], dtype=np.float32),
-        "blue": np.array([0x3D, 0x4B, 0xCC], dtype=np.float32),
-        "green": np.array([0x3D, 0xCC, 0x4B], dtype=np.float32),
-    }
-    name, distance = min(
-        (
-            (key, float(np.linalg.norm(color - target)))
-            for key, target in palette.items()
-        ),
-        key=lambda item: item[1],
-    )
-    return name if distance <= tolerance else None
-
-def _classify_vfe_star_color(rgb, tolerance=45.0):
-    """Match VFE star colors by RGB proportions, even when captured dimly."""
-    color = np.asarray(rgb, dtype=np.float32).reshape(-1)[:3]
-    if color.size < 3:
-        return None
-    if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
-        return "white"
-
-    # The star fades into the dark reveal as it approaches. Exposure and
-    # blending can scale all three channels down, so compare chromaticity
-    # (channel proportions) instead of raw brightness.
-    total = float(np.sum(np.maximum(color, 0.0)))
-    if total < 40.0:
-        return None
-    chromaticity = color * (255.0 / total)
-    palette = {
-        "red": np.array([0xCC, 0x3D, 0x3D], dtype=np.float32),
-        "blue": np.array([0x3D, 0x4B, 0xCC], dtype=np.float32),
-        "green": np.array([0x3D, 0xCC, 0x4B], dtype=np.float32),
-    }
-    normalized_palette = {
-        name: value * (255.0 / float(np.sum(value)))
-        for name, value in palette.items()
-    }
-    name, distance = min(
-        (
-            (key, float(np.linalg.norm(chromaticity - target)))
-            for key, target in normalized_palette.items()
-        ),
-        key=lambda item: item[1],
-    )
-    return name if distance <= tolerance else None
-
-
-
-
-def _center_white_star_radial_shape(frame_rgb):
-    """Recognize a white star inside a fixed center ROI without template search."""
-    empty = {"points": None, "mask": None}
-    if (
-        not isinstance(frame_rgb, np.ndarray)
-        or frame_rgb.size == 0
-        or frame_rgb.ndim != 3
-        or frame_rgb.shape[2] < 3
-    ):
-        return empty
-
-    height, width = frame_rgb.shape[:2]
-    side = max(25, min(181, int(round(min(height, width) * 0.20))))
-    side = min(side, height, width)
-    if side < 15:
-        return empty
-    half = side // 2
-    center_x, center_y = width // 2, height // 2
-    patch = frame_rgb[
-        max(0, center_y - half):min(height, center_y + half + 1),
-        max(0, center_x - half):min(width, center_x + half + 1),
-        :3,
-    ]
-    if patch.size == 0:
-        return empty
-
-    pixels = patch.astype(np.int16)
-    white_mask = (
-        (np.min(pixels, axis=2) >= 172)
-        & ((np.max(pixels, axis=2) - np.min(pixels, axis=2)) <= 92)
-    ).astype(np.uint8)
-    if int(np.count_nonzero(white_mask)) < 8:
-        return empty
-    white_mask = cv2.morphologyEx(
-        white_mask,
-        cv2.MORPH_CLOSE,
-        np.ones((3, 3), dtype=np.uint8),
-        iterations=1,
-    )
-    contours, _hierarchy = cv2.findContours(
-        white_mask,
-        cv2.RETR_EXTERNAL,
-        cv2.CHAIN_APPROX_SIMPLE,
-    )
-    if not contours:
-        return empty
-
-    from tools.star_detection import radial_star_points
-
-    patch_height, patch_width = white_mask.shape[:2]
-    patch_area = float(patch_height * patch_width)
-    patch_center = (patch_width / 2.0, patch_height / 2.0)
-    candidates = []
+    best_candidate = None
+    clipped_candidate_seen = False
     for contour in contours:
         area = float(cv2.contourArea(contour))
-        if area < max(8.0, patch_area * 0.001) or area > patch_area * 0.72:
+        if area < max(12.0, patch_area * 0.00012) or area > patch_area * 0.78:
             continue
+
         moments = cv2.moments(contour)
         if moments["m00"] <= 0:
             continue
-        contour_center = (
-            moments["m10"] / moments["m00"],
-            moments["m01"] / moments["m00"],
-        )
-        distance = float(np.hypot(
-            contour_center[0] - patch_center[0],
-            contour_center[1] - patch_center[1],
+        center_x = moments["m10"] / moments["m00"]
+        center_y = moments["m01"] / moments["m00"]
+        center_offset = float(np.hypot(
+            (center_x - patch_w / 2.0) / max(1.0, patch_w),
+            (center_y - patch_h / 2.0) / max(1.0, patch_h),
         ))
-        if distance > min(patch_height, patch_width) * 0.18:
-            continue
-        x, y, box_width, box_height = cv2.boundingRect(contour)
-        aspect = box_width / max(1.0, float(box_height))
-        if not 0.45 <= aspect <= 2.2:
-            continue
-        points = radial_star_points(contour, contour_center)
-        if points is None or not 4 <= int(points) <= 12:
-            continue
-        candidates.append((area, int(points), contour))
-
-    if not candidates:
-        return empty
-    _area, points, contour = max(candidates, key=lambda item: item[0])
-    star_mask = np.zeros_like(white_mask, dtype=np.uint8)
-    cv2.drawContours(star_mask, [contour], -1, 1, thickness=-1)
-    return {"points": points, "mask": star_mask.astype(bool)}
-
-
-def detect_virtual_fatal_error_center_color(
-    frames: list[np.ndarray],
-    frame_times=None,
-    sample_interval_seconds: float = 0.025,
-    final_check: bool = False,
-) -> dict:
-    """Confirm a delayed blue/green change after a white opening-star sample.
-
-    White only arms a provisional check. The center color must change to
-    blue or green roughly 5.5–8.5 seconds after the first white sample.
-    Red flickers are diagnostic only and never confirm the sequence.
-    """
-    result = {
-        "detected": False,
-        "candidate": False,
-        "reason": "not enough centered star-color samples",
-        "recognition_basis": "virtual_fatal_error_center_color_sequence",
-        "white_start": False,
-        "stable_frames": 0,
-        "samples": len(frames) if isinstance(frames, (list, tuple)) else 0,
-        "opening_white_samples": 0,
-        "opening_samples": 0,
-        "blue_window_samples": 0,
-        "green_window_samples": 0,
-        "red_window_samples": 0,
-        "target_window_samples": 0,
-        "target_color_samples": 0,
-        "target_color_ratio": 0.0,
-        "target_window_seconds": None,
-        "white_start_seconds": None,
-        "white_to_green_rgb_shift": 0.0,
-        "white_rgb": None,
-        "target_rgb": None,
-        "star_trace": [],
-        "match_position": [50, 50],
-        "thresholds": {
-            "center_patch": "fixed 5% center patch for color; 20% center ROI only for white-star shape",
-            "minimum_opening_white_samples": 1,
-            "opening_white_window_seconds": [0.0, 1.0],
-            "opening_white_shape": "4–12 radial tips in a fixed center ROI",
-            "blue_change_delay_seconds": [5.5, 8.5],
-            "minimum_blue_or_green_samples": 3,
-            "minimum_target_color_ratio": 0.25,
-            "minimum_target_color_span_seconds": 0.06,
-            "minimum_center_coverage": 0.035,
-            "minimum_center_pixels": 20,
-            "minimum_blue_green_pixels": "max(20, 3.5% of the small center patch)",
-            "white_anchor_shape": "4–12 radial tips in a fixed center ROI",
-        },
-    }
-
-    if not isinstance(frames, (list, tuple)) or len(frames) < 2:
-        result["reason"] = "fewer than 2 reveal frames captured"
-        return result
-
-    obscuration = analyze_cutscene_obscuration_sequence(frames)
-    result["cutscene_obscuration"] = obscuration
-    if not obscuration["detected"]:
-        result["reason"] = obscuration["reason"]
-        return result
-
-    obscured_indices = set(obscuration.get("obscured_frame_indices", []))
-    observations = []
-    for frame_index, frame in enumerate(frames):
-        if (
-            frame_index not in obscured_indices
-            or not isinstance(frame, np.ndarray)
-            or frame.size == 0
-        ):
+        # Allow a little asymmetry in the eight-ray star, but not nearby HUD
+        # icons or unrelated bright objects elsewhere in the center crop.
+        if center_offset > 0.24:
             continue
 
-        elapsed = None
-        if isinstance(frame_times, (list, tuple)) and frame_index < len(frame_times):
-            try:
-                elapsed = float(frame_times[frame_index])
-            except (TypeError, ValueError, OverflowError):
-                elapsed = None
-        if elapsed is None or not np.isfinite(elapsed):
-            elapsed = frame_index * max(0.001, float(sample_interval_seconds))
-        if elapsed < 0.0:
-            continue
-
-        if frame.ndim != 3 or frame.shape[2] < 3:
-            continue
-        height, width = frame.shape[:2]
-        minimum_side = min(height, width)
-        if minimum_side < 24:
-            continue
-        # Use the same tiny center patch as the live trigger for color.
-        # The larger ROI is reserved only for validating the opening star.
-        color_side = min(
-            49, max(7, int(round(minimum_side * 0.035)))
+        contour_x, contour_y, contour_width, contour_height = cv2.boundingRect(
+            contour
         )
-        color_half = color_side // 2
-        center_x, center_y = width // 2, height // 2
-        patch = frame[
-            max(0, center_y - color_half):min(height, center_y + color_half + 1),
-            max(0, center_x - color_half):min(width, center_x + color_half + 1),
-            :3,
-        ]
-        if patch.size == 0:
-            continue
-        hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
-        saturation = hsv[:, :, 1].astype(np.float32)
-        value = hsv[:, :, 2].astype(np.float32)
-        visible = (value >= 72.0) | ((saturation >= 65.0) & (value >= 48.0))
-        coverage = float(np.mean(visible))
-        visible_count = int(np.count_nonzero(visible))
-        if visible_count < 4 or coverage < 0.02:
+        edge_tolerance = max(1, int(round(min(patch_w, patch_h) * 0.008)))
+        touches_edge = (
+            contour_x <= edge_tolerance
+            or contour_y <= edge_tolerance
+            or contour_x + contour_width >= patch_w - edge_tolerance
+            or contour_y + contour_height >= patch_h - edge_tolerance
+        )
+        if touches_edge:
+            clipped_candidate_seen = True
             continue
 
-        color = np.median(
-            patch[visible].astype(np.float32),
-            axis=0,
+        local_mask = np.zeros(
+            (contour_height, contour_width),
+            dtype=np.uint8,
         )
-        white_shape_points = None
-        if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
-            # A center glow or round map object is not enough. Only a compact
-            # radial silhouette in the larger fixed center ROI may arm VFE.
-            white_shape = _center_white_star_radial_shape(frame)
-            if white_shape["points"] is None:
-                continue
-            white_shape_points = int(white_shape["points"])
-            large_side = max(
-                25, min(181, int(round(minimum_side * 0.20)))
+        shifted_contour = contour.copy()
+        shifted_contour[:, 0, 0] -= contour_x
+        shifted_contour[:, 0, 1] -= contour_y
+        cv2.drawContours(
+            local_mask,
+            [shifted_contour],
+            -1,
+            1,
+            thickness=-1,
+        )
+        actual = normalize_silhouette(local_mask)
+        if actual is None:
+            continue
+
+        # Align centroids after independent scale normalization. This avoids
+        # penalizing tiny rasterized stars for a one-pixel asymmetric offset.
+        actual_moments = cv2.moments(actual.astype(np.uint8))
+        if actual_moments["m00"] <= 0:
+            continue
+        actual_cx = actual_moments["m10"] / actual_moments["m00"]
+        actual_cy = actual_moments["m01"] / actual_moments["m00"]
+        shift_x = int(round(actual_cx - expected_cx))
+        shift_y = int(round(actual_cy - expected_cy))
+        expected_aligned = cv2.warpAffine(
+            expected.astype(np.uint8),
+            np.float32([[1, 0, shift_x], [0, 1, shift_y]]),
+            (96, 96),
+            flags=cv2.INTER_NEAREST,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=0,
+        ) > 0
+
+        expected_area = int(np.count_nonzero(expected_aligned))
+        actual_area = int(np.count_nonzero(actual))
+        if expected_area < 24 or actual_area < 24:
+            continue
+        intersection = int(np.count_nonzero(expected_aligned & actual))
+        union = expected_area + actual_area - intersection
+        iou = intersection / max(1, union)
+
+        tolerance_kernel = np.ones((5, 5), dtype=np.uint8)
+        expected_tolerant = cv2.dilate(
+            expected_aligned.astype(np.uint8),
+            tolerance_kernel,
+            iterations=1,
+        ) > 0
+        actual_tolerant = cv2.dilate(
+            actual.astype(np.uint8),
+            tolerance_kernel,
+            iterations=1,
+        ) > 0
+        precision = float(
+            np.count_nonzero(actual & expected_tolerant)
+            / max(1, actual_area)
+        )
+        recall = float(
+            np.count_nonzero(expected_aligned & actual_tolerant)
+            / max(1, expected_area)
+        )
+        similarity = float(0.40 * iou + 0.30 * precision + 0.30 * recall)
+
+        radial_points = radial_star_points(
+            contour,
+            (float(center_x), float(center_y)),
+        )
+        ray_delta = (
+            abs(int(radial_points) - int(expected_radial_points))
+            if radial_points is not None else None
+        )
+        low_resolution = max(contour_width, contour_height) <= 48
+        if low_resolution:
+            # Small rasterized stars may lose diagonal peaks. Their full-mask
+            # agreement is the deciding factor; the overlap thresholds are
+            # intentionally stricter than the large-star path.
+            valid = (
+                precision >= 0.55
+                and recall >= 0.62
+                and iou >= 0.38
+                and similarity >= 0.53
             )
-            large_half = large_side // 2
-            large_patch = frame[
-                max(0, center_y - large_half):min(height, center_y + large_half + 1),
-                max(0, center_x - large_half):min(width, center_x + large_half + 1),
-                :3,
-            ]
-            color = np.median(
-                large_patch[white_shape["mask"]].astype(np.float32),
-                axis=0,
-            )
-            label = "white"
         else:
-            # Reject sparse center pixels instead of treating a map speck as
-            # an observation of the reveal star.
-            minimum_color_pixels = max(
-                20, int(np.ceil(patch.size * 0.035))
+            valid = (
+                radial_points is not None
+                and 6 <= int(radial_points) <= 10
+                and ray_delta is not None
+                and ray_delta <= 1
+                and precision >= 0.42
+                and recall >= 0.30
+                and iou >= 0.20
+                and similarity >= 0.40
             )
-            if visible_count < minimum_color_pixels or coverage < 0.035:
-                continue
-            label = _classify_vfe_star_color(color, tolerance=32.0)
-        if label is None:
-            continue
 
-        observations.append({
-            "frame": int(frame_index),
-            "elapsed_seconds": float(elapsed),
-            "color": label,
-            "rgb": [int(round(float(value))) for value in color],
-            "coverage": coverage,
-            "white_star_points": white_shape_points,
-        })
-
-    result["stable_frames"] = len(observations)
-    result["star_trace"] = [
-        {
-            "frame": item["frame"],
-            "time_seconds": round(item["elapsed_seconds"], 3),
-            "color": item["color"],
-            "rgb": item["rgb"],
-            "coverage": round(item["coverage"], 3),
+        contour_box = (
+            int(x0 + contour_x),
+            int(y0 + contour_y),
+            int(contour_width),
+            int(contour_height),
+        )
+        candidate = {
+            "valid": bool(valid),
+            "clipped": False,
+            "shape_similarity": similarity,
+            "shape_precision": precision,
+            "shape_recall": recall,
+            "radial_points": (
+                int(radial_points) if radial_points is not None else None
+            ),
+            "expected_radial_points": int(expected_radial_points),
+            "ray_count_delta": ray_delta,
+            "contour_box": contour_box,
+            "center": (
+                float(x0 + center_x),
+                float(y0 + center_y),
+            ),
+            "center_offset": center_offset,
+            "reason": (
+                "Complete centered star silhouette matches the supplied reference"
+                if valid else
+                "Centered object does not match the complete reference silhouette"
+            ),
         }
-        for item in observations[::max(1, len(observations) // 64 or 1)][:64]
-    ]
+        rank = similarity - center_offset * 0.12
+        if best_candidate is None or rank > best_candidate["_rank"]:
+            best_candidate = {**candidate, "_rank": rank}
 
-    opening = [
-        item for item in observations
-        if 0.0 <= item["elapsed_seconds"] <= 1.0
-    ]
-    opening_white = [
-        item for item in opening if item["color"] == "white"
-    ]
-    result["opening_samples"] = len(opening)
-    result["opening_white_samples"] = len(opening_white)
-    result["opening_white_shape_samples"] = sum(
-        1 for item in opening_white
-        if item.get("white_star_points") is not None
-    )
-
-    # One sample is enough only because every white anchor above has already
-    # passed the local radial-tip check. This preserves short opening stars
-    # without allowing a round white map glow to arm VFE.
-    minimum_white_samples = 1
-    white_ratio = (
-        len(opening_white) / len(opening)
-        if opening else 0.0
-    )
-    white_start = len(opening_white) >= minimum_white_samples
-    result["white_start"] = bool(white_start)
-
-    # Anchor the delay to the actual first white-star sample, not to the
-    # beginning of capture. A white star only arms VFE; it must never confirm
-    # the aura. Look for the later blue/green change roughly six seconds after
-    # that white frame, allowing for slow screenshot delivery.
-    white_start_seconds = (
-        float(opening_white[0]["elapsed_seconds"])
-        if opening_white else None
-    )
-    target_start = (
-        white_start_seconds + 5.5
-        if white_start_seconds is not None else float("inf")
-    )
-    target_end = (
-        white_start_seconds + 8.5
-        if white_start_seconds is not None else float("-inf")
-    )
-    target = [
-        item for item in observations
-        if target_start <= item["elapsed_seconds"] <= target_end
-    ]
-    blue = [item for item in target if item["color"] == "blue"]
-    green = [item for item in target if item["color"] == "green"]
-    red = [item for item in observations if (
-        white_start_seconds is not None
-        and white_start_seconds <= item["elapsed_seconds"] <= target_end
-        and item["color"] == "red"
-    )]
-    target_colors = blue + green
-    target_ratio = (
-        len(target_colors) / len(target)
-        if target else 0.0
-    )
-    target_rgb = (
-        np.median(
-            np.asarray([item["rgb"] for item in target_colors], dtype=np.float32),
-            axis=0,
+    if best_candidate is None:
+        result["clipped"] = clipped_candidate_seen
+        result["reason"] = (
+            "Centered bright contour is clipped by the search boundary"
+            if clipped_candidate_seen
+            else "No complete centered bright contour matches the star reference"
         )
-        if target_colors else None
-    )
-    white_rgb = (
-        np.median(
-            np.asarray([item["rgb"] for item in opening_white], dtype=np.float32),
-            axis=0,
-        )
-        if opening_white else None
-    )
-    shift = (
-        float(np.linalg.norm(target_rgb - white_rgb))
-        if target_rgb is not None and white_rgb is not None
-        else 0.0
-    )
-    target_times = [
-        float(item["elapsed_seconds"]) for item in target_colors
-    ]
-    target_span = (
-        max(target_times) - min(target_times)
-        if len(target_times) >= 2 else 0.0
-    )
+        return result
 
     result.update({
-        "white_start_seconds": white_start_seconds,
-        "target_window_seconds": (
-            [round(target_start, 3), round(target_end, 3)]
-            if white_start_seconds is not None else None
-        ),
-        "blue_window_samples": len(blue),
-        "green_window_samples": len(green),
-        "red_window_samples": len(red),
-        "target_window_samples": len(target),
-        "target_color_samples": len(target_colors),
-        "target_color_ratio": float(target_ratio),
-        "target_color_span_seconds": float(target_span),
-        "white_ratio": float(white_ratio),
-        "white_rgb": (
-            [int(round(float(value))) for value in white_rgb]
-            if white_rgb is not None else None
-        ),
-        "target_rgb": (
-            [int(round(float(value))) for value in target_rgb]
-            if target_rgb is not None else None
-        ),
-        "white_to_green_rgb_shift": float(shift),
-        "white_to_target_rgb_shift": float(shift),
+        key: value
+        for key, value in best_candidate.items()
+        if key != "_rank"
     })
-
-    confirmed = (
-        white_start
-        and len(target_colors) >= 3
-        and target_ratio >= 0.25
-        and target_span >= 0.06
-        and shift >= 90.0
-    )
-    result["detected"] = bool(confirmed)
-    result["candidate"] = bool(white_start and not confirmed and not final_check)
-    if confirmed:
-        result.update({
-            "name": "Virtual: Fatal Error",
-            "confidence": 0.98,
-            "visual_score": 0.98,
-            "stability": target_ratio,
-            "votes": len(target_colors),
-            "reason": (
-                "repeated white opening sample followed by a sustained "
-                f"blue/green phase ({len(blue)} blue, {len(green)} green, "
-                f"{target_ratio:.0%} target-color ratio) "
-                f"{5.5:.1f}–{8.5:.1f} seconds later"
-            ),
-        })
-    elif not white_start:
-        result["reason"] = (
-            "no repeated white opening-star signal at the center; "
-            "VFE sequence not armed"
-        )
-    elif final_check:
-        result["reason"] = (
-            "radial white opening-star sample found; waiting for at least "
-            "three blue/green samples 5.5–8.5 seconds later"
-        )
-    else:
-        result["reason"] = (
-            "radial white opening-star sample found; waiting about 6 seconds "
-            "for a sustained blue/green phase"
-        )
     return result
-
-
-def _sequence_switches(labels, allowed):
-    """Count color changes after ignoring unclassified/other frames."""
-    sequence = [label for label in labels if label in allowed]
-    return sum(
-        1 for previous, current in zip(sequence, sequence[1:])
-        if previous != current
-    ), sequence
-
 
 def _is_growth_compatible(box, previous_box, keep_largest=False) -> bool:
     """Reject smaller re-matches while a tracked reveal star is approaching."""
