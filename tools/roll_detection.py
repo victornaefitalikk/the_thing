@@ -161,3 +161,29 @@ def find_roll_button_match(
     if return_details:
         return matched, float(max(0.0, best_score)), details
     return matched, float(max(0.0, best_score))
+
+def same_candidate_location(previous_box, current_box, frame_shape) -> bool:
+    """Confirm that consecutive Roll matches refer to the same UI element."""
+    if (
+        not isinstance(previous_box, (tuple, list)) or len(previous_box) != 4
+        or not isinstance(current_box, (tuple, list)) or len(current_box) != 4
+        or not isinstance(frame_shape, (tuple, list)) or len(frame_shape) < 2
+    ):
+        return False
+    try:
+        px, py, pw, ph = (float(value) for value in previous_box)
+        cx, cy, cw, ch = (float(value) for value in current_box)
+        frame_h, frame_w = float(frame_shape[0]), float(frame_shape[1])
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if min(pw, ph, cw, ch, frame_h, frame_w) <= 0:
+        return False
+    center_a = (px + pw / 2.0, py + ph / 2.0)
+    center_b = (cx + cw / 2.0, cy + ch / 2.0)
+    distance = float(np.hypot(
+        (center_a[0] - center_b[0]) / frame_w,
+        (center_a[1] - center_b[1]) / frame_h,
+    ))
+    area_a, area_b = pw * ph, cw * ch
+    area_ratio = max(area_a, area_b) / max(1.0, min(area_a, area_b))
+    return bool(distance <= 0.045 and area_ratio <= 2.8)
