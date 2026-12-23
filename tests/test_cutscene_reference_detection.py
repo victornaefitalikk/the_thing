@@ -81,5 +81,49 @@ class CutsceneReferenceDetectionTests(unittest.TestCase):
         self.assertIn("catalog", result["reason"].lower())
 
 
+    def test_orb_checks_references_beyond_the_old_56_candidate_limit(self):
+        detector = object.__new__(CutsceneReferenceDetector)
+        detector.references = [
+            {
+                "name": f"Decoy {index}" if index < 59 else "Target Aura",
+                "tier": "10M",
+                "file": f"reference_{index}.png",
+                "histograms": [0.95 if index < 59 else 0.10],
+                "index": index,
+            }
+            for index in range(60)
+        ]
+        query = {"histograms": [1.0], "descriptors": object()}
+        detector._prepare_image = lambda _frame, source_is_rgb: query
+        detector._histogram_similarity = (
+            lambda _first, second: float(second[0])
+        )
+        comparisons = []
+
+        def compare(_query, reference, _histogram_score):
+            comparisons.append(reference["index"])
+            score = 0.92 if reference["name"] == "Target Aura" else 0.31
+            return {
+                "score": score,
+                "good_matches": 24,
+                "inliers": 20,
+                "inlier_ratio": 0.83,
+            }
+
+        detector._compare = compare
+        frames = [
+            np.full((48, 48, 3), 90, dtype=np.uint8)
+            for _ in range(4)
+        ]
+
+        result = detector.detect(frames)
+
+        self.assertEqual(len(comparisons), 60 * 4)
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["name"], "Target Aura")
+        self.assertEqual(result["references_loaded"], 60)
+        self.assertEqual(result["references_checked"], 60 * 4)
+
+
 if __name__ == "__main__":
     unittest.main()
