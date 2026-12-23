@@ -8,6 +8,9 @@ from aura_recognition import (
     _center_star_background_histograms,
     _hist_similarity,
     _recognition_worker_count,
+    _spatial_lab_signature,
+    _spatial_lab_similarity,
+    _spatial_gradient_similarity,
 )
 
 
@@ -144,6 +147,39 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertLess(len(scored_names), 24 * 4)
 
 
+    def test_spatial_signature_distinguishes_reversed_color_gradients(self):
+        left_to_right = np.zeros((160, 160, 3), dtype=np.uint8)
+        right_to_left = np.zeros((160, 160, 3), dtype=np.uint8)
+        for x in range(160):
+            amount = int(round(255 * x / 159))
+            left_to_right[:, x] = (amount, 0, 255 - amount)
+            right_to_left[:, x] = (255 - amount, 0, amount)
+
+        first = _spatial_lab_signature(left_to_right)
+        reversed_gradient = _spatial_lab_signature(right_to_left)
+
+        self.assertIsNotNone(first)
+        self.assertAlmostEqual(_spatial_lab_similarity(first, first), 1.0)
+        self.assertLess(_spatial_lab_similarity(first, reversed_gradient), 0.45)
+        self.assertLess(
+            _spatial_gradient_similarity(first, reversed_gradient), 0.70
+        )
+
+    def test_spatial_signature_distinguishes_vivid_and_muted_regions(self):
+        vivid = np.zeros((160, 160, 3), dtype=np.uint8)
+        vivid[:, :80] = (255, 20, 20)
+        vivid[:, 80:] = (20, 20, 255)
+        muted = np.zeros((160, 160, 3), dtype=np.uint8)
+        muted[:, :80] = (170, 95, 95)
+        muted[:, 80:] = (95, 95, 170)
+
+        vivid_signature = _spatial_lab_signature(vivid)
+        muted_signature = _spatial_lab_signature(muted)
+
+        self.assertLess(
+            _spatial_lab_similarity(vivid_signature, muted_signature), 0.75
+        )
+
     def test_star_and_immediate_background_colours_are_compared_separately(self):
         green_backdrop = np.full((160, 160, 3), (0, 180, 0), dtype=np.uint8)
         blue_backdrop = np.full((160, 160, 3), (0, 0, 180), dtype=np.uint8)
@@ -253,7 +289,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
             {"name": "Candidate B", "references": [{"kind": "cutscene full-frame context"}]},
         ]
         library._coarse_aura_upper_bound = lambda _signature, _aura: 0.9
-        scores = {"Candidate A": 0.52, "Candidate B": 0.49}
+        scores = {"Candidate A": 0.62, "Candidate B": 0.53}
         library._score_aura = lambda _signature, aura: scores[aura["name"]]
 
         result = library._score_frame_signature({
@@ -265,10 +301,10 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         })
 
         self.assertEqual(result["winner"], 0)
-        self.assertAlmostEqual(result["score"], 0.52)
-        self.assertAlmostEqual(result["margin"], 0.03)
+        self.assertAlmostEqual(result["score"], 0.62)
+        self.assertAlmostEqual(result["margin"], 0.09)
 
-    def test_four_of_eight_consistent_frames_can_confirm_an_aura(self):
+    def test_five_of_eight_consistent_frames_can_confirm_an_aura(self):
         library = object.__new__(AuraReferenceLibrary)
         library.auras = [
             {"name": "Stable aura", "references": [{"kind": "cutscene full-frame context"}]},
@@ -278,17 +314,17 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
 
         frame_results = []
         for index in range(8):
-            if index < 4:
+            if index < 5:
                 winner = 0
-                top = [(0, 0.53), (1, 0.50)]
-                margin = 0.03
+                top = [(0, 0.62), (1, 0.53)]
+                margin = 0.09
             else:
                 winner = None
-                top = [(1, 0.50), (0, 0.49)]
+                top = [(1, 0.53), (0, 0.52)]
                 margin = 0.01
             frame_results.append({
                 "winner": winner,
-                "score": 0.53 if winner == 0 else 0.50,
+                "score": 0.62 if winner == 0 else 0.53,
                 "margin": margin,
                 "star_points": None,
                 "center_hsv": None,
@@ -313,8 +349,8 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
 
         self.assertIsNotNone(result)
         self.assertEqual(result["name"], "Stable aura")
-        self.assertEqual(result["votes"], 4)
-        self.assertAlmostEqual(result["stability"], 0.50)
+        self.assertEqual(result["votes"], 5)
+        self.assertAlmostEqual(result["stability"], 0.625)
 
     def test_equal_multi_frame_votes_remain_unconfirmed(self):
         library = object.__new__(AuraReferenceLibrary)
@@ -329,13 +365,13 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
             other = 1 - winner
             frame_results.append({
                 "winner": winner,
-                "score": 0.53,
-                "margin": 0.03,
+                "score": 0.62,
+                "margin": 0.09,
                 "star_points": None,
                 "center_hsv": None,
                 "background_luma": 120.0,
                 "background_saturation": 45.0,
-                "top_candidates": [(winner, 0.53), (other, 0.50)],
+                "top_candidates": [(winner, 0.62), (other, 0.53)],
             })
         library._frame_signature = lambda frame: {
             "index": int(frame[0, 0, 0]),
