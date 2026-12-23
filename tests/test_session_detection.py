@@ -352,6 +352,60 @@ class RevealTransitionTests(unittest.TestCase):
             frame.shape[0] * 0.03,
         )
 
+    def test_centered_star_survives_stronger_off_center_template_peaks(self):
+        from tools.chromatic_detection import _match_star
+
+        frame = np.zeros((360, 640), dtype=np.uint8)
+        template = np.zeros((96, 96), dtype=np.uint8)
+        response = np.zeros((265, 545), dtype=np.float32)
+
+        # Seven stronger matches are deliberately placed outside the center
+        # tolerance. The real centered star is weaker and used to be discarded
+        # by the global score floor / top-five cap before center validation.
+        distractors = [
+            (12, 12, 0.99),
+            (105, 12, 0.98),
+            (205, 12, 0.97),
+            (305, 12, 0.96),
+            (405, 12, 0.95),
+            (12, 230, 0.94),
+            (405, 230, 0.93),
+        ]
+        for x, y, score in distractors:
+            response[y, x] = score
+
+        centered_box = (272, 132, 96, 96)
+        response[centered_box[1], centered_box[0]] = 0.65
+
+        with patch(
+            "tools.chromatic_detection.cv2.matchTemplate",
+            return_value=response,
+        ):
+            matches = _match_star(
+                frame,
+                template,
+                template_feature=np.zeros_like(template),
+                search_full_frame=True,
+                target_height_ratios=(96 / 360,),
+                return_all_candidates=True,
+                search_feature=np.zeros_like(frame),
+                candidate_center=(320.0, 180.0),
+                candidate_center_tolerance=20.0,
+            )
+
+        boxes = [tuple(box) for _score, box in (matches or [])]
+        self.assertIn(centered_box, boxes, matches)
+        self.assertTrue(
+            all(
+                np.hypot(
+                    box[0] + box[2] / 2.0 - 320.0,
+                    box[1] + box[3] / 2.0 - 180.0,
+                ) <= 20.0
+                for box in boxes
+            ),
+            boxes,
+        )
+
     def test_initial_wide_search_keeps_large_center_star_unclipped(self):
         frame = self._make_centered_reveal_star(radius=110)
         result = detect_star_cutscene(frame, search_phase="initial_wide")
