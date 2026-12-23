@@ -246,5 +246,111 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertEqual(result["votes"], 4)
 
 
+    def test_borderline_per_frame_match_is_kept_for_multi_frame_consensus(self):
+        library = object.__new__(AuraReferenceLibrary)
+        library.auras = [
+            {"name": "Candidate A", "references": [{"kind": "cutscene full-frame context"}]},
+            {"name": "Candidate B", "references": [{"kind": "cutscene full-frame context"}]},
+        ]
+        library._coarse_aura_upper_bound = lambda _signature, _aura: 0.9
+        scores = {"Candidate A": 0.52, "Candidate B": 0.49}
+        library._score_aura = lambda _signature, aura: scores[aura["name"]]
+
+        result = library._score_frame_signature({
+            "star_points": None,
+            "star_hue": None,
+            "center_hsv": None,
+            "background_luma": 100.0,
+            "background_saturation": 40.0,
+        })
+
+        self.assertEqual(result["winner"], 0)
+        self.assertAlmostEqual(result["score"], 0.52)
+        self.assertAlmostEqual(result["margin"], 0.03)
+
+    def test_four_of_eight_consistent_frames_can_confirm_an_aura(self):
+        library = object.__new__(AuraReferenceLibrary)
+        library.auras = [
+            {"name": "Stable aura", "references": [{"kind": "cutscene full-frame context"}]},
+            {"name": "Runner-up", "references": [{"kind": "cutscene full-frame context"}]},
+        ]
+        library.reference_count = 2
+
+        frame_results = []
+        for index in range(8):
+            if index < 4:
+                winner = 0
+                top = [(0, 0.53), (1, 0.50)]
+                margin = 0.03
+            else:
+                winner = None
+                top = [(1, 0.50), (0, 0.49)]
+                margin = 0.01
+            frame_results.append({
+                "winner": winner,
+                "score": 0.53 if winner == 0 else 0.50,
+                "margin": margin,
+                "star_points": None,
+                "center_hsv": None,
+                "background_luma": 120.0,
+                "background_saturation": 45.0,
+                "top_candidates": top,
+            })
+
+        library._frame_signature = lambda frame: {
+            "index": int(frame[0, 0, 0]),
+            "star_points": None,
+        }
+        library._score_frame_signature = lambda signature: frame_results[
+            signature["index"]
+        ]
+        frames = [
+            np.full((32, 32, 3), index, dtype=np.uint8)
+            for index in range(8)
+        ]
+
+        result = library._recognize_image_references(frames)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Stable aura")
+        self.assertEqual(result["votes"], 4)
+        self.assertAlmostEqual(result["stability"], 0.50)
+
+    def test_equal_multi_frame_votes_remain_unconfirmed(self):
+        library = object.__new__(AuraReferenceLibrary)
+        library.auras = [
+            {"name": "Candidate A", "references": [{"kind": "cutscene full-frame context"}]},
+            {"name": "Candidate B", "references": [{"kind": "cutscene full-frame context"}]},
+        ]
+        library.reference_count = 2
+        frame_results = []
+        for index in range(8):
+            winner = 0 if index < 4 else 1
+            other = 1 - winner
+            frame_results.append({
+                "winner": winner,
+                "score": 0.53,
+                "margin": 0.03,
+                "star_points": None,
+                "center_hsv": None,
+                "background_luma": 120.0,
+                "background_saturation": 45.0,
+                "top_candidates": [(winner, 0.53), (other, 0.50)],
+            })
+        library._frame_signature = lambda frame: {
+            "index": int(frame[0, 0, 0]),
+            "star_points": None,
+        }
+        library._score_frame_signature = lambda signature: frame_results[
+            signature["index"]
+        ]
+        frames = [
+            np.full((32, 32, 3), index, dtype=np.uint8)
+            for index in range(8)
+        ]
+
+        self.assertIsNone(library._recognize_image_references(frames))
+
+
 if __name__ == "__main__":
     unittest.main()
