@@ -598,7 +598,10 @@ def detect_star_cutscene(
             ):
                 if template_name not in silhouette_cache:
                     silhouette_cache[template_name] = _star_silhouette_check(
-                        frame, box_frame, template
+                        frame,
+                        box_frame,
+                        template,
+                        centered_search=True,
                     )
                 silhouette = silhouette_cache[template_name]
                 candidate.update({
@@ -799,12 +802,17 @@ def detect_star_cutscene(
         )
     return result
 
-def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
-    """Validate the complete centered star silhouette, not a tiny match fragment.
+def _star_silhouette_check(
+    frame_gray,
+    box,
+    template_crop,
+    centered_search: bool = False,
+) -> dict:
+    """Validate a complete star silhouette against the isolated reference.
 
-    The template matcher can lock onto one bright ray/core fragment. Inspect a
-    centered context crop around that candidate, segment the whole reveal
-    object, and compare its normalized contour against the isolated reference.
+    Generic callers validate inside their supplied box. The cutscene detector
+    can request a full centered context crop so a tiny match fragment does not
+    limit the silhouette analysis to just one ray/core segment.
     """
     result = {
         "valid": False,
@@ -846,12 +854,20 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     if min_dimension < 32:
         return result
 
-    # The star is centered in the game view. Use the largest centered square
-    # available rather than trusting the template match's often tiny box.
-    side = min_dimension
-    x0 = (frame_w - side) // 2
-    y0 = (frame_h - side) // 2
-    x1, y1 = x0 + side, y0 + side
+    if centered_search:
+        # The cutscene star is centered in the game view. Use the largest
+        # centered square instead of trusting the matcher's tiny fragment box.
+        side = min_dimension
+        x0 = (frame_w - side) // 2
+        y0 = (frame_h - side) // 2
+        x1, y1 = x0 + side, y0 + side
+    else:
+        # Chromatic's general star may be near any valid tracked location.
+        # Preserve its original bounded-box behavior.
+        x, y, width, height = (int(value) for value in box)
+        x0, y0 = max(0, x), max(0, y)
+        x1 = min(frame_w, x + width)
+        y1 = min(frame_h, y + height)
     patch = frame[y0:y1, x0:x1]
     if patch.size == 0:
         return result
