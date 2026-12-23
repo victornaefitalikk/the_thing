@@ -192,7 +192,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         frame = np.full((450, 800, 3), (20, 30, 40), dtype=np.uint8)
         signatures = _center_crop_signatures(frame)
         self.assertEqual(len(signatures), 1)
-        self.assertEqual(signatures[0]["spatial_lab"].shape, (4, 4, 3))
+        self.assertEqual(signatures[0]["spatial_lab"].shape, (8, 8, 3))
 
     def test_color_similarity_alone_never_assigns_an_aura_name(self):
         library = self.make_library()
