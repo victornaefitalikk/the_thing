@@ -1959,7 +1959,9 @@ class AuraReferenceLibrary:
             keep = max(1, int(math.ceil(len(values) * 0.75)))
             nearest_mean = float(np.mean(values[:keep]))
             votes = sum(1 for winner in frame_winners if winner == aura_index)
-            final_score = 0.85 * nearest_mean + 0.15 * (votes / frame_count)
+            # Vote counts are diagnostic only. Identical center crops must
+            # remain tied instead of letting catalog order manufacture a winner.
+            final_score = nearest_mean
             aggregate.append(final_score)
             vote_counts.append(votes)
 
