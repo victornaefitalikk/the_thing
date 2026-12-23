@@ -248,12 +248,20 @@ class CutsceneReferenceDetector:
 
         best_by_aura: dict[str, dict] = {}
         frame_votes: dict[str, int] = {}
+        frame_score_totals: dict[str, float] = {
+            str(reference["name"]): 0.0 for reference in self.references
+        }
+        aura_names = list(frame_score_totals)
         references_checked = 0
+        processed_frames = 0
+
         for frame_index, frame in selected:
             query = self._prepare_image(frame, source_is_rgb=True)
             if query is None or query["descriptors"] is None:
                 continue
 
+            processed_frames += 1
+            frame_best_by_aura: dict[str, dict] = {}
             ranked_by_color = []
             for reference_index, reference in enumerate(self.references):
                 hist_score = self._histogram_similarity(
@@ -261,8 +269,9 @@ class CutsceneReferenceDetector:
                 )
                 ranked_by_color.append((hist_score, reference_index))
             ranked_by_color.sort(reverse=True)
-            # Histogram similarity is an ordering hint only. A different
-            # background/palette must not block ORB verification of a reference.
+            # Histogram similarity is an ordering hint only. Every reference
+            # still receives ORB verification, so a different palette cannot
+            # hide a real full-frame reference.
             references_checked += len(ranked_by_color)
 
             for hist_score, reference_index in ranked_by_color:
@@ -278,50 +287,95 @@ class CutsceneReferenceDetector:
                     "histogram_score": hist_score,
                     **metrics,
                 }
-                previous = best_by_aura.get(reference["name"])
+                previous = frame_best_by_aura.get(reference["name"])
                 if previous is None or candidate["score"] > previous["score"]:
-                    best_by_aura[reference["name"]] = candidate
-                if metrics["score"] >= 0.50 and metrics["inliers"] >= 6:
-                    frame_votes[reference["name"]] = frame_votes.get(reference["name"], 0) + 1
+                    frame_best_by_aura[reference["name"]] = candidate
 
-        ranked = sorted(
-            best_by_aura.values(),
-            key=lambda item: item["score"],
-            reverse=True,
-        )
-        if not ranked:
+            # One vote per aura per frame, even when the catalog contains
+            # several references for the same aura.
+            for name in aura_names:
+                candidate = frame_best_by_aura.get(name)
+                if candidate is None:
+                    continue
+                frame_score_totals[name] += float(candidate["score"])
+                if (
+                    candidate["score"] >= MIN_SCORE
+                    and candidate["inliers"] >= MIN_INLIERS
+                    and candidate["inlier_ratio"] >= MIN_INLIER_RATIO
+                ):
+                    frame_votes[name] = frame_votes.get(name, 0) + 1
+                previous = best_by_aura.get(name)
+                if previous is None or candidate["score"] > previous["score"]:
+                    best_by_aura[name] = candidate
+
+        if processed_frames < 1 or not best_by_aura:
             return {
                 "detected": False,
                 "reason": "No stable ORB feature correspondences in the reveal frames",
                 "top_matches": [],
                 "references_loaded": len(self.references),
                 "references_checked": references_checked,
+                "processed_frames": processed_frames,
             }
 
-        best = ranked[0]
-        second_score = ranked[1]["score"] if len(ranked) > 1 else 0.0
-        margin = float(best["score"] - second_score)
-        votes = frame_votes.get(best["name"], 0)
-        samples = len(selected)
-        confirmed = (
-            best["score"] >= MIN_SCORE
-            and best["inliers"] >= MIN_INLIERS
-            and best["inlier_ratio"] >= MIN_INLIER_RATIO
-            and margin >= MIN_MARGIN
+        sequence_scores = {
+            name: frame_score_totals[name] / processed_frames
+            for name in aura_names
+        }
+        ranked_names = sorted(
+            best_by_aura,
+            key=lambda name: (
+                sequence_scores.get(name, 0.0),
+                frame_votes.get(name, 0),
+                best_by_aura[name]["score"],
+            ),
+            reverse=True,
         )
+        best_name = ranked_names[0]
+        best = best_by_aura[best_name]
+        second_score = (
+            sequence_scores.get(ranked_names[1], 0.0)
+            if len(ranked_names) > 1 else 0.0
+        )
+        sequence_score = float(sequence_scores.get(best_name, 0.0))
+        margin = float(sequence_score - second_score)
+        votes = frame_votes.get(best_name, 0)
+        samples = processed_frames
+        required_votes = max(3, int(np.ceil(samples * 0.50)))
+        stability = votes / max(1, samples)
+
+        rejection_reasons = []
+        if best["score"] < MIN_SCORE:
+            rejection_reasons.append("best-frame score was below threshold")
+        if best["inliers"] < MIN_INLIERS:
+            rejection_reasons.append("best-frame inlier count was below threshold")
+        if best["inlier_ratio"] < MIN_INLIER_RATIO:
+            rejection_reasons.append("best-frame inlier ratio was below threshold")
+        if sequence_score < 0.42:
+            rejection_reasons.append("sequence-wide score was below 42%")
+        if votes < required_votes:
+            rejection_reasons.append(
+                f"candidate matched {votes}/{samples} frames (need {required_votes})"
+            )
+        if margin < MIN_MARGIN:
+            rejection_reasons.append(
+                f"sequence lead was {margin:.1%} (need {MIN_MARGIN:.0%})"
+            )
+        confirmed = not rejection_reasons
+
         reason = (
-            "Full-frame visual reference matched with spatially consistent ORB features"
-            if confirmed else
-            "Best full-frame candidate did not meet the feature, score, or uniqueness thresholds"
+            "Full-frame reference matched across multiple reveal frames"
+            if confirmed else "; ".join(rejection_reasons)
         )
         top_matches = [
             {
-                "name": item["name"],
-                "score": round(float(item["score"]), 4),
-                "inliers": int(item["inliers"]),
-                "file": item["file"],
+                "name": name,
+                "score": round(float(sequence_scores.get(name, 0.0)), 4),
+                "peak_score": round(float(best_by_aura[name]["score"]), 4),
+                "votes": int(frame_votes.get(name, 0)),
+                "file": best_by_aura[name]["file"],
             }
-            for item in ranked[:5]
+            for name in ranked_names[:5]
         ]
         return {
             "detected": bool(confirmed),
@@ -330,11 +384,13 @@ class CutsceneReferenceDetector:
             "tier": best.get("tier") if confirmed else None,
             "rarity": None,
             "recognition_basis": "cutscene_full_frame_orb" if confirmed else None,
-            "confidence": float(best["score"]),
-            "visual_score": float(best["score"]),
-            "stability": votes / max(1, samples),
+            "confidence": sequence_score,
+            "visual_score": sequence_score,
+            "peak_score": float(best["score"]),
+            "stability": stability,
             "margin": margin,
             "votes": votes,
+            "required_votes": required_votes,
             "samples": samples,
             "good_matches": int(best["good_matches"]),
             "inliers": int(best["inliers"]),
@@ -344,6 +400,7 @@ class CutsceneReferenceDetector:
             "top_matches": top_matches,
             "references_loaded": len(self.references),
             "references_checked": references_checked,
+            "processed_frames": processed_frames,
         }
 
 
