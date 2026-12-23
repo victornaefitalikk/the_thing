@@ -464,6 +464,51 @@ def _background_signature(frame: np.ndarray) -> tuple[float, float]:
     )
 
 
+def _center_context_contrast(frame: np.ndarray) -> float:
+    """Measure whether the center object stands out from its immediate backdrop."""
+    if (
+        not isinstance(frame, np.ndarray)
+        or frame.size == 0
+        or frame.ndim != 3
+        or frame.shape[2] < 3
+    ):
+        return 0.0
+    height, width = frame.shape[:2]
+    minimum_side = min(height, width)
+    outer_side = max(9, int(round(minimum_side * 0.36)))
+    inner_side = max(5, int(round(minimum_side * 0.16)))
+    cx, cy = width // 2, height // 2
+
+    def crop(side):
+        half = side // 2
+        return frame[
+            max(0, cy - half):min(height, cy + half + 1),
+            max(0, cx - half):min(width, cx + half + 1),
+            :3,
+        ]
+
+    outer = crop(outer_side)
+    inner = crop(inner_side)
+    if outer.size == 0 or inner.size == 0:
+        return 0.0
+
+    outer_half = outer.shape[0] // 2
+    inner_half_y = inner.shape[0] // 2
+    inner_half_x = inner.shape[1] // 2
+    ring_parts = [
+        outer[:max(0, outer_half - inner_half_y), :, :],
+        outer[min(outer.shape[0], outer_half + inner_half_y + 1):, :, :],
+        outer[:, :max(0, outer.shape[1] // 2 - inner_half_x), :],
+        outer[:, min(outer.shape[1], outer.shape[1] // 2 + inner_half_x + 1):, :],
+    ]
+    ring_parts = [part.reshape(-1, 3) for part in ring_parts if part.size]
+    if not ring_parts:
+        return 0.0
+    ring = np.concatenate(ring_parts, axis=0)
+    center_color = np.median(inner.reshape(-1, 3), axis=0)
+    surrounding_color = np.median(ring, axis=0)
+    return float(np.linalg.norm(center_color - surrounding_color))
+
 
 
 class AuraReferenceLibrary:
@@ -677,7 +722,7 @@ class AuraReferenceLibrary:
                 detected_points, detected_hue, detected_center = (
                     _detect_star_geometry(image)
                 )
-                if "context" in reference_kind and reference_star_points is None:
+                if reference_star_points is None:
                     reference_star_points = detected_points
                 if detected_reference_center is None:
                     detected_reference_center = detected_center
@@ -737,12 +782,26 @@ class AuraReferenceLibrary:
                 "descriptors": _orb_descriptors(crop),
             })
         star_points, star_hue, center_hsv = _detect_star_geometry(frame)
+        observed_center_samples = _center_color_samples(
+            frame, fractions=(0.025, 0.04, 0.06), center=(0.5, 0.5)
+        )
+        visible_center_samples = [
+            sample for sample in observed_center_samples
+            if int(sample[2]) >= 72
+            or (int(sample[1]) >= 65 and int(sample[2]) >= 48)
+        ]
+        if center_hsv is None and visible_center_samples:
+            center_hsv = visible_center_samples[len(visible_center_samples) // 2]
+        if star_hue is None and center_hsv is not None:
+            star_hue = float(center_hsv[0])
+        center_contrast = _center_context_contrast(frame)
         background_luma, background_saturation = _background_signature(frame)
         return {
             "crops": crop_features,
             "star_points": star_points,
             "star_hue": star_hue,
             "center_hsv": center_hsv,
+            "center_contrast": center_contrast,
             "background_luma": background_luma,
             "background_saturation": background_saturation,
         }
@@ -809,7 +868,7 @@ class AuraReferenceLibrary:
 
         reference_kind = str(reference.get("kind", "")).lower()
         if "star crop" in reference_kind:
-            return 0.40 * coarse_score + 0.20 * orb_score + 0.40 * star_score
+            return 0.46 * coarse_score + 0.08 * orb_score + 0.46 * star_score
         if "star full context" in reference_kind:
             return 0.60 * coarse_score + 0.20 * orb_score + 0.20 * star_score
         return 0.70 * coarse_score + 0.22 * orb_score + 0.08 * star_score
@@ -1060,14 +1119,32 @@ class AuraReferenceLibrary:
 
         # These are conservative starting thresholds, not calibrated
         # probabilities. Real reveal screenshots are still needed to tune them.
+        reference_geometry_required = any(
+            "context" in str(reference.get("kind", "")).casefold()
+            or reference.get("star_points") is not None
+            for aura in self.auras
+            for reference in aura.get("references", [])
+        )
         geometry_votes = sum(
             1 for signature in signatures
             if signature.get("star_points") is not None
         )
         minimum_geometry_votes = max(2, int(math.ceil(len(signatures) * 0.20)))
+        center_presence_votes = sum(
+            1 for signature in signatures
+            if (
+                signature.get("center_hsv") is not None
+                and float(signature.get("center_contrast") or 0.0) >= 42.0
+            )
+        )
+        minimum_center_votes = max(2, int(math.ceil(len(signatures) * 0.60)))
 
         if (
-            geometry_votes < minimum_geometry_votes
+            (reference_geometry_required and geometry_votes < minimum_geometry_votes)
+            or (
+                not reference_geometry_required
+                and center_presence_votes < minimum_center_votes
+            )
             or votes[best_index] < max(3, int(math.ceil(len(per_frame) * 0.50)))
             or stability < 0.62
             or mean_score < 0.54
@@ -1158,7 +1235,12 @@ class AuraReferenceLibrary:
         if result is None:
             return None
 
-        result["recognition_basis"] = "local_visual_references"
+        center_reference = result.get("star_points") is None
+        result["recognition_basis"] = (
+            "center_star_color" if center_reference else "local_visual_references"
+        )
+        if center_reference:
+            result["match_position"] = [50, 50]
         result["analysis_frames"] = len(selected)
         result["captured_frames"] = captured_count
         return result
