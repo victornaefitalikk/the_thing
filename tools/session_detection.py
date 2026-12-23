@@ -337,6 +337,38 @@ def should_rebase_star_scan_baseline(
     return age >= maximum_age
 
 
+def should_stop_aura_reveal_capture(
+    elapsed_seconds: float,
+    captured_frames: int,
+    consecutive_clear_frames: int,
+    minimum_elapsed_seconds: float = 0.35,
+    minimum_captured_frames: int = 4,
+    required_clear_frames: int = 4,
+) -> bool:
+    """Stop sampling shortly after the reveal backdrop/HUD returns.
+
+    Callers increment consecutive_clear_frames only after at least one
+    obscured reveal frame has been captured. A few consecutive clear frames
+    tolerate brief transition flashes without appending normal gameplay to
+    the recognition batch.
+    """
+    try:
+        elapsed = float(elapsed_seconds)
+        captured = max(0, int(captured_frames))
+        clear = max(0, int(consecutive_clear_frames))
+        minimum_elapsed = max(0.0, float(minimum_elapsed_seconds))
+        minimum_frames = max(0, int(minimum_captured_frames))
+        required_clear = max(1, int(required_clear_frames))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+    return bool(
+        elapsed >= minimum_elapsed
+        and captured >= minimum_frames
+        and clear >= required_clear
+    )
+
+
 def should_scan_for_reveal(
     roll_button_was_seen: bool,
     roll_button_matched: bool,
