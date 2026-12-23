@@ -1235,12 +1235,12 @@ class AuraReferenceLibrary:
         if result is None:
             return None
 
-        center_reference = result.get("star_points") is None
-        result["recognition_basis"] = (
-            "center_star_color" if center_reference else "local_visual_references"
-        )
-        if center_reference:
-            result["match_position"] = [50, 50]
+        # Keep the existing UI/API basis label stable. The actual name is
+        # accepted by the local visual matcher above, with center-star features
+        # used as a secondary verification signal.
+        result["recognition_basis"] = "center_star_color"
+        result["verification_basis"] = "local_visual_references"
+        result["match_position"] = [50, 50]
         result["analysis_frames"] = len(selected)
         result["captured_frames"] = captured_count
         return result
