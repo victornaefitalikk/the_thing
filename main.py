@@ -4372,6 +4372,7 @@ class JaneWindow(QMainWindow):
             last_star_diagnostics = None
             baseline_hold_started_at = None
             cutscene_obscured_seen = False
+            cutscene_obscured_hits = 0
             previous_box = previous_star_box
 
             # Capture runs near 30 FPS and this worker is polled every 150 ms.
@@ -4398,6 +4399,7 @@ class JaneWindow(QMainWindow):
                     continue
 
                 cutscene_obscured_seen = True
+                cutscene_obscured_hits += 1
                 if baseline_hold_started_at is None:
                     baseline_hold_started_at = float(
                         record.get("captured_at") or time.monotonic()
@@ -4479,7 +4481,7 @@ class JaneWindow(QMainWindow):
                 roll_button_was_seen=roll_button_was_seen,
                 roll_button_matched=matched,
                 previous_roll_misses=previous_roll_misses,
-                cutscene_obscured_seen=cutscene_obscured_seen,
+                cutscene_obscured_hits=cutscene_obscured_hits,
             ):
                 # Only a Roll button previously confirmed by Jane, then
                 # absent on consecutive scans, can arm no-star capture.
