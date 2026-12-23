@@ -390,44 +390,62 @@ def should_scan_for_reveal(
 
 
 def detect_center_star_color(frame_rgb) -> dict:
-    """Read only the fixed center patch where the reveal star always appears."""
+    """Detect the centered reveal star using brightness and per-pixel color contrast.
+
+    The December 19 workflow deliberately samples the fixed center and validates
+    it against the cutscene backdrop/scene transition. This version keeps that
+    behavior but also recognizes stars whose pixels contain multiple hues or a
+    dark-to-bright color gradient instead of one dominant color.
+    """
     result = {
-        "detected": False, "reason": "No usable color frame", "rgb": None,
-        "hsv": None, "coverage": 0.0, "contrast": 0.0, "box": None,
+        "detected": False,
+        "reason": "No usable color frame",
+        "rgb": None,
+        "hsv": None,
+        "coverage": 0.0,
+        "contrast": 0.0,
+        "color_contrast": 0.0,
+        "rgb_spread": 0.0,
+        "hue_span": 0.0,
+        "hue_bins": 0,
+        "gradient_detected": False,
+        "visible_pixels": 0,
+        "box": None,
     }
     if (
-        not isinstance(frame_rgb, np.ndarray) or frame_rgb.size == 0
-        or frame_rgb.ndim != 3 or frame_rgb.shape[2] < 3
+        not isinstance(frame_rgb, np.ndarray)
+        or frame_rgb.size == 0
+        or frame_rgb.ndim != 3
+        or frame_rgb.shape[2] < 3
     ):
         return result
+
     height, width = frame_rgb.shape[:2]
     minimum_side = min(height, width)
     if minimum_side < 24:
         result["reason"] = "Captured frame is too small"
         return result
-    side = min(49, max(7, int(round(minimum_side * 0.05))))
+
+    # Preserve the small Dec-19 center sample for tiny opening stars. The
+    # bounded 49px maximum still follows the center as the star expands.
+    side = min(49, max(7, int(round(minimum_side * 0.035))))
     half = side // 2
     center_x, center_y = width // 2, height // 2
-    left, right = max(0, center_x - half), min(width, center_x + half + 1)
-    top, bottom = max(0, center_y - half), min(height, center_y + half + 1)
-    patch = frame_rgb[top:bottom, left:right, :3]
+    left = max(0, center_x - half)
+    right = min(width, center_x + half + 1)
+    top = max(0, center_y - half)
+    bottom = min(height, center_y + half + 1)
+    patch = np.ascontiguousarray(frame_rgb[top:bottom, left:right, :3])
     if patch.size == 0:
         return result
+
     hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
     saturation = hsv[:, :, 1].astype(np.float32)
     value = hsv[:, :, 2].astype(np.float32)
-    visible = (value >= 72.0) | ((saturation >= 65.0) & (value >= 48.0))
-    coverage = float(np.mean(visible))
-    visible_count = int(np.count_nonzero(visible))
-    if visible_count < 20:
-        result["reason"] = "Center patch has too few visible pixels for a star"
-        result["coverage"] = coverage
-        return result
-    selected_hsv = hsv[visible]
-    selected_rgb = patch[visible]
-    center_value = float(np.median(selected_hsv[:, 2]))
-    # Use the outer screen border as backdrop, not a tiny ring around the star;
-    # the star can grow well beyond the center sample during its reveal.
+
+    # Use the outer screen border as the reveal backdrop reference. The
+    # surrounding ring is avoided because the star can grow past the center
+    # sample, and gradients may extend to its edge.
     band_x = max(2, int(round(width * 0.08)))
     band_y = max(2, int(round(height * 0.08)))
     background_pixels = np.concatenate((
@@ -436,21 +454,114 @@ def detect_center_star_color(frame_rgb) -> dict:
         frame_rgb[:, :band_x, :3].reshape(-1, 3),
         frame_rgb[:, -band_x:, :3].reshape(-1, 3),
     ), axis=0)
+    background_pixels = np.ascontiguousarray(background_pixels)
     background_hsv = cv2.cvtColor(
         background_pixels.reshape(-1, 1, 3), cv2.COLOR_RGB2HSV
     )
     background_value = float(np.median(background_hsv[:, :, 2]))
-    contrast = center_value - background_value
-    center_hsv = [int(round(float(v))) for v in np.median(selected_hsv.astype(np.float32), axis=0)]
-    center_rgb = [int(round(float(v))) for v in np.median(selected_rgb.astype(np.float32), axis=0)]
-    # The opening star may occupy only a small fraction of this tiny patch.
-    # The absolute pixel floor above still rejects the small center dot.
-    detected = coverage >= 0.035 and center_value >= 72.0 and contrast >= 14.0
+
+    # Compare each center pixel with the surrounding scene in perceptual Lab
+    # space. This catches saturated/multi-hue star gradients even when their
+    # median brightness is close to (or below) the backdrop brightness.
+    patch_lab = cv2.cvtColor(patch, cv2.COLOR_RGB2LAB).astype(np.float32)
+    background_lab = cv2.cvtColor(
+        background_pixels.reshape(-1, 1, 3), cv2.COLOR_RGB2LAB
+    ).reshape(-1, 3).astype(np.float32)
+    backdrop_lab = np.median(background_lab, axis=0)
+    color_distance = np.linalg.norm(
+        patch_lab - backdrop_lab.reshape(1, 1, 3), axis=2
+    )
+
+    luminance_visible = value >= 72.0
+    saturated_visible = (saturation >= 65.0) & (value >= 48.0)
+    gradient_visible = (color_distance >= 18.0) & (value >= 42.0)
+    visible = luminance_visible | saturated_visible | gradient_visible
+    coverage = float(np.mean(visible))
+    visible_count = int(np.count_nonzero(visible))
     result.update({
-        "detected": bool(detected),
-        "reason": "Center star color found" if detected else "Center color is not distinct enough from the background",
-        "rgb": center_rgb, "hsv": center_hsv, "coverage": coverage,
-        "contrast": float(contrast), "box": (left, top, right - left, bottom - top),
+        "coverage": coverage,
+        "visible_pixels": visible_count,
+        "box": (left, top, right - left, bottom - top),
+    })
+    if visible_count < 20:
+        result["reason"] = "Center patch has too few visible pixels for a star"
+        return result
+
+    selected_hsv = hsv[visible]
+    selected_rgb = patch[visible].astype(np.float32)
+    selected_distance = color_distance[visible]
+    center_value = float(np.median(selected_hsv[:, 2]))
+    luma_contrast = center_value - background_value
+    median_color_contrast = float(np.median(selected_distance))
+
+    center_hsv = [
+        int(round(float(value)))
+        for value in np.median(selected_hsv.astype(np.float32), axis=0)
+    ]
+    center_rgb = [
+        int(round(float(value)))
+        for value in np.median(selected_rgb, axis=0)
+    ]
+
+    rgb_low = np.percentile(selected_rgb, 10, axis=0)
+    rgb_high = np.percentile(selected_rgb, 90, axis=0)
+    rgb_spread = float(np.linalg.norm(rgb_high - rgb_low))
+
+    saturated_hues = selected_hsv[:, 0][selected_hsv[:, 1] >= 35]
+    hue_span = 0.0
+    hue_bins = 0
+    if saturated_hues.size:
+        hues = np.sort(saturated_hues.astype(np.float32))
+        circular_gaps = np.diff(np.concatenate((
+            hues, np.asarray([hues[0] + 180.0], dtype=np.float32)
+        )))
+        hue_span = max(0.0, 180.0 - float(np.max(circular_gaps)))
+        hue_bins = int(np.unique(np.floor(hues / 12.0)).size)
+
+    gradient_detected = bool(
+        median_color_contrast >= 18.0
+        and (
+            hue_span >= 8.0
+            or hue_bins >= 2
+            or rgb_spread >= 24.0
+        )
+    )
+    median_saturation = float(np.median(selected_hsv[:, 1]))
+    luminance_signal = (
+        center_value >= 72.0
+        and luma_contrast >= 14.0
+    )
+    color_gradient_signal = (
+        center_value >= 48.0
+        and median_color_contrast >= 20.0
+        and (
+            gradient_detected
+            or median_saturation >= 65.0
+        )
+    )
+    detected = bool(
+        coverage >= 0.035
+        and (luminance_signal or color_gradient_signal)
+    )
+
+    result.update({
+        "detected": detected,
+        "reason": (
+            "Center star color/gradient found"
+            if detected else
+            "Center color is not distinct enough from the backdrop"
+        ),
+        "rgb": center_rgb,
+        "hsv": center_hsv,
+        "coverage": coverage,
+        "contrast": float(luma_contrast),
+        "color_contrast": median_color_contrast,
+        "rgb_spread": rgb_spread,
+        "hue_span": float(hue_span),
+        "hue_bins": hue_bins,
+        "gradient_detected": gradient_detected,
+        "visible_pixels": visible_count,
+        "box": (left, top, right - left, bottom - top),
     })
     return result
 
