@@ -4436,9 +4436,12 @@ class JaneWindow(QMainWindow):
             shape = float(star.get("shape_similarity") or 0.0)
             strong_single_frame = (
                 star.get("trigger_mode") == "star_template"
-                and score >= 0.72
-                and shape >= 0.72
-                and float(star.get("star_contrast") or 0.0) >= 40.0
+                and score >= 0.82
+                and shape >= 0.78
+                and float(star.get("star_contrast") or 0.0) >= 56.0
+                and float(star.get("dark_ratio") or 0.0) >= 0.58
+                and float(star.get("background_mean") or 255.0) <= 116.0
+                and float(star.get("background_edge_ratio") or 1.0) <= 0.10
             )
             buffered_confirmation = (
                 star.get("trigger_mode") == "star_template"
