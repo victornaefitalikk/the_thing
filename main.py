@@ -4090,11 +4090,13 @@ class JaneWindow(QMainWindow):
                 # complete silhouette match. Keep their full visual context,
                 # including bright/gradient backgrounds, for aura matching.
                 # No-star fallback captures retain the stricter backdrop gate.
-                star_silhouette_capture = (
-                    self._aura_reveal_trigger_mode == "star_silhouette"
+                keep_full_context_capture = (
+                    self._aura_reveal_trigger_mode in (
+                        "star_silhouette", "roll_transition"
+                    )
                 )
                 obscured = bool(
-                    star_silhouette_capture
+                    keep_full_context_capture
                     or detect_cutscene_obscuration(color).get("detected")
                 )
                 if obscured:
@@ -4455,10 +4457,10 @@ class JaneWindow(QMainWindow):
                             record.get("captured_at") or time.monotonic()
                         )
 
-                # Scene-change evidence remains restricted to obscured frames
-                # for the no-star path. Star silhouettes are searched in every
-                # usable frame, even before the HUD fully disappears.
-                if baseline_reference is not None and obscuration.get("detected"):
+                # Compare every usable frame with the stable pre-reveal screen.
+                # A real reveal can have a bright, detailed backdrop; requiring
+                # obscuration before measuring the transition hid those scenes.
+                if baseline_reference is not None:
                     transition = detect_reveal_transition(
                         baseline_reference, record["gray"]
                     )
@@ -4501,8 +4503,10 @@ class JaneWindow(QMainWindow):
             star_capture_started_at = None
             trigger_mode = None
 
-            ignored_star_hits_due_roll_ui = bool(star_hits and matched)
-            if star_hits and not matched:
+            # A validated complete star silhouette is stronger evidence than
+            # the independent Roll-button template result. The Roll matcher
+            # remains status-only and must not veto a genuine reveal.
+            if star_hits:
                 first_hit = star_hits[0]
                 strongest = max(
                     star_hits,
@@ -4591,9 +4595,7 @@ class JaneWindow(QMainWindow):
                 star_cutscene = {
                     "detected": False,
                     "reason": (
-                        "Roll UI is still visible; rejecting star-like gameplay frame"
-                        if ignored_star_hits_due_roll_ui
-                        else (
+                        (
                             last_star_diagnostics.get("reason")
                             if isinstance(last_star_diagnostics, dict)
                             else "Waiting for a fresh star frame"
@@ -4624,10 +4626,12 @@ class JaneWindow(QMainWindow):
 
             if first_index is not None:
                 star_capture_frames = []
-                keep_all_star_frames = trigger_mode == "star_silhouette"
+                keep_all_context_frames = trigger_mode in (
+                    "star_silhouette", "roll_transition"
+                )
                 for record in buffered_records[first_index:]:
                     if (
-                        not keep_all_star_frames
+                        not keep_all_context_frames
                         and not detect_cutscene_obscuration(
                             record.get("gray")
                         ).get("detected")
