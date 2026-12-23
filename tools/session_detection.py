@@ -1963,7 +1963,17 @@ def detect_virtual_fatal_error(
                         silhouette = _star_silhouette_check(
                             frame, match_box, crop
                         )
-                        if not silhouette["valid"]:
+                        # The real VFE opening has intense bloom/rays around
+                        # the white eight-ray core. That can distort the
+                        # thresholded contour even when the full template
+                        # correlation is strong. Never accept a clipped box;
+                        # for a non-clipped strong match, let the independent
+                        # full-mask white-pixel check below make the final
+                        # decision. Weak or clipped shape matches remain out.
+                        if not silhouette["valid"] and (
+                            silhouette.get("clipped")
+                            or float(match_score) < 0.52
+                        ):
                             continue
                     compatible.append((
                         float(match_score), match_box, name, mask, crop
