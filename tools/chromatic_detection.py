@@ -1249,6 +1249,23 @@ def detect_chromatic_star(
         and sequential_hue_steps >= 4
         and base_hue_match
     )
+    # Some genuine smooth sweeps traverse fewer hue sectors but still show
+    # substantial normalized RGB movement, many sequential hue steps, and
+    # the user-provided Chromatic base-color anchor. Permit that pattern only
+    # after the star template itself has been stably tracked.
+    smooth_sweep_animated = (
+        median_saturation >= 60.0
+        and rgb_color_shift >= 72.0
+        and rgb_color_path >= 110.0
+        and rgb_color_steps >= 4
+        and hue_span >= 22.0
+        and len(hue_sectors) >= 2
+        and hue_motion >= 24.0
+        and sequential_hue_steps >= 4
+        and base_hue_match
+        and len(stable) >= minimum_stable_frames
+    )
+    animated = animated or smooth_sweep_animated
     if not animated:
         if chromatic_candidate:
             return failed(
