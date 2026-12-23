@@ -1764,8 +1764,9 @@ class AuraReferenceLibrary:
         reference_kind = str(reference.get("kind", "")).lower()
         if "star crop" in reference_kind:
             # A manually supplied star crop has no surrounding scene context.
-            # Compare its center color/gradient directly instead of diluting it
-            # with unrelated full-frame histograms and ORB features.
+            # Preserve a strong direct color or geometry match instead of
+            # averaging it down with a weaker gradient feature.
+            star_score = max(star_features) if star_features else 0.5
             return 0.10 * coarse_score + 0.05 * orb_score + 0.85 * star_score
         if "star full context" in reference_kind:
             return 0.60 * coarse_score + 0.20 * orb_score + 0.20 * star_score
