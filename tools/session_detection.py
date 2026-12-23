@@ -421,12 +421,13 @@ def detect_star_cutscene(
     search_phase: str = "normal",
     previous_box=None,
 ) -> dict:
-    """Match the supplied Sol star template near the screen midpoint.
+    """Match the supplied star template in a centered ROI.
 
-    The Roll-button state, three-miss confirmation, HUD obscuration and broad
-    gameplay transition are handled by the outer scan pipeline. Here we match
-    the actual reference silhouette, then validate the entire matched star
-    against that same template so a bright fragment cannot count as a star.
+    This detector does not guess a star from an arbitrary bright contour.
+    It matches the bundled star reference, constrains the match around the
+    screen midpoint, then checks the complete thresholded silhouette against
+    the same reference mask. Roll disappearance and HUD transition are handled
+    by the outer reveal pipeline.
     """
     empty = {
         "detected": False,
@@ -443,6 +444,7 @@ def detect_star_cutscene(
         "shape_precision": 0.0,
         "shape_recall": 0.0,
         "radial_points": None,
+        "expected_radial_points": None,
         "trigger_mode": "star_template",
         "candidates_considered": 0,
     }
@@ -463,11 +465,11 @@ def detect_star_cutscene(
     original_height, original_width = frame.shape[:2]
     if min(original_height, original_width) < 80:
         result = dict(empty)
-        result["reason"] = "Frame is too small for template matching"
+        result["reason"] = "Frame is too small for star-template matching"
         return result
 
-    # Keep matching inexpensive on high-resolution captures and translate
-    # every detected coordinate back to the original captured frame.
+    # Bound matching cost on high-resolution captures. All returned boxes are
+    # translated back into the original capture coordinates.
     scale = min(1.0, 1440.0 / float(max(original_width, original_height)))
     if scale < 1.0:
         frame = cv2.resize(
@@ -481,50 +483,60 @@ def detect_star_cutscene(
 
     height, width = frame.shape[:2]
     min_dimension = float(min(height, width))
-    roi_left = int(round(width * 0.08))
-    roi_right = int(round(width * 0.92))
-    roi_top = int(round(height * 0.04))
-    roi_bottom = int(round(height * 0.96))
-    roi = frame[roi_top:roi_bottom, roi_left:roi_right]
+    roi_fractions = {
+        "initial_wide": 0.38,
+        "normal": 0.56,
+        "approach_wide": 0.96,
+    }
+    roi_fraction = roi_fractions.get(search_phase, 0.56)
+    roi_side = min(
+        min(height, width),
+        max(48, int(round(min_dimension * roi_fraction))),
+    )
+    roi_left = (width - roi_side) // 2
+    roi_top = (height - roi_side) // 2
+    roi = frame[
+        roi_top:roi_top + roi_side,
+        roi_left:roi_left + roi_side,
+    ]
     if roi.size == 0:
         result = dict(empty)
-        result["reason"] = "Could not extract the center search region"
+        result["reason"] = "Could not extract centered star search region"
         return result
 
     center_roi_box = (
         int(round(roi_left / scale)),
         int(round(roi_top / scale)),
-        int(round((roi_right - roi_left) / scale)),
-        int(round((roi_bottom - roi_top) / scale)),
+        int(round(roi_side / scale)),
+        int(round(roi_side / scale)),
     )
     result = dict(empty)
     result["center_roi_box"] = center_roi_box
 
     templates = _load_cutscene_star_template_features()
     if not templates:
-        result["reason"] = "The supplied Sol star template could not be loaded"
+        result["reason"] = "The supplied star templates could not be loaded"
         return result
 
+    # Do not waste the tiny-size search on random 12px edge fragments. The
+    # smallest searched scale remains small enough for the opening star, but
+    # each candidate still has to pass the complete silhouette comparison.
     phase_ratios = {
         "initial_wide": (
-            0.012, 0.016, 0.021, 0.028, 0.037, 0.050,
-            0.068, 0.092, 0.125, 0.17, 0.23, 0.31,
-            0.42, 0.56, 0.72, 0.88,
+            0.10, 0.12, 0.145, 0.17, 0.205, 0.25, 0.30,
+            0.36, 0.44, 0.54, 0.66, 0.80, 0.94,
         ),
         "normal": (
-            0.012, 0.016, 0.021, 0.028, 0.037, 0.050,
-            0.068, 0.092, 0.125, 0.17, 0.23, 0.31,
-            0.42, 0.56, 0.72, 0.88,
+            0.075, 0.095, 0.12, 0.15, 0.185, 0.23, 0.28,
+            0.34, 0.42, 0.52, 0.64, 0.78, 0.92,
         ),
         "approach_wide": (
-            0.012, 0.016, 0.021, 0.028, 0.037, 0.050,
-            0.068, 0.092, 0.125, 0.17, 0.23, 0.31,
-            0.42, 0.56, 0.72, 0.88, 0.96,
+            0.055, 0.075, 0.095, 0.12, 0.15, 0.185, 0.23,
+            0.28, 0.34, 0.42, 0.52, 0.64, 0.78, 0.92, 0.98,
         ),
     }.get(search_phase, (
-        0.012, 0.016, 0.021, 0.028, 0.037, 0.050,
-        0.068, 0.092, 0.125, 0.17, 0.23, 0.31,
-        0.42, 0.56, 0.72, 0.88,
+        0.075, 0.095, 0.12, 0.15, 0.185, 0.23, 0.28,
+        0.34, 0.42, 0.52, 0.64, 0.78, 0.92,
     ))
 
     from tools.chromatic_detection import _edge_feature, _match_star
@@ -532,8 +544,9 @@ def detect_star_cutscene(
     search_feature = _edge_feature(roi)
     score_floor = max(0.30, float(minimum_template_score))
     center_tolerance = max(5.0, min_dimension * 0.055)
-    candidates = []
+    accepted = []
     best_debug = None
+    considered = 0
 
     for template_name, template, template_feature in templates:
         matches = _match_star(
@@ -547,69 +560,99 @@ def detect_star_cutscene(
         ) or []
 
         for score, local_box in matches:
+            considered += 1
             score = float(score)
             if score < score_floor:
                 continue
+
             local_x, local_y, box_width, box_height = (
                 int(value) for value in local_box
             )
-            box = (
+            box_frame = (
                 roi_left + local_x,
                 roi_top + local_y,
                 box_width,
                 box_height,
             )
-            center_x = box[0] + box_width / 2.0
-            center_y = box[1] + box_height / 2.0
+            x, y, bw, bh = box_frame
+            center_x = x + bw / 2.0
+            center_y = y + bh / 2.0
             center_distance = float(np.hypot(
                 center_x - width / 2.0,
                 center_y - height / 2.0,
             ))
+            box_original = (
+                int(round(x / scale)),
+                int(round(y / scale)),
+                max(1, int(round(bw / scale))),
+                max(1, int(round(bh / scale))),
+            )
 
             candidate = {
-                "template_score": score,
                 "template": template_name,
-                "box": box,
-                "center_distance": center_distance,
+                "template_score": score,
+                "box": box_original,
+                "center_distance": center_distance / scale,
                 "center_roi_box": center_roi_box,
                 "trigger_mode": "star_template",
+                "detected": False,
             }
-            if best_debug is None or score > best_debug["template_score"]:
-                best_debug = candidate
 
-            # The reveal star has a fixed position: its center is at the
-            # midpoint of the captured Roblox window, not somewhere in the HUD.
-            if center_distance > center_tolerance:
-                continue
-            if not (0.50 <= box_width / max(1.0, float(box_height)) <= 2.0):
-                continue
-            if box_height < 12:
-                continue
+            # The star should be around the exact midpoint of the game view.
+            # A candidate in the surrounding HUD/gameplay area is diagnostic
+            # only; it can never become the active star.
+            silhouette = None
             if (
-                search_phase == "approach_wide"
-                and previous_box is not None
-                and not _is_growth_compatible(
-                    box, previous_box, keep_largest=True
-                )
+                center_distance <= center_tolerance
+                and 0.50 <= bw / max(1.0, float(bh)) <= 2.0
+                and bh >= 12
             ):
+                silhouette = _star_silhouette_check(
+                    frame, box_frame, template
+                )
+                candidate.update({
+                    "shape_similarity": float(
+                        silhouette.get("shape_similarity") or 0.0
+                    ),
+                    "shape_precision": float(
+                        silhouette.get("shape_precision") or 0.0
+                    ),
+                    "shape_recall": float(
+                        silhouette.get("shape_recall") or 0.0
+                    ),
+                    "radial_points": silhouette.get("radial_points"),
+                    "expected_radial_points": silhouette.get(
+                        "expected_radial_points"
+                    ),
+                    "silhouette_reason": silhouette.get("reason"),
+                })
+            else:
+                candidate["silhouette_reason"] = (
+                    "Candidate is outside the centered star position"
+                )
+
+            # Keep the best diagnostic *after* validation so the live view
+            # reports why a centered template candidate was rejected.
+            debug_rank = (
+                score
+                + 0.12 * float(candidate.get("shape_similarity") or 0.0)
+                - min(
+                    0.30,
+                    float(candidate.get("center_distance") or 0.0)
+                    / max(1.0, min_dimension / scale) * 0.30,
+                )
+            )
+            if (
+                best_debug is None
+                or debug_rank > best_debug.get("_debug_rank", -1.0)
+            ):
+                best_debug = {**candidate, "_debug_rank": debug_rank}
+
+            if silhouette is None or not silhouette.get("valid"):
                 continue
 
-            silhouette = _star_silhouette_check(frame, box, template)
-            candidate.update({
-                "shape_similarity": float(silhouette.get("shape_similarity") or 0.0),
-                "shape_precision": float(silhouette.get("shape_precision") or 0.0),
-                "shape_recall": float(silhouette.get("shape_recall") or 0.0),
-                "radial_points": silhouette.get("radial_points"),
-                "silhouette_reason": silhouette.get("reason"),
-            })
-            if not silhouette.get("valid"):
-                if best_debug is None or score > best_debug["template_score"]:
-                    best_debug = candidate
-                continue
-
-            x, y, bw, bh = box
-            margin_x = int(round(bw * 1.15))
-            margin_y = int(round(bh * 1.15))
+            margin_x = max(2, int(round(bw * 1.15)))
+            margin_y = max(2, int(round(bh * 1.15)))
             bg_left = max(0, x - margin_x)
             bg_top = max(0, y - margin_y)
             bg_right = min(width, x + bw + margin_x)
@@ -622,7 +665,9 @@ def detect_star_cutscene(
                 edges = cv2.Canny(frame, 55, 125)
                 dark_ratio = float(np.mean(background <= 80))
                 background_mean = float(np.mean(background))
-                background_edge_ratio = float(np.mean(edges[background_mask] > 0))
+                background_edge_ratio = float(
+                    np.mean(edges[background_mask] > 0)
+                )
                 star_contrast = float(
                     np.percentile(star_patch, 95)
                     - np.percentile(background, 85)
@@ -635,15 +680,10 @@ def detect_star_cutscene(
 
             candidate.update({
                 "detected": True,
-                "reason": "Complete supplied star template matched at screen center",
-                "template": template_name,
-                "template_score": score,
-                "box": (
-                    int(round(x / scale)),
-                    int(round(y / scale)),
-                    max(1, int(round(bw / scale))),
-                    max(1, int(round(bh / scale))),
+                "reason": (
+                    "Complete supplied star template matched at screen center"
                 ),
+                "box": box_original,
                 "center": (
                     float(center_x / scale),
                     float(center_y / scale),
@@ -653,36 +693,58 @@ def detect_star_cutscene(
                 "background_mean": background_mean,
                 "background_edge_ratio": background_edge_ratio,
                 "star_contrast": star_contrast,
-                "shape_similarity": float(silhouette.get("shape_similarity") or 0.0),
-                "shape_precision": float(silhouette.get("shape_precision") or 0.0),
-                "shape_recall": float(silhouette.get("shape_recall") or 0.0),
+                "shape_similarity": float(
+                    silhouette.get("shape_similarity") or 0.0
+                ),
+                "shape_precision": float(
+                    silhouette.get("shape_precision") or 0.0
+                ),
+                "shape_recall": float(
+                    silhouette.get("shape_recall") or 0.0
+                ),
                 "radial_points": silhouette.get("radial_points"),
+                "expected_radial_points": silhouette.get(
+                    "expected_radial_points"
+                ),
                 "trigger_mode": "star_template",
-                "candidates_considered": len(candidates) + 1,
+                "candidates_considered": considered,
             })
-            candidates.append(candidate)
+            accepted.append(candidate)
 
-    result["candidates_considered"] = max(
-        int(result.get("candidates_considered") or 0),
-        len(candidates),
-    )
-    if candidates:
+    result["candidates_considered"] = considered
+    if accepted:
         return max(
-            candidates,
+            accepted,
             key=lambda item: (
-                float(item.get("template_score") or 0.0)
-                + 0.10 * float(item.get("shape_similarity") or 0.0)
+                0.65 * float(item.get("template_score") or 0.0)
+                + 0.35 * float(item.get("shape_similarity") or 0.0)
+                - min(
+                    0.15,
+                    float(item.get("center_distance") or 0.0)
+                    / max(1.0, min(original_height, original_width) * 0.055)
+                    * 0.15,
+                )
             ),
         )
 
     if best_debug is not None:
-        result.update(best_debug)
+        result.update({
+            key: value for key, value in best_debug.items()
+            if not key.startswith("_")
+        })
         result["detected"] = False
         result["reason"] = (
-            "A template candidate was found, but it was not a complete centered star"
+            "A centered template candidate was found, but the full star "
+            "silhouette did not match the supplied reference"
+            if float(best_debug.get("center_distance") or 999.0)
+            <= max(5.0, min(original_height, original_width) * 0.055)
+            else
+            "Template candidates were found, but not at the screen center"
         )
     else:
-        result["reason"] = "No supplied star-template match in the center search region"
+        result["reason"] = (
+            "No supplied star-template match in the centered search region"
+        )
     return result
 
 def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
@@ -938,7 +1000,7 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     # the supplied reference plus close silhouette overlap. The looser legacy
     # 0.20 IoU gate allowed unrelated rounded UI icons to survive validation.
     valid = (
-        6 <= int(radial_points) <= 10
+        4 <= int(radial_points) <= 12
         and abs(int(radial_points) - int(expected_radial_points)) <= 1
         and precision >= 0.42
         and recall >= 0.30
