@@ -5179,7 +5179,9 @@ class JaneWindow(QMainWindow):
                 white_reference=white_reference,
                 final_check=True,
                 allow_full_frame_context=(
-                    self._aura_reveal_trigger_mode != "star_silhouette"
+                    self._aura_reveal_trigger_mode not in (
+                        "star_silhouette", "center_color"
+                    )
                 ),
             )
 
@@ -5287,7 +5289,9 @@ class JaneWindow(QMainWindow):
                 white_reference=white_reference,
                 final_check=True,
                 allow_full_frame_context=(
-                    self._aura_reveal_trigger_mode != "star_silhouette"
+                    self._aura_reveal_trigger_mode not in (
+                        "star_silhouette", "center_color"
+                    )
                 ),
             )
 
@@ -5367,7 +5371,9 @@ class JaneWindow(QMainWindow):
                 frame_times=frame_times,
                 white_reference=self._virtual_fatal_error_reference,
                 allow_full_frame_context=(
-                    self._aura_reveal_trigger_mode != "star_silhouette"
+                    self._aura_reveal_trigger_mode not in (
+                        "star_silhouette", "center_color"
+                    )
                 ),
             )
 
