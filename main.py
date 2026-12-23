@@ -83,7 +83,6 @@ from tools.session_detection import (
     detect_center_star_color,
     detect_reveal_transition,
     detect_cutscene_obscuration,
-    detect_star_cutscene,
     should_refresh_star_scan_baseline,
     should_rebase_star_scan_baseline,
     should_start_nonstar_reveal_capture,
@@ -4465,7 +4464,9 @@ class JaneWindow(QMainWindow):
                     center_hits,
                     key=lambda item: (
                         float(item["color"].get("coverage") or 0.0)
-                        + float(item["color"].get("contrast") or 0.0) / 255.0
+                        + max(0.0, float(item["color"].get("contrast") or 0.0)) / 255.0
+                        + float(item["color"].get("color_contrast") or 0.0) / 255.0
+                        + float(item["color"].get("rgb_spread") or 0.0) / 1020.0
                     ),
                 )
                 color = strongest["color"]
@@ -4483,6 +4484,10 @@ class JaneWindow(QMainWindow):
                     "center_hsv": color.get("hsv"),
                     "center_coverage": color.get("coverage"),
                     "center_contrast": color.get("contrast"),
+                    "center_color_contrast": color.get("color_contrast"),
+                    "center_rgb_spread": color.get("rgb_spread"),
+                    "center_hue_span": color.get("hue_span"),
+                    "center_gradient": color.get("gradient_detected"),
                     "transition": strongest["transition"],
                     "batch_hits": len(center_hits),
                 }
