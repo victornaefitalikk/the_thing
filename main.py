@@ -87,6 +87,7 @@ from tools.session_detection import (
     should_refresh_star_scan_baseline,
     should_rebase_star_scan_baseline,
     should_start_nonstar_reveal_capture,
+    should_stop_aura_reveal_capture,
     detect_virtual_fatal_error_center_color,
 )
 from tools.chromatic_detection import (
@@ -3048,6 +3049,8 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_attempts = 0
         self._aura_reveal_started_at = 0.0
         self._aura_reveal_pending = False
+        self._aura_reveal_obscured_seen = False
+        self._aura_reveal_clear_streak = 0
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
         self._virtual_fatal_error_pending = False
@@ -4056,24 +4059,47 @@ class JaneWindow(QMainWindow):
             if not self._aura_reveal_pending:
                 return
             self._aura_reveal_attempts += 1
-            if color is not None:
-                frame_index = len(self._aura_reveal_frames)
-                elapsed_seconds = max(
-                    0.0, captured_at - self._aura_reveal_started_at
-                )
-                self._aura_reveal_frames.append(color)
-                self._aura_reveal_frame_times.append(elapsed_seconds)
-                self.record_detection_debug_frame(
-                    color, frame_index, elapsed_seconds, "reveal"
-                )
-
             if source == "Window not found":
                 self.finish_aura_reveal(
                     "Roblox window disappeared during the reveal."
                 )
                 return
 
+            if isinstance(color, np.ndarray) and color.size:
+                # Reuse the same Dec-19 HUD/backdrop gate that armed the
+                # reveal. Stop adding frames as soon as normal gameplay/UI
+                # returns, so the visual matcher never sees seconds of HUD.
+                obscured = bool(
+                    detect_cutscene_obscuration(color).get("detected")
+                )
+                if obscured:
+                    self._aura_reveal_obscured_seen = True
+                    self._aura_reveal_clear_streak = 0
+                    frame_index = len(self._aura_reveal_frames)
+                    elapsed_seconds = max(
+                        0.0, captured_at - self._aura_reveal_started_at
+                    )
+                    self._aura_reveal_frames.append(color)
+                    self._aura_reveal_frame_times.append(elapsed_seconds)
+                    self.record_detection_debug_frame(
+                        color, frame_index, elapsed_seconds, "reveal"
+                    )
+                elif self._aura_reveal_obscured_seen:
+                    self._aura_reveal_clear_streak += 1
+
             elapsed = time.monotonic() - self._aura_reveal_started_at
+            if should_stop_aura_reveal_capture(
+                elapsed_seconds=elapsed,
+                captured_frames=len(self._aura_reveal_frames),
+                consecutive_clear_frames=self._aura_reveal_clear_streak,
+            ):
+                self.set_detection_debug_status(
+                    "Reveal ended · HUD returned; only obscured cutscene frames sent to recognition."
+                )
+                self.set_monitor_status("Reveal ended · checking captured frames")
+                self.finish_aura_reveal()
+                return
+
             if (
                 elapsed >= 4.5
                 or self._aura_reveal_attempts >= 240
@@ -4573,18 +4599,19 @@ class JaneWindow(QMainWindow):
                 }
 
             if first_index is not None:
-                star_capture_frames = [
-                    {
+                star_capture_frames = []
+                for record in buffered_records[first_index:]:
+                    if not detect_cutscene_obscuration(
+                        record.get("gray")
+                    ).get("detected"):
+                        continue
+                    record_color = frame_rgb_for_analysis(record)
+                    if not isinstance(record_color, np.ndarray) or not record_color.size:
+                        continue
+                    star_capture_frames.append({
                         "captured_at": record["captured_at"],
-                        "color": frame_rgb_for_analysis(record),
-                    }
-                    for record in buffered_records[first_index:]
-                ]
-                star_capture_frames = [
-                    item for item in star_capture_frames
-                    if isinstance(item.get("color"), np.ndarray)
-                    and item["color"].size
-                ]
+                        "color": record_color,
+                    })
 
             has_candidate = bool(star_hits)
             has_transition = bool(transition_hits)
@@ -4770,13 +4797,18 @@ class JaneWindow(QMainWindow):
                     record for record in self._star_scan_frame_buffer
                     if record["sequence"] > self._last_star_scan_processed_sequence
                 ]
-                pre_roll.extend(
-                    {
+                for record in latest_buffered:
+                    if not detect_cutscene_obscuration(
+                        record.get("gray")
+                    ).get("detected"):
+                        continue
+                    record_color = _star_scan_record_rgb(record)
+                    if not isinstance(record_color, np.ndarray) or not record_color.size:
+                        continue
+                    pre_roll.append({
                         "captured_at": record["captured_at"],
-                        "color": _star_scan_record_rgb(record),
-                    }
-                    for record in latest_buffered
-                )
+                        "color": record_color,
+                    })
                 pre_roll = [
                     item for item in pre_roll
                     if isinstance(item.get("color"), np.ndarray)
@@ -5087,6 +5119,8 @@ class JaneWindow(QMainWindow):
             and isinstance(item.get("color"), np.ndarray)
             and item["color"].size
         ]
+        self._aura_reveal_obscured_seen = bool(self._aura_reveal_frames)
+        self._aura_reveal_clear_streak = 0
         self._aura_reveal_attempts = 0
         self._virtual_fatal_error_buffering = False
         self._virtual_fatal_error_buffer_deadline = 0.0
