@@ -75,7 +75,20 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
         and center_changed_ratio >= 0.20
         and mean_difference >= 9.0
     )
-    detected = broad_transition or overlay_transition
+    # In many reveal cutscenes the game world remains visually similar while
+    # the HUD disappears and a relatively small central effect appears. The
+    # old 10–14% whole-screen thresholds could miss that transition entirely.
+    # Require changes in both the HUD perimeter and center so center-only
+    # gameplay animations still cannot arm a full-frame reference capture.
+    hud_removal_transition = (
+        changed_ratio >= 0.025
+        and hud_changed_ratio >= 0.045
+        and center_changed_ratio >= 0.012
+        and mean_difference >= 4.0
+    )
+    detected = (
+        broad_transition or overlay_transition or hud_removal_transition
+    )
 
     return {
         "detected": detected,
