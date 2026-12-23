@@ -51,6 +51,54 @@ def _context_crop(
     ]
 
 
+def _context_tile_histograms(
+    image: np.ndarray,
+    grid_size: int = 3,
+) -> list[np.ndarray]:
+    """Describe the full screenshot as spatial HSV tiles, retaining gradient layout."""
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim != 3
+        or image.shape[2] < 3
+        or grid_size < 2
+    ):
+        return []
+    hsv = cv2.cvtColor(image[:, :, :3], cv2.COLOR_RGB2HSV)
+    height, width = hsv.shape[:2]
+    histograms = []
+    for row in range(grid_size):
+        y0 = row * height // grid_size
+        y1 = (row + 1) * height // grid_size
+        for col in range(grid_size):
+            x0 = col * width // grid_size
+            x1 = (col + 1) * width // grid_size
+            tile = hsv[y0:y1, x0:x1]
+            if tile.size == 0:
+                continue
+            histogram = cv2.calcHist(
+                [tile], [0, 1, 2], None,
+                [18, 8, 6], [0, 180, 0, 256, 0, 256],
+            )
+            cv2.normalize(
+                histogram, histogram, alpha=1.0,
+                norm_type=cv2.NORM_L1,
+            )
+            histograms.append(histogram)
+    return histograms
+
+
+def _context_tiles_similarity(
+    first: list[np.ndarray] | None,
+    second: list[np.ndarray] | None,
+) -> float | None:
+    """Compare corresponding screenshot regions rather than only global color totals."""
+    if not first or not second or len(first) != len(second):
+        return None
+    scores = [_hist_similarity(left, right) for left, right in zip(first, second)]
+    return float(np.mean(scores)) if scores else None
+
+
 def _hsv_histogram(image: np.ndarray) -> np.ndarray | None:
     if image is None or image.size == 0:
         return None
@@ -1045,6 +1093,10 @@ class AuraReferenceLibrary:
                         reference_histogram
                         if "context" in reference_kind else None
                     ),
+                    "context_tiles": (
+                        _context_tile_histograms(reference_feature_image)
+                        if "context" in reference_kind else None
+                    ),
                     "center_hist": (
                         _hsv_histogram(_center_crops(image)[1])
                         if "context" in reference_kind else None
@@ -1102,6 +1154,7 @@ class AuraReferenceLibrary:
         return {
             "crops": crop_features,
             "context_hist": _hsv_histogram(context_image),
+            "context_tiles": _context_tile_histograms(context_image),
             "center_hist": crop_features[1]["hist"],
             "context_descriptors": _orb_descriptors(context_image),
             "star_hist": star_histogram,
@@ -1144,9 +1197,16 @@ class AuraReferenceLibrary:
                     _hist_similarity(crop["hist"], reference["hist"])
                     for crop in signature["crops"]
                 )
+            tile_score = _context_tiles_similarity(
+                signature.get("context_tiles"),
+                reference.get("context_tiles"),
+            )
+            if tile_score is None:
+                tile_score = full_frame_color_score
             color_score = (
-                0.72 * full_frame_color_score
-                + 0.28 * center_color_score
+                0.28 * full_frame_color_score
+                + 0.52 * tile_score
+                + 0.20 * center_color_score
             )
         else:
             color_score = max(
@@ -1492,11 +1552,11 @@ class AuraReferenceLibrary:
         next_score = exact_scores[1][0] if len(exact_scores) > 1 else 0.0
         margin = best_score - next_score
         return {
-            "winner": (
-                best_index
-                if best_score >= 0.54 and margin >= 0.06 - 1e-9
-                else None
-            ),
+            # Keep the best candidate from this frame even when the
+            # per-frame margin is small. Animated cutscenes can make two
+            # references temporarily look alike; the sequence-level consensus
+            # below decides whether one identity is consistently stronger.
+            "winner": best_index if best_score >= 0.54 else None,
             "score": best_score,
             "margin": margin,
             "star_points": signature.get("star_points"),
@@ -1609,14 +1669,14 @@ class AuraReferenceLibrary:
         if not ranked:
             self.last_diagnostics = {
                 "reason": (
-                    "No frame produced a decisive aura match: each needs at "
-                    "least 54% similarity and a 6-point lead over its runner-up."
+                    "No frame produced a usable aura candidate with at least "
+                    "54% similarity."
                 ),
                 "top_matches": top_matches,
                 "frames": len(per_frame),
                 "thresholds": {
                     "per_frame_score": 0.54,
-                    "runner_up_margin": 0.06,
+                    "runner_up_margin": 0.025,
                 },
             }
             return None
@@ -1691,9 +1751,9 @@ class AuraReferenceLibrary:
             rejection_reasons.append(
                 f"top candidates tied on frame votes ({votes[best_index]} each)"
             )
-        if best_margin < 0.06 - 1e-9:
+        if best_margin < 0.025 - 1e-9:
             rejection_reasons.append(
-                f"winner led the runner-up by {best_margin:.1%} (need 6%)"
+                f"winner led the runner-up by {best_margin:.1%} (need 2.5%)"
             )
 
         if rejection_reasons:
@@ -1711,7 +1771,7 @@ class AuraReferenceLibrary:
                 "thresholds": {
                     "average_score": 0.54,
                     "frame_agreement": 0.62,
-                    "runner_up_margin": 0.06,
+                    "runner_up_margin": 0.025,
                 },
             }
             return None
