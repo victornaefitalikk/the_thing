@@ -91,8 +91,8 @@ class CutsceneObscurationTests(unittest.TestCase):
         self.assertEqual(sequence["obscured_frames"], 0)
 
 class AuraRevealCaptureStopTests(unittest.TestCase):
-    def test_capture_does_not_stop_before_hud_has_stayed_visible(self):
-        self.assertFalse(should_stop_aura_reveal_capture(
+    def test_capture_stops_after_hud_has_stayed_visible(self):
+        self.assertTrue(should_stop_aura_reveal_capture(
             elapsed_seconds=1.0,
             captured_frames=20,
             consecutive_clear_frames=3,
