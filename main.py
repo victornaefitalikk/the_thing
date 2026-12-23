@@ -4264,7 +4264,7 @@ class JaneWindow(QMainWindow):
                 "Live scan: Roblox game window not found. Keep the game open."
             )
             self._roll_match_hits = 0
-        self._roll_match_last_box = None
+            self._roll_match_last_box = None
             self._roll_match_misses = 0
             self._roll_button_visible = False
             self._roll_button_was_seen = False
