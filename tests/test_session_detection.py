@@ -266,7 +266,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreater(result["center_changed_ratio"], 0.20)
         self.assertGreater(result["hud_changed_ratio"], 0.06)
 
-    def test_star_cutscene_without_roll_button_uses_star_and_backdrop(self):
+    def test_star_cutscene_without_roll_button_accepts_bright_detailed_backdrop(self):
         from tools.chromatic_detection import (
             _default_template_path,
             _extract_star_crop,
@@ -278,7 +278,25 @@ class RevealTransitionTests(unittest.TestCase):
         star_crop = _extract_star_crop(template_image)
         self.assertIsNotNone(star_crop)
 
-        frame = np.full((720, 1280), 145, dtype=np.uint8)
+        # A high-luminance, visually busy backdrop must not reject an exact
+        # complete-star template + silhouette match.
+        frame = np.full((720, 1280), 165, dtype=np.uint8)
+        for x in range(12, 720, 27):
+            cv2.line(
+                frame, (x, 0), (x, 719),
+                35 + (x * 3) % 190, 2,
+            )
+        for y in range(16, 720, 29):
+            cv2.line(
+                frame, (0, y), (690, y),
+                45 + (y * 5) % 180, 2,
+            )
+        for x in range(1120, 1280, 22):
+            cv2.circle(
+                frame, (x, (x * 7) % 650 + 30), 12,
+                55 + (x * 2) % 180, 2,
+            )
+
         target_height = 86
         target_width = max(
             24,
@@ -289,7 +307,6 @@ class RevealTransitionTests(unittest.TestCase):
             (target_width, target_height),
             interpolation=cv2.INTER_AREA,
         )
-        # Deliberately offset and keep the star below the old 18% scale floor.
         left, top = 810, 140
         frame[top:top + target_height, left:left + target_width] = star
 
@@ -297,6 +314,8 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(result["detected"], result)
         self.assertGreaterEqual(result["template_score"], 0.36)
         self.assertLess(result["box"][3] / frame.shape[0], 0.18)
+        self.assertGreater(result["background_mean"], 112.0)
+        self.assertTrue(result["detected"])
 
     def test_tiny_offset_star_is_found_without_roll_button(self):
         from tools.chromatic_detection import (
