@@ -180,8 +180,6 @@ def detect_center_star_shape(
         })
         return result
 
-    from tools.star_detection import radial_star_points
-
     patch_area = float(width * height)
     patch_center = (width / 2.0, height / 2.0)
     candidates = []

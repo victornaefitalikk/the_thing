@@ -366,31 +366,24 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertEqual(result["radial_points"], 8)
         self.assertTrue(result["center_roi_box"][0] < 640 < result["center_roi_box"][0] + result["center_roi_box"][2])
 
-    def test_star_outside_center_square_is_still_found_by_full_frame_search(self):
-        from tools.chromatic_detection import _load_sol_star_template
-
-        template = _load_sol_star_template()
-        self.assertIsNotNone(template)
+    def test_star_outside_center_roi_is_rejected_even_with_template_match(self):
         frame = np.full((360, 640), 12, dtype=np.uint8)
         off_center_box = (84, 132, 96, 96)
-        star = cv2.resize(template, (96, 96), interpolation=cv2.INTER_AREA)
-        frame[
-            off_center_box[1]:off_center_box[1] + off_center_box[3],
-            off_center_box[0]:off_center_box[0] + off_center_box[2],
-        ] = star
+        points = []
+        center_x = off_center_box[0] + off_center_box[2] // 2
+        center_y = off_center_box[1] + off_center_box[3] // 2
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 40 if index % 2 == 0 else 14
+            points.append([
+                round(center_x + radius * np.cos(angle)),
+                round(center_y + radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], 235)
 
-        with patch(
-            "tools.session_detection._load_cutscene_star_templates",
-            return_value=(("Sol", template),),
-        ), patch(
-            "tools.chromatic_detection._match_star",
-            return_value=[(0.99, off_center_box)],
-        ):
-            result = detect_star_cutscene(frame)
-
-        self.assertTrue(result["detected"], result)
-        self.assertEqual(result["template"], "Sol")
-        self.assertEqual(result["radial_points"], 8)
+        result = detect_star_cutscene(frame)
+        self.assertFalse(result["detected"], result)
+        self.assertEqual(result["center_roi_box"], (284, 144, 72, 72))
 
     def test_tiny_center_star_is_found_without_roll_button(self):
         frame = self._make_centered_reveal_star(
