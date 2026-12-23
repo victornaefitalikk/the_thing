@@ -132,7 +132,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         def score_aura(_signature, aura):
             scored_names.append(aura["name"])
             return 0.96 if aura["name"] == "Aura 0" else (
-                0.91 if aura["name"] == "Aura 1" else 0.10
+                0.85 if aura["name"] == "Aura 1" else 0.10
             )
 
         library._score_aura = score_aura
@@ -282,7 +282,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertEqual(result["votes"], 4)
 
 
-    def test_borderline_per_frame_match_is_kept_for_multi_frame_consensus(self):
+    def test_clear_per_frame_winner_passes_stricter_margin(self):
         library = object.__new__(AuraReferenceLibrary)
         library.auras = [
             {"name": "Candidate A", "references": [{"kind": "cutscene full-frame context"}]},
