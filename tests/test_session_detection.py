@@ -150,6 +150,7 @@ class NonStarRevealTriggerTests(unittest.TestCase):
             roll_button_was_seen=True,
             roll_button_matched=False,
             previous_roll_misses=1,
+            cutscene_obscured_hits=2,
         ))
 
     def test_unseen_roll_button_and_no_transition_do_not_trigger(self):
