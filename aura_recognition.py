@@ -568,6 +568,7 @@ def _center_crop_signatures(
             interpolation=cv2.INTER_AREA,
         )
         lab = cv2.cvtColor(patch, cv2.COLOR_RGB2LAB).astype(np.float32)
+        hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV).astype(np.float32)
         spatial_lab = _spatial_lab_signature(patch, grid_size=8)
         signatures.append({
             "fraction": float(fraction),
@@ -575,6 +576,7 @@ def _center_crop_signatures(
             "gradient_lab": spatial_lab,
             "hist": _hsv_histogram(patch),
             "mean_lab": np.mean(lab, axis=(0, 1)),
+            "mean_hsv": np.mean(hsv, axis=(0, 1)),
         })
     return signatures
 
@@ -642,11 +644,39 @@ def _center_crop_similarity(
             else:
                 palette_score = 0.5
 
+            left_hsv = np.asarray(
+                left.get("mean_hsv"), dtype=np.float32
+            ).reshape(-1)
+            right_hsv = np.asarray(
+                right.get("mean_hsv"), dtype=np.float32
+            ).reshape(-1)
+            if left_hsv.shape == (3,) and right_hsv.shape == (3,):
+                hue_delta = abs(float(left_hsv[0] - right_hsv[0]))
+                hue_delta = min(hue_delta, 180.0 - hue_delta)
+                hue_score = float(np.exp(-hue_delta / 24.0))
+                saturation_score = float(np.exp(
+                    -abs(float(left_hsv[1] - right_hsv[1])) / 38.0
+                ))
+                value_score = float(np.exp(
+                    -abs(float(left_hsv[2] - right_hsv[2])) / 58.0
+                ))
+                hsv_palette_score = (
+                    0.42 * hue_score
+                    + 0.42 * saturation_score
+                    + 0.16 * value_score
+                )
+            else:
+                hsv_palette_score = 0.5
+
+            # Preserve both gradient direction and palette intensity. This
+            # matters for similar-looking auras whose distinguishing cue is
+            # vividness/saturation rather than their broad hue family.
             score = (
-                0.40 * pattern_score
-                + 0.25 * gradient_score
-                + 0.20 * histogram_score
-                + 0.15 * palette_score
+                0.30 * pattern_score
+                + 0.30 * gradient_score
+                + 0.18 * histogram_score
+                + 0.10 * palette_score
+                + 0.12 * hsv_palette_score
             )
             best = max(best, float(score))
     return float(np.clip(best, 0.0, 1.0))
@@ -2077,9 +2107,26 @@ class AuraReferenceLibrary:
             }
             return None
 
-        # Two supporting cutscene frames are preferred. A single exceptionally
-        # strong, clearly separated center match can still be accepted because
-        # the capture may contain only one clean reveal frame.
+        decisive_votes = int(vote_counts[best_index])
+        required_decisive_votes = max(2, int(math.ceil(frame_count * 0.60)))
+        if frame_count > 1 and decisive_votes < required_decisive_votes:
+            self.last_diagnostics = {
+                "reason": (
+                    f"only {decisive_votes}/{frame_count} reveal-like frames "
+                    f"clearly favored this aura (need {required_decisive_votes})."
+                ),
+                "top_matches": top_matches,
+                "frames": frame_count,
+                "frames_considered": len(frame_results),
+                "frames_dropped": dropped_frames,
+                "score": best_score,
+                "margin": margin,
+                "decisive_votes": decisive_votes,
+                "required_decisive_votes": required_decisive_votes,
+            }
+            return None
+
+        # A lone frame is accepted only for an exceptionally clear match.
         if frame_count == 1:
             only = candidates[0]
             if best_score < 0.97 or only["frame_margin"] < 0.14:
@@ -2107,6 +2154,8 @@ class AuraReferenceLibrary:
             "score": best_score,
             "margin": margin,
             "votes": int(vote_counts[best_index]),
+            "decisive_votes": decisive_votes,
+            "required_decisive_votes": required_decisive_votes,
             "stability": stability,
         }
         return {
