@@ -1922,7 +1922,10 @@ class AuraReferenceLibrary:
                     bool(reference.get("center_crop_same_scale")),
                 )
                 for reference in aura.get("references", [])
-                if reference.get("center_crop_signatures")
+                if (
+                    reference.get("center_crop_signatures")
+                    and reference.get("center_crop_same_scale")
+                )
             ]
             for aura in self.auras
         ]
@@ -1967,7 +1970,7 @@ class AuraReferenceLibrary:
                 "frame_margin": best_score - second_score,
                 "winner": (
                     int(np.argmax(scores))
-                    if best_score - second_score >= 0.015 else None
+                    if best_score - second_score >= 0.08 else None
                 ),
             })
 
@@ -1985,7 +1988,7 @@ class AuraReferenceLibrary:
         # This is a ranking pass, not a star detector: gradients and unusual
         # silhouettes are accepted whenever their actual crop matches.
         strongest_score = max(item["best_score"] for item in frame_results)
-        frame_floor = max(0.58, strongest_score - 0.18)
+        frame_floor = max(0.82, strongest_score - 0.12)
         candidates = [
             item for item in frame_results
             if item["best_score"] >= frame_floor
@@ -2009,14 +2012,14 @@ class AuraReferenceLibrary:
         aggregate = []
         vote_counts = []
         for aura_index in range(len(self.auras)):
-            values = sorted(
-                (item["scores"][aura_index] for item in candidates),
-                reverse=True,
-            )
-            # Ignore weaker residual frames, which are usually transition or
-            # visible-gameplay frames surrounding the actual reveal.
-            keep = max(1, int(math.ceil(len(values) * 0.65)))
-            aggregate.append(float(np.mean(values[:keep])))
+            values = [
+                float(item["scores"][aura_index])
+                for item in candidates
+            ]
+            # Score every selected reveal-like frame equally. Do not let one
+            # unusually similar HUD frame dominate by trimming each aura's
+            # weakest observations independently.
+            aggregate.append(float(np.mean(values)))
             vote_counts.append(sum(
                 1 for item in candidates if item["winner"] == aura_index
             ))
@@ -2045,11 +2048,11 @@ class AuraReferenceLibrary:
         ]
         dropped_frames = max(0, len(frame_results) - frame_count)
 
-        if best_score < 0.75:
+        if best_score < 0.82:
             self.last_diagnostics = {
                 "reason": (
                     f"Best center-crop match was {best_score:.1%} "
-                    "(need 75%)."
+                    "(need 82%)."
                 ),
                 "top_matches": top_matches,
                 "frames": frame_count,
@@ -2059,11 +2062,11 @@ class AuraReferenceLibrary:
                 "margin": margin,
             }
             return None
-        if len(ranked) > 1 and margin < 0.025:
+        if len(ranked) > 1 and margin < 0.10:
             self.last_diagnostics = {
                 "reason": (
-                    f"center crops tied: winner led by {margin:.1%} "
-                    "(need 2.5%)."
+                    f"winner led the runner-up by {margin:.1%} "
+                    "(need a clear 10% center-crop margin)."
                 ),
                 "top_matches": top_matches,
                 "frames": frame_count,
@@ -2079,7 +2082,7 @@ class AuraReferenceLibrary:
         # the capture may contain only one clean reveal frame.
         if frame_count == 1:
             only = candidates[0]
-            if best_score < 0.93 or only["frame_margin"] < 0.08:
+            if best_score < 0.97 or only["frame_margin"] < 0.14:
                 self.last_diagnostics = {
                     "reason": (
                         "Only one clean reveal frame was found and its center "
@@ -2421,8 +2424,12 @@ class AuraReferenceLibrary:
             return None
 
         captured_count = len(usable)
+        # The fast center-only path is reserved for full cutscene
+        # screenshots. User-added isolated star crops keep the dedicated
+        # reference matcher so their different framing is not miscompared.
         has_center_crop_references = any(
             reference.get("center_crop_signatures")
+            and reference.get("center_crop_same_scale")
             for aura in self.auras
             for reference in aura.get("references", [])
         )
