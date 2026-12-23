@@ -961,7 +961,11 @@ class AuraReferenceLibrary:
             best_score, best_index = scored[0]
             next_score = scored[1][0] if len(scored) > 1 else 0.0
             per_frame.append({
-                "winner": best_index,
+                "winner": (
+                    best_index
+                    if best_score >= 0.54 and best_score - next_score >= 0.05
+                    else None
+                ),
                 "score": best_score,
                 "margin": best_score - next_score,
                 "star_points": signature["star_points"],
@@ -1013,11 +1017,11 @@ class AuraReferenceLibrary:
 
         if (
             geometry_votes < minimum_geometry_votes
-            or votes[best_index] < 3
-            or stability < 0.60
-            or mean_score < 0.50
+            or votes[best_index] < max(3, int(math.ceil(len(per_frame) * 0.50)))
+            or stability < 0.62
+            or mean_score < 0.54
             or (len(ranked) > 1 and votes[best_index] <= second_votes)
-            or best_margin < 0.04
+            or best_margin < 0.05
         ):
             return None
 
@@ -1064,193 +1068,46 @@ class AuraReferenceLibrary:
 
 
     def recognize(self, frames: list[np.ndarray]) -> dict | None:
-        """Identify an aura from the color at the fixed center of each frame.
+        """Name ordinary auras only from repeated local visual-reference matches.
 
-        The reveal star is always centered. No location grid, contour matching,
-        geometry detector, or full-screen image comparison is used here.
-        Weak or ambiguous color matches remain unidentified.
+        Center color is supporting evidence, not an identity signal: several
+        auras share similar colors. Chromatic and Virtual: Fatal Error are
+        recognized by their dedicated sequence detectors before this method.
         """
-        if not self.ready or len(frames) < 4:
+        if not self.ready or not isinstance(frames, (list, tuple)):
             return None
 
-        star_references: dict[int, list[dict]] = {}
-        for aura_index, aura in enumerate(self.auras):
-            references = []
-            for reference in aura.get("references", []):
-                kind = str(reference.get("kind") or "").casefold()
-                is_star_crop = (
-                    "star crop" in kind or "star reference" in kind
-                )
-                is_context_star = (
-                    "context" in kind
-                    and reference.get("star_points") is not None
-                )
-                if not (is_star_crop or is_context_star):
-                    continue
-                samples = [
-                    [int(value) for value in color[:3]]
-                    for color in reference.get("center_color_samples") or []
-                    if isinstance(color, (list, tuple)) and len(color) >= 3
-                ]
-                if samples:
-                    references.append({
-                        "samples": samples,
-                        "star_points": reference.get("star_points"),
-                        "requires_star_geometry": is_context_star,
-                    })
-            if references:
-                star_references[aura_index] = references
-
-        per_frame = []
-        for frame in frames:
-            if (
-                not isinstance(frame, np.ndarray) or frame.size == 0
-                or frame.ndim != 3 or frame.shape[2] < 3
-            ):
-                continue
-            observed_samples = _center_color_samples(
-                frame, fractions=(0.025, 0.04, 0.06), center=(0.5, 0.5)
-            )
-            visible_samples = [
-                sample for sample in observed_samples
-                if int(sample[2]) >= 72
-                or (int(sample[1]) >= 65 and int(sample[2]) >= 48)
-            ]
-            if not visible_samples:
-                continue
-
-            observed_points = None
-            if any(
-                reference.get("requires_star_geometry")
-                for references in star_references.values()
-                for reference in references
-            ):
-                observed_points, _observed_hue, _observed_center = (
-                    _detect_star_geometry(frame)
-                )
-
-            scores = {}
-            for aura_index, references in star_references.items():
-                reference_scores = []
-                for reference in references:
-                    reference_points = reference.get("star_points")
-                    requires_geometry = bool(
-                        reference.get("requires_star_geometry")
-                    )
-                    if requires_geometry and (
-                        observed_points is None or reference_points is None
-                    ):
-                        continue
-
-                    similarities = [
-                        _center_color_similarity(observed, expected)
-                        for observed in visible_samples
-                        for expected in reference["samples"]
-                    ]
-                    valid = [
-                        float(score) for score in similarities
-                        if score is not None
-                    ]
-                    if not valid:
-                        continue
-                    color_score = max(valid)
-                    if requires_geometry:
-                        try:
-                            same_geometry = (
-                                abs(int(observed_points) - int(reference_points)) <= 1
-                            )
-                        except (TypeError, ValueError, OverflowError):
-                            same_geometry = False
-                        # A matching color is not enough on its own for a
-                        # full-frame context image; the observed star must
-                        # also have the same radial point count.
-                        reference_scores.append(
-                            0.76 * color_score + 0.24 * float(same_geometry)
-                        )
-                    else:
-                        reference_scores.append(color_score)
-
-                if reference_scores:
-                    scores[aura_index] = max(reference_scores)
-            if not scores:
-                continue
-            if not scores:
-                continue
-
-            ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
-            best_index, best_score = ranked[0]
-            second_score = ranked[1][1] if len(ranked) > 1 else 0.0
-            margin = float(best_score - second_score)
-            per_frame.append({
-                "winner": best_index if best_score >= 0.82 and margin >= 0.06 else None,
-                "margin": margin,
-                "scores": scores,
-                "observed": visible_samples[len(visible_samples) // 2],
-            })
-
-        if len(per_frame) < 4:
-            return None
-        votes: dict[int, int] = {}
-        for item in per_frame:
-            winner = item["winner"]
-            if winner is not None:
-                votes[winner] = votes.get(winner, 0) + 1
-        if not votes:
-            return None
-
-        ranked_auras = sorted(
-            votes,
-            key=lambda index: (
-                votes[index],
-                float(np.mean([item["scores"].get(index, 0.0) for item in per_frame])),
-            ),
-            reverse=True,
-        )
-        best_index = ranked_auras[0]
-        vote_count = votes[best_index]
-        stability = vote_count / len(per_frame)
-        winning_frames = [item for item in per_frame if item["winner"] == best_index]
-        mean_score = float(np.mean([
-            item["scores"].get(best_index, 0.0) for item in winning_frames
-        ]))
-        mean_margin = float(np.mean([item["margin"] for item in winning_frames]))
-        required_votes = max(3, int(math.ceil(len(per_frame) * 0.60)))
-        if (
-            vote_count < required_votes or stability < 0.60
-            or mean_score < 0.86 or mean_margin < 0.08
-        ):
-            return None
-
-        observed_hsv = [
-            int(round(float(value)))
-            for value in np.median(
-                np.asarray([item["observed"] for item in winning_frames], dtype=np.float32),
-                axis=0,
-            )
+        usable = [
+            frame for frame in frames
+            if isinstance(frame, np.ndarray)
+            and frame.size
+            and frame.ndim == 3
+            and frame.shape[2] >= 3
         ]
-        aura = self.auras[best_index]
-        top_matches = []
-        for index in ranked_auras[:3]:
-            average = float(np.mean([
-                item["scores"].get(index, 0.0) for item in per_frame
-            ]))
-            top_matches.append({
-                "name": self.auras[index]["name"],
-                "score": average,
-                "votes": int(votes[index]),
+        if len(usable) < 4:
+            return None
+
+        captured_count = len(usable)
+        maximum_analysis_frames = 24
+        if captured_count > maximum_analysis_frames:
+            indexes = np.linspace(
+                0,
+                captured_count - 1,
+                maximum_analysis_frames,
+                dtype=np.float64,
+            )
+            selected_indexes = sorted({
+                int(round(index)) for index in indexes
             })
-        return {
-            "name": aura["name"],
-            "tier": aura.get("tier"),
-            "rarity": aura.get("rarity"),
-            "recognition_basis": "center_star_color",
-            "confidence": mean_score * stability,
-            "visual_score": mean_score,
-            "stability": stability,
-            "margin": mean_margin,
-            "votes": vote_count,
-            "samples": len(per_frame),
-            "match_position": [50, 50],
-            "observed_hsv": observed_hsv,
-            "top_matches": top_matches,
-        }
+            selected = [usable[index] for index in selected_indexes]
+        else:
+            selected = usable
+
+        result = self._recognize_image_references(selected)
+        if result is None:
+            return None
+
+        result["recognition_basis"] = "local_visual_references"
+        result["analysis_frames"] = len(selected)
+        result["captured_frames"] = captured_count
+        return result

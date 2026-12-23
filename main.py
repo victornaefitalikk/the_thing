@@ -88,6 +88,14 @@ from tools.session_detection import (
     should_scan_for_reveal,
     detect_virtual_fatal_error_center_color,
 )
+
+from tools.roll_detection import (
+    load_roll_button_template as load_roll_button_template_impl,
+    find_roll_button_match as find_roll_button_match_impl,
+    same_candidate_location as same_roll_candidate_location,
+)
+from tools.reveal_detection import analyze_reveal_batch
+
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
     detect_chromatic_center_color,
@@ -1348,25 +1356,8 @@ def capture_window_frame(window_handle, include_color=True):
 
 
 def load_roll_button_template():
-    """Decode the bundled reference image for local screenshot matching."""
-    template_path = BASE_DIR / "assets" / "roll_button_template.jpg.b64"
-    if not template_path.exists():
-        return None
-
-    try:
-        encoded = template_path.read_text(encoding="ascii").strip()
-        image_bytes = base64.b64decode(encoded, validate=True)
-        return cv2.imdecode(
-            np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE
-        )
-    except (OSError, ValueError, cv2.error):
-        return None
-
-
-_ROLL_TEMPLATE_SCALES = (
-    0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40,
-)
-_ROLL_TEMPLATE_VARIANT_CACHE = {}
+    """Load the bundled Roll reference through the dedicated detector."""
+    return load_roll_button_template_impl(BASE_DIR)
 
 
 def find_roll_button_match(
@@ -1375,81 +1366,13 @@ def find_roll_button_match(
     display_scale=1.0,
     return_details=False,
 ):
-    """Find the Roll UI and optionally return the strongest candidate box."""
-    empty_details = {
-        "box": None,
-        "scale": None,
-        "threshold": 0.76,
-        "template_available": bool(
-            isinstance(template, np.ndarray) and template.size
-        ),
-    }
-    if (
-        screen_image is None
-        or not isinstance(screen_image, np.ndarray)
-        or screen_image.size == 0
-        or template is None
-        or not isinstance(template, np.ndarray)
-        or template.size == 0
-    ):
-        if return_details:
-            return False, 0.0, empty_details
-        return False, 0.0
-
-    frame_h, frame_w = screen_image.shape[:2]
-    scale = max(0.01, min(1.0, float(display_scale)))
-    base = template
-    if scale < 1.0:
-        base = cv2.resize(
-            template,
-            (
-                max(1, round(template.shape[1] * scale)),
-                max(1, round(template.shape[0] * scale)),
-            ),
-            interpolation=cv2.INTER_AREA,
-        )
-
-    template_h, template_w = base.shape[:2]
-    best_score = 0.0
-    best_box = None
-    best_match_scale = None
-    for match_scale in _ROLL_TEMPLATE_SCALES:
-        width = max(1, round(template_w * match_scale))
-        height = max(1, round(template_h * match_scale))
-        if width > frame_w or height > frame_h:
-            continue
-        interpolation = cv2.INTER_AREA if match_scale < 1.0 else cv2.INTER_CUBIC
-        scaled = cv2.resize(
-            base, (width, height), interpolation=interpolation
-        )
-        response = cv2.matchTemplate(
-            screen_image, scaled, cv2.TM_CCOEFF_NORMED
-        )
-        _minimum, maximum, _min_location, max_location = cv2.minMaxLoc(response)
-        score = float(maximum)
-        if score > best_score:
-            best_score = score
-            best_match_scale = float(match_scale)
-            best_box = (
-                int(max_location[0]),
-                int(max_location[1]),
-                int(width),
-                int(height),
-            )
-        if best_score >= 0.93:
-            break
-
-    matched = best_score >= 0.76
-    if return_details:
-        details = dict(empty_details)
-        details.update({
-            "box": best_box,
-            "scale": best_match_scale,
-            "score": float(best_score),
-            "display_scale": float(scale),
-        })
-        return matched, best_score, details
-    return matched, best_score
+    """Compatibility wrapper for the standalone Roll detector."""
+    return find_roll_button_match_impl(
+        screen_image,
+        template,
+        display_scale=display_scale,
+        return_details=return_details,
+    )
 
 
 class Card(QFrame):
@@ -4302,9 +4225,6 @@ class JaneWindow(QMainWindow):
         )
         self._last_star_scan_processed_sequence = buffered_records[-1]["sequence"]
 
-        def frame_rgb_for_analysis(record):
-            return _star_scan_record_rgb(record)
-
         search_started_at = self._star_search_phase_started_at
         previous_star_box = self._last_star_cutscene_box
         search_elapsed = (
@@ -4326,198 +4246,15 @@ class JaneWindow(QMainWindow):
                 display_scale=scale,
                 return_details=True,
             )
-            star_hits = []
-            full_frame_capture_hits = []
-            center_candidate_seen = False
-            baseline_transition_seen = False
-            cutscene_obscured_seen = False
-            baseline_hold_started_at = None
-            star_match_debug = None
-            # Normal gameplay/HUD must be obscured before searching for a
-            # reveal star. Roll matching is status evidence only, and the
-            # broad gameplay transition is reserved for the no-star fallback.
-            for index, record in enumerate(buffered_records):
-                obscuration = detect_cutscene_obscuration(record["gray"])
-                if not obscuration.get("detected"):
-                    continue
-
-                cutscene_obscured_seen = True
-                transition = {}
-                if baseline_reference is not None:
-                    transition = detect_reveal_transition(
-                        baseline_reference, record["gray"]
-                    )
-                    if transition.get("detected"):
-                        baseline_transition_seen = True
-                        if baseline_hold_started_at is None:
-                            baseline_hold_started_at = float(
-                                record.get("captured_at") or time.monotonic()
-                            )
-
-                        # Auras without a star still need a broad transition
-                        # before their full-scene reference capture can start.
-                        full_frame_capture_hits.append({
-                            "index": index,
-                            "captured_at": record["captured_at"],
-                            "transition": transition,
-                            "obscuration": obscuration,
-                        })
-
-                # Star matching starts as soon as the obscured backdrop is
-                # present; do not wait for Roll or the broad transition.
-                star_shape = detect_star_cutscene(
-                    record["gray"],
-                    search_phase=search_phase,
-                    previous_box=(
-                        previous_star_box
-                        if search_phase == "approach_wide" else None
-                    ),
-                )
-                if not star_shape.get("detected"):
-                    if (
-                        star_match_debug is None
-                        or float(star_shape.get("template_score") or 0.0)
-                        > float(star_match_debug.get("template_score") or 0.0)
-                    ):
-                        star_match_debug = star_shape
-                    continue
-
-                record_rgb = frame_rgb_for_analysis(record)
-                center_color = (
-                    detect_center_star_color(record_rgb)
-                    if isinstance(record_rgb, np.ndarray) and record_rgb.size
-                    else {}
-                )
-                center_candidate_seen = True
-                star_hits.append({
-                    "index": index,
-                    "captured_at": record["captured_at"],
-                    "shape": star_shape,
-                    "color": center_color,
-                    "transition": transition,
-                    "obscuration": obscuration,
-                })
-
-            star_capture_frames = []
-            star_capture_started_at = None
-            if star_hits:
-                first_index = star_hits[0]["index"]
-                strongest = max(
-                    star_hits,
-                    key=lambda item: (
-                        float(item["shape"].get("template_score") or 0.0)
-                        + 0.10 * float(item["shape"].get("shape_similarity") or 0.0)
-                        + min(
-                            120.0,
-                            max(0.0, float(item["shape"].get("star_contrast") or 0.0)),
-                        ) / 1200.0
-                    ),
-                )
-                shape = strongest["shape"]
-                color = strongest["color"]
-                star_cutscene = {
-                    "detected": True,
-                    "reason": "Star silhouette confirmed after gameplay HUD obscuration",
-                    "trigger_mode": "star_template",
-                    "template": shape.get("template"),
-                    "template_score": float(shape.get("template_score") or 0.0),
-                    "dark_ratio": float(shape.get("dark_ratio") or 0.0),
-                    "background_edge_ratio": float(shape.get("background_edge_ratio") or 0.0),
-                    "star_contrast": float(shape.get("star_contrast") or 0.0),
-                    "shape_similarity": float(shape.get("shape_similarity") or 0.0),
-                    "shape_precision": float(shape.get("shape_precision") or 0.0),
-                    "shape_recall": float(shape.get("shape_recall") or 0.0),
-                    "box": shape.get("box"),
-                    "center_box": color.get("box") if isinstance(color, dict) else None,
-                    "center_rgb": color.get("rgb") if isinstance(color, dict) else None,
-                    "center_hsv": color.get("hsv") if isinstance(color, dict) else None,
-                    "center_coverage": color.get("coverage") if isinstance(color, dict) else None,
-                    "center_contrast": color.get("contrast") if isinstance(color, dict) else None,
-                    "transition": strongest["transition"],
-                    "obscuration": strongest["obscuration"],
-                    "batch_hits": len(star_hits),
-                }
-                star_capture_started_at = star_hits[0]["captured_at"]
-                star_capture_frames = [
-                    {
-                        "captured_at": record["captured_at"],
-                        "color": frame_rgb_for_analysis(record),
-                    }
-                    for record in buffered_records[first_index:]
-                ]
-                star_capture_frames = [
-                    item for item in star_capture_frames
-                    if isinstance(item.get("color"), np.ndarray)
-                    and item["color"].size
-                ]
-            elif full_frame_capture_hits:
-                # Some valid aura cutscenes do not contain a star silhouette.
-                # Start a conservative capture after the same obscuration and
-                # gameplay-transition gates, then let the full-frame matcher
-                # identify the aura from the actual cutscene context.
-                first_hit = full_frame_capture_hits[0]
-                first_index = first_hit["index"]
-                star_cutscene = {
-                    "detected": True,
-                    "reason": (
-                        "Obscured reveal backdrop and scene transition confirmed; "
-                        "using full-frame aura references without requiring a star."
-                    ),
-                    "trigger_mode": "full_frame_context",
-                    "batch_hits": len(full_frame_capture_hits),
-                    "transition": first_hit["transition"],
-                    "obscuration": first_hit["obscuration"],
-                }
-                star_capture_started_at = first_hit["captured_at"]
-                star_capture_frames = [
-                    {
-                        "captured_at": record["captured_at"],
-                        "color": frame_rgb_for_analysis(record),
-                    }
-                    for record in buffered_records[first_index:]
-                ]
-                star_capture_frames = [
-                    item for item in star_capture_frames
-                    if isinstance(item.get("color"), np.ndarray)
-                    and item["color"].size
-                ]
-            else:
-                if baseline_reference is None:
-                    reason = "Building the initial gameplay reference"
-                elif not cutscene_obscured_seen:
-                    reason = "Gameplay background or HUD remains visible"
-                elif not baseline_transition_seen:
-                    reason = "No broad transition from the stable gameplay screen"
-                elif star_match_debug is not None:
-                    reason = str(star_match_debug.get("reason") or "Star silhouette not confirmed")
-                else:
-                    reason = "Waiting for a matching star silhouette"
-                star_cutscene = {
-                    "detected": False,
-                    "reason": reason,
-                    "template_score": (
-                        float(star_match_debug.get("template_score") or 0.0)
-                        if isinstance(star_match_debug, dict) else 0.0
-                    ),
-                    "shape_similarity": (
-                        float(star_match_debug.get("shape_similarity") or 0.0)
-                        if isinstance(star_match_debug, dict) else 0.0
-                    ),
-                    "dark_ratio": (
-                        float(star_match_debug.get("dark_ratio") or 0.0)
-                        if isinstance(star_match_debug, dict) else 0.0
-                    ),
-                    "background_edge_ratio": (
-                        float(star_match_debug.get("background_edge_ratio") or 0.0)
-                        if isinstance(star_match_debug, dict) else 0.0
-                    ),
-                    "box": (
-                        star_match_debug.get("box")
-                        if isinstance(star_match_debug, dict) else None
-                    ),
-                    "trigger_mode": "star_template",
-                }
-
+            reveal_analysis = analyze_reveal_batch(
+                buffered_records,
+                baseline_reference,
+                search_phase=search_phase,
+                previous_box=(
+                    previous_star_box
+                    if search_phase == "approach_wide" else None
+                ),
+            )
             return {
                 "generation": generation,
                 "window_title": window_title,
@@ -4532,9 +4269,7 @@ class JaneWindow(QMainWindow):
                 "baseline_transition_seen": baseline_transition_seen,
                 "cutscene_obscured_seen": cutscene_obscured_seen,
                 "baseline_hold_started_at": baseline_hold_started_at,
-                "baseline_candidate": (
-                    screenshot if not cutscene_obscured_seen else None
-                ),
+                **reveal_analysis,
             }
 
         worker = FunctionWorker(inspect_roll_ui)
@@ -4591,12 +4326,9 @@ class JaneWindow(QMainWindow):
         )
         if should_refresh_baseline:
             baseline_candidate = result.get("baseline_candidate")
-            self._star_scan_baseline_frame = (
-                baseline_candidate
-                if isinstance(baseline_candidate, np.ndarray)
-                else screenshot
-            )
-            self._star_scan_baseline_frozen_at = None
+            if isinstance(baseline_candidate, np.ndarray):
+                self._star_scan_baseline_frame = baseline_candidate
+                self._star_scan_baseline_frozen_at = None
 
         # The Roll template is a status signal, not a prerequisite for
         # recognizing a reveal. The worker has already checked the scene
@@ -4604,8 +4336,19 @@ class JaneWindow(QMainWindow):
         star = result.get("star_cutscene") or {}
         validated_reveal = bool(star.get("detected"))
 
+        roll_box = (result.get("roll_match_debug") or {}).get("box")
+        matched = bool(matched and roll_box is not None)
         if matched:
-            self._roll_match_hits += 1
+            previous_roll_box = getattr(self, "_roll_match_last_box", None)
+            if same_roll_candidate_location(
+                previous_roll_box,
+                roll_box,
+                screenshot.shape[:2],
+            ):
+                self._roll_match_hits += 1
+            else:
+                self._roll_match_hits = 1
+            self._roll_match_last_box = tuple(roll_box)
             self._roll_match_misses = 0
             self._last_roll_ui_frame = screenshot
             if not self._roll_button_visible and self._roll_match_hits >= 2:
@@ -4635,6 +4378,7 @@ class JaneWindow(QMainWindow):
                 return
         else:
             self._roll_match_hits = 0
+            self._roll_match_last_box = None
             self._roll_match_misses += 1
             if self._roll_button_visible and self._star_search_phase_started_at is None:
                 self._star_search_phase_started_at = time.monotonic()
