@@ -376,6 +376,27 @@ class RevealTransitionTests(unittest.TestCase):
         result = detect_star_cutscene(frame_gray)
         self.assertFalse(result["detected"], result)
 
+    def test_center_star_color_detects_multihue_gradient_at_low_luma_contrast(self):
+        frame = np.full((360, 640, 3), (92, 92, 92), dtype=np.uint8)
+        center_x, center_y = 320, 180
+        side = 13
+        left = center_x - side // 2
+        top = center_y - side // 2
+        for column, hue in enumerate(np.linspace(145, 25, side)):
+            color = cv2.cvtColor(
+                np.uint8([[[int(round(hue)), 230, 90]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0]
+            frame[top:top + side, left + column:left + column + 1] = color
+
+        result = detect_center_star_color(frame)
+
+        self.assertTrue(result["detected"], result)
+        self.assertLess(abs(result["contrast"]), 14.0)
+        self.assertGreaterEqual(result["color_contrast"], 20.0)
+        self.assertGreaterEqual(result["hue_span"], 30.0)
+        self.assertTrue(result["gradient_detected"])
+
     def test_center_star_color_accepts_white_opening_star(self):
         frame = np.zeros((360, 640, 3), dtype=np.uint8)
         cv2.circle(frame, (320, 180), 26, (250, 250, 250), -1)
