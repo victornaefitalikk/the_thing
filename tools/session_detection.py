@@ -1757,6 +1757,9 @@ def detect_virtual_fatal_error(
         "final_green_star": False,
         "final_green_background": False,
         "template_score": 0.0,
+        "best_candidate_score": 0.0,
+        "best_candidate_box": None,
+        "best_candidate_template": None,
         "star_box": None,
         "white_reference_white_ratio": 0.0,
         "white_reference_neutral_ratio": 0.0,
@@ -1943,6 +1946,14 @@ def detect_virtual_fatal_error(
                     return_all_candidates=True,
                 ) or []
                 matches.sort(key=lambda item: item[0], reverse=True)
+                if matches and matches[0][0] > float(
+                    result.get("best_candidate_score") or 0.0
+                ):
+                    result["best_candidate_score"] = float(matches[0][0])
+                    result["best_candidate_box"] = [
+                        int(value) for value in matches[0][1]
+                    ]
+                    result["best_candidate_template"] = str(name)
 
                 compatible = []
                 for match_score, match_box in matches:
@@ -1970,9 +1981,9 @@ def detect_virtual_fatal_error(
                         # for a non-clipped strong match, let the independent
                         # full-mask white-pixel check below make the final
                         # decision. Weak or clipped shape matches remain out.
-                        if not silhouette["valid"] and (
-                            silhouette.get("clipped")
-                            or float(match_score) < 0.52
+                        if (
+                            not silhouette["valid"]
+                            and float(match_score) < 0.34
                         ):
                             continue
                     compatible.append((
