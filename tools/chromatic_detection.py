@@ -1261,9 +1261,9 @@ def detect_chromatic_star(
         and hue_span >= 22.0
         and len(hue_sectors) >= 2
         and hue_motion >= 24.0
-        and sequential_hue_steps >= 4
+        and sequential_hue_steps >= 6
         and base_hue_match
-        and len(stable) >= minimum_stable_frames
+        and len(stable) >= max(8, minimum_stable_frames)
     )
     animated = animated or smooth_sweep_animated
     if not animated:
