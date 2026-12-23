@@ -96,7 +96,7 @@ class NonStarRevealTriggerTests(unittest.TestCase):
             roll_button_was_seen=False,
             roll_button_matched=False,
             previous_roll_misses=0,
-            cutscene_obscured_seen=True,
+            cutscene_obscured_hits=2,
         ))
 
     def test_visible_roll_ui_blocks_transition_capture(self):
@@ -105,7 +105,7 @@ class NonStarRevealTriggerTests(unittest.TestCase):
             roll_button_was_seen=True,
             roll_button_matched=True,
             previous_roll_misses=4,
-            cutscene_obscured_seen=True,
+            cutscene_obscured_hits=2,
         ))
 
     def test_transition_cannot_bypass_first_roll_miss(self):
@@ -114,7 +114,7 @@ class NonStarRevealTriggerTests(unittest.TestCase):
             roll_button_was_seen=True,
             roll_button_matched=False,
             previous_roll_misses=0,
-            cutscene_obscured_seen=True,
+            cutscene_obscured_hits=2,
         ))
 
     def test_roll_disappearance_without_obscured_backdrop_does_not_trigger(self):
@@ -123,7 +123,16 @@ class NonStarRevealTriggerTests(unittest.TestCase):
             roll_button_was_seen=True,
             roll_button_matched=False,
             previous_roll_misses=3,
-            cutscene_obscured_seen=False,
+            cutscene_obscured_hits=0,
+        ))
+
+    def test_single_obscured_frame_is_not_enough_for_nonstar_capture(self):
+        self.assertFalse(should_start_nonstar_reveal_capture(
+            transition_hits=1,
+            roll_button_was_seen=True,
+            roll_button_matched=False,
+            previous_roll_misses=2,
+            cutscene_obscured_hits=1,
         ))
 
     def test_roll_disappearance_with_obscured_backdrop_triggers(self):
@@ -132,7 +141,7 @@ class NonStarRevealTriggerTests(unittest.TestCase):
             roll_button_was_seen=True,
             roll_button_matched=False,
             previous_roll_misses=1,
-            cutscene_obscured_seen=True,
+            cutscene_obscured_hits=2,
         ))
 
     def test_confirmed_roll_disappearance_starts_capture_without_star(self):
