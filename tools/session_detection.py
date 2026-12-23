@@ -2599,11 +2599,18 @@ def detect_virtual_fatal_error(
         if item["star_label"] in ("green", "blue", "red", "white")
     ]
     green_samples = [
-        item for item in observation_window
+        item for item in target_window
         if item["star_label"] == "green"
     ]
+    # Report blue seen in the broader observation window so partial captures
+    # can show a provisional phase; keep a separate target-only list for the
+    # actual confirmation flags.
     blue_samples = [
         item for item in observation_window
+        if item["star_label"] == "blue"
+    ]
+    target_blue_samples = [
+        item for item in target_window
         if item["star_label"] == "blue"
     ]
     final_color_samples = [
@@ -2843,7 +2850,7 @@ def detect_virtual_fatal_error(
         "_white_reference": opening_white_reference,
         "final_green_star": bool(len(green_samples) >= 2 and final_color_at_target),
         "green_at_target": bool(len(green_samples) >= 2 and final_color_at_target),
-        "blue_at_target": bool(len(blue_samples) >= 2 and final_color_at_target),
+        "blue_at_target": bool(len(target_blue_samples) >= 2 and final_color_at_target),
         "green_window_samples": len(green_samples),
         "blue_window_samples": len(blue_samples),
         "green_window_ratio": float(final_color_ratio),
