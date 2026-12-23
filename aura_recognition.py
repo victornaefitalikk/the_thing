@@ -526,14 +526,15 @@ def _resize_recognition_frame(
     )
 
 
-_CENTER_CROP_FRACTIONS = (0.24, 0.32, 0.42, 0.52, 0.66, 0.82)
-_CENTER_CROP_CONTEXT_FRACTIONS = (0.24, 0.32, 0.42, 0.52)
-_CENTER_CROP_SIZE = 96
+_CENTER_CROP_QUERY_FRACTIONS = (0.52,)
+_CENTER_CROP_REFERENCE_FRACTIONS = (0.24, 0.32, 0.42, 0.52, 0.66, 0.82)
+_CENTER_CROP_CONTEXT_FRACTIONS = (0.52,)
+_CENTER_CROP_SIZE = 72
 
 
 def _center_crop_signatures(
     image: np.ndarray,
-    fractions: tuple[float, ...] = _CENTER_CROP_FRACTIONS,
+    fractions: tuple[float, ...] = _CENTER_CROP_QUERY_FRACTIONS,
 ) -> list[dict]:
     """Build multi-scale signatures from the exact center of a cutscene."""
     if (
@@ -583,7 +584,7 @@ def _center_crop_similarity(
     second: list[dict] | None,
     same_scale: bool = False,
 ) -> float:
-    """Return the nearest multi-scale center-crop similarity (0–1)."""
+    """Compare fixed center crops using vectorized Lab, gradient and color cues."""
     if not first or not second:
         return 0.0
 
@@ -598,12 +599,34 @@ def _center_crop_similarity(
                 ) > 1e-6
             ):
                 continue
-            pattern_score = _spatial_lab_similarity(
-                left.get("spatial_lab"), right.get("spatial_lab")
+
+            left_grid = left.get("spatial_lab")
+            right_grid = right.get("spatial_lab")
+            if (
+                not isinstance(left_grid, np.ndarray)
+                or not isinstance(right_grid, np.ndarray)
+                or left_grid.shape != right_grid.shape
+            ):
+                continue
+
+            # The crops are already center-aligned. A direct cell comparison
+            # avoids the expensive shifted-grid search used by the old matcher.
+            cell_delta = np.linalg.norm(
+                left_grid.astype(np.float32) - right_grid.astype(np.float32),
+                axis=2,
             )
-            gradient_score = _spatial_gradient_similarity(
-                left.get("gradient_lab"), right.get("gradient_lab")
-            )
+            pattern_score = float(np.exp(-float(np.mean(cell_delta)) / 46.0))
+
+            left_dx = np.diff(left_grid.astype(np.float32), axis=1)
+            right_dx = np.diff(right_grid.astype(np.float32), axis=1)
+            left_dy = np.diff(left_grid.astype(np.float32), axis=0)
+            right_dy = np.diff(right_grid.astype(np.float32), axis=0)
+            gradient_delta = (
+                float(np.mean(np.linalg.norm(left_dx - right_dx, axis=2)))
+                + float(np.mean(np.linalg.norm(left_dy - right_dy, axis=2)))
+            ) * 0.5
+            gradient_score = float(np.exp(-gradient_delta / 42.0))
+
             histogram_score = _hist_similarity(
                 left.get("hist"), right.get("hist")
             )
@@ -619,16 +642,11 @@ def _center_crop_similarity(
             else:
                 palette_score = 0.5
 
-            if pattern_score is None:
-                pattern_score = 0.5
-            if gradient_score is None:
-                gradient_score = 0.5
-
             score = (
-                0.30 * pattern_score
+                0.40 * pattern_score
                 + 0.25 * gradient_score
-                + 0.25 * histogram_score
-                + 0.20 * palette_score
+                + 0.20 * histogram_score
+                + 0.15 * palette_score
             )
             best = max(best, float(score))
     return float(np.clip(best, 0.0, 1.0))
@@ -1375,7 +1393,7 @@ class AuraReferenceLibrary:
                         fractions=(
                             _CENTER_CROP_CONTEXT_FRACTIONS
                             if "context" in reference_kind
-                            else _CENTER_CROP_FRACTIONS
+                            else _CENTER_CROP_REFERENCE_FRACTIONS
                         ),
                     ),
                     "center_crop_same_scale": "context" in reference_kind,
@@ -1896,7 +1914,7 @@ class AuraReferenceLibrary:
         }
 
     def _recognize_center_crops(self, frames: list[np.ndarray]) -> dict | None:
-        """Name an aura by comparing only the cutscene's centered image crops."""
+        """Quickly rank frames by the center crop, ignoring unrelated HUD frames."""
         aura_references = [
             [
                 (
@@ -1911,12 +1929,13 @@ class AuraReferenceLibrary:
         if not any(aura_references):
             return None
 
-        per_frame_scores: list[list[float]] = []
-        frame_winners: list[int] = []
-        for frame in frames:
+        frame_results: list[dict] = []
+        for frame_number, frame in enumerate(frames):
             analysis_frame = _resize_recognition_frame(
                 frame, maximum_dimension=420
             )
+            # One 72px center crop per frame; no shape detection and no
+            # repeated crop-scale comparisons on gameplay/HUD frames.
             query_signatures = _center_crop_signatures(analysis_frame)
             if not query_signatures:
                 continue
@@ -1937,37 +1956,74 @@ class AuraReferenceLibrary:
                 scores.append(float(best_score))
             if not scores:
                 continue
-            per_frame_scores.append(scores)
-            frame_winners.append(int(np.argmax(scores)))
 
-        if len(per_frame_scores) < 2:
+            ranked_scores = sorted(scores, reverse=True)
+            best_score = ranked_scores[0]
+            second_score = ranked_scores[1] if len(ranked_scores) > 1 else 0.0
+            frame_results.append({
+                "frame_number": frame_number,
+                "scores": scores,
+                "best_score": best_score,
+                "frame_margin": best_score - second_score,
+                "winner": (
+                    int(np.argmax(scores))
+                    if best_score - second_score >= 0.015 else None
+                ),
+            })
+
+        if not frame_results:
             self.last_diagnostics = {
-                "reason": "Not enough centered cutscene crops could be compared.",
+                "reason": "No usable center crops could be compared.",
                 "top_matches": [],
-                "frames": len(per_frame_scores),
+                "frames": 0,
+                "frames_dropped": len(frames),
             }
             return None
 
-        frame_count = len(per_frame_scores)
+        # Gameplay/HUD frames normally have a much weaker match to every
+        # saved aura center. Keep only the strongest center-crop candidates.
+        # This is a ranking pass, not a star detector: gradients and unusual
+        # silhouettes are accepted whenever their actual crop matches.
+        strongest_score = max(item["best_score"] for item in frame_results)
+        frame_floor = max(0.58, strongest_score - 0.18)
+        candidates = [
+            item for item in frame_results
+            if item["best_score"] >= frame_floor
+        ]
+        candidates.sort(
+            key=lambda item: (item["best_score"], item["frame_margin"]),
+            reverse=True,
+        )
+        candidates = candidates[:8]
+
+        if not candidates:
+            self.last_diagnostics = {
+                "reason": "No frame's center crop resembled a saved aura reference.",
+                "top_matches": [],
+                "frames": len(frame_results),
+                "frames_dropped": len(frame_results),
+            }
+            return None
+
+        frame_count = len(candidates)
         aggregate = []
         vote_counts = []
         for aura_index in range(len(self.auras)):
             values = sorted(
-                (scores[aura_index] for scores in per_frame_scores),
+                (item["scores"][aura_index] for item in candidates),
                 reverse=True,
             )
-            keep = max(1, int(math.ceil(len(values) * 0.75)))
-            nearest_mean = float(np.mean(values[:keep]))
-            votes = sum(1 for winner in frame_winners if winner == aura_index)
-            # Vote counts are diagnostic only. Identical center crops must
-            # remain tied instead of letting catalog order manufacture a winner.
-            final_score = nearest_mean
-            aggregate.append(final_score)
-            vote_counts.append(votes)
+            # Ignore weaker residual frames, which are usually transition or
+            # visible-gameplay frames surrounding the actual reveal.
+            keep = max(1, int(math.ceil(len(values) * 0.65)))
+            aggregate.append(float(np.mean(values[:keep])))
+            vote_counts.append(sum(
+                1 for item in candidates if item["winner"] == aura_index
+            ))
 
         ranked = sorted(
             range(len(self.auras)),
-            key=lambda index: (aggregate[index], vote_counts[index]),
+            key=lambda index: aggregate[index],
             reverse=True,
         )
         best_index = ranked[0]
@@ -1987,15 +2043,18 @@ class AuraReferenceLibrary:
             }
             for index in ranked[:3]
         ]
+        dropped_frames = max(0, len(frame_results) - frame_count)
 
         if best_score < 0.75:
             self.last_diagnostics = {
                 "reason": (
-                    f"Nearest center crop was {best_score:.1%} similar "
+                    f"Best center-crop match was {best_score:.1%} "
                     "(need 75%)."
                 ),
                 "top_matches": top_matches,
                 "frames": frame_count,
+                "frames_considered": len(frame_results),
+                "frames_dropped": dropped_frames,
                 "score": best_score,
                 "margin": margin,
             }
@@ -2003,21 +2062,45 @@ class AuraReferenceLibrary:
         if len(ranked) > 1 and margin < 0.025:
             self.last_diagnostics = {
                 "reason": (
-                    f"winner led the runner-up by {margin:.1%} "
-                    "(need 2.5% from the center crop)."
+                    f"center crops tied: winner led by {margin:.1%} "
+                    "(need 2.5%)."
                 ),
                 "top_matches": top_matches,
                 "frames": frame_count,
+                "frames_considered": len(frame_results),
+                "frames_dropped": dropped_frames,
                 "score": best_score,
                 "margin": margin,
             }
             return None
+
+        # Two supporting cutscene frames are preferred. A single exceptionally
+        # strong, clearly separated center match can still be accepted because
+        # the capture may contain only one clean reveal frame.
+        if frame_count == 1:
+            only = candidates[0]
+            if best_score < 0.93 or only["frame_margin"] < 0.08:
+                self.last_diagnostics = {
+                    "reason": (
+                        "Only one clean reveal frame was found and its center "
+                        "match was not decisive enough."
+                    ),
+                    "top_matches": top_matches,
+                    "frames": frame_count,
+                    "frames_considered": len(frame_results),
+                    "frames_dropped": dropped_frames,
+                    "score": best_score,
+                    "margin": margin,
+                }
+                return None
 
         aura = self.auras[best_index]
         self.last_diagnostics = {
             "reason": "Nearest center crop reference confirmed.",
             "top_matches": top_matches,
             "frames": frame_count,
+            "frames_considered": len(frame_results),
+            "frames_dropped": dropped_frames,
             "score": best_score,
             "margin": margin,
             "votes": int(vote_counts[best_index]),
@@ -2035,6 +2118,8 @@ class AuraReferenceLibrary:
             "margin": margin,
             "votes": int(vote_counts[best_index]),
             "samples": frame_count,
+            "frames_considered": len(frame_results),
+            "frames_dropped": dropped_frames,
             "star_points": None,
             "center_hsv": None,
             "background_luma": 0.0,
@@ -2336,34 +2421,39 @@ class AuraReferenceLibrary:
             return None
 
         captured_count = len(usable)
-        # Reference matching scales with frame count × catalog size. Eight
-        # evenly spaced cutscene frames preserve temporal consensus while
-        # avoiding a costly 24-frame pass over every aura/reference.
-        maximum_analysis_frames = 8
-        if captured_count > maximum_analysis_frames:
-            indexes = np.linspace(
-                0,
-                captured_count - 1,
-                maximum_analysis_frames,
-                dtype=np.float64,
-            )
-            selected_indexes = sorted({
-                int(round(index)) for index in indexes
-            })
-            selected = [usable[index] for index in selected_indexes]
-        else:
-            selected = usable
-
         has_center_crop_references = any(
             reference.get("center_crop_signatures")
             for aura in self.auras
             for reference in aura.get("references", [])
         )
-        result = (
-            self._recognize_center_crops(selected)
-            if has_center_crop_references
-            else self._recognize_image_references(selected)
-        )
+
+        if has_center_crop_references:
+            # Use up to 24 actual capture frames so brief reveals aren't lost
+            # among HUD/gameplay pre-roll. The center matcher filters them.
+            maximum_center_frames = 24
+            if len(usable) > maximum_center_frames:
+                indexes = np.linspace(
+                    0, len(usable) - 1, maximum_center_frames,
+                    dtype=np.float64,
+                )
+                selected = [usable[int(round(index))] for index in indexes]
+            else:
+                selected = usable
+            result = self._recognize_center_crops(selected)
+        else:
+            maximum_analysis_frames = 8
+            if captured_count > maximum_analysis_frames:
+                indexes = np.linspace(
+                    0, captured_count - 1, maximum_analysis_frames,
+                    dtype=np.float64,
+                )
+                selected_indexes = sorted({
+                    int(round(index)) for index in indexes
+                })
+                selected = [usable[index] for index in selected_indexes]
+            else:
+                selected = usable
+            result = self._recognize_image_references(selected)
         if result is None:
             return None
 
