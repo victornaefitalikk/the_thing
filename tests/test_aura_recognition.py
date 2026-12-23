@@ -51,7 +51,10 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         library.auras = [
             {
                 "name": f"Aura {index}",
-                "references": [{"coarse": 1.0 - index * 0.001}],
+                "references": [{
+                    "kind": "cutscene full-frame context",
+                    "coarse": 1.0 - index * 0.001,
+                }],
             }
             for index in range(24)
         ]
@@ -82,7 +85,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         ]
         result = library._recognize_image_references(frames)
 
-        self.assertEqual(len(scored_names), 24)
+        self.assertEqual(len(scored_names), 24 * 4)
         self.assertIn("Aura 23", scored_names)
         self.assertEqual(result["name"], "Aura 23")
         self.assertEqual(result["votes"], 4)
