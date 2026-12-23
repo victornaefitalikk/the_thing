@@ -12,6 +12,8 @@ from aura_recognition import (
     _center_star_background_histograms,
     _context_tile_histograms,
     _context_tiles_similarity,
+    _center_gradient_signature,
+    _center_gradient_similarity,
     _hist_similarity,
     _hsv_histogram,
     _recognition_worker_count,
@@ -153,6 +155,92 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertEqual(result["name"], "Aura 0")
         self.assertLess(len(scored_names), 24 * 4)
 
+
+    def test_center_gradient_signature_detects_a_multihue_star(self):
+        frame = np.full((240, 240, 3), (92, 92, 92), dtype=np.uint8)
+        side = 72
+        cx = cy = 120
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 33 if index % 2 == 0 else 15
+            points.append([
+                round(cx + radius * np.cos(angle)),
+                round(cy + radius * np.sin(angle)),
+            ])
+        mask = np.zeros((side, side), dtype=np.uint8)
+        local_points = np.asarray([
+            [p[0] - (cx - side // 2), p[1] - (cy - side // 2)]
+            for p in points
+        ], dtype=np.int32)
+        cv2.fillPoly(mask, [local_points], 1)
+        left, top = cx - side // 2, cy - side // 2
+        for x in range(side):
+            hue = int(round(np.interp(x, [0, side - 1], [145, 25])))
+            color = cv2.cvtColor(
+                np.uint8([[[hue, 230, 90]]]),
+                cv2.COLOR_HSV2RGB,
+            )[0, 0]
+            column = frame[top:top + side, left + x]
+            column[mask[:, x] > 0] = color
+
+        signature = _center_gradient_signature(frame)
+
+        self.assertIsNotNone(signature)
+        self.assertGreater(signature["strength"], 12.0)
+        self.assertGreater(signature["coverage"], 0.035)
+        self.assertIsNotNone(signature["center_hsv"])
+
+    def test_center_gradient_signature_distinguishes_reversed_gradient(self):
+        first = np.full((240, 240, 3), (30, 28, 36), dtype=np.uint8)
+        second = first.copy()
+        for x in range(86, 154):
+            amount = (x - 86) / 67.0
+            first_color = (
+                int(35 + 215 * amount), 30, int(245 - 210 * amount)
+            )
+            second_color = (
+                int(250 - 210 * amount), 30, int(35 + 215 * amount)
+            )
+            first[86:154, x] = first_color
+            second[86:154, x] = second_color
+
+        a = _center_gradient_signature(first)
+        b = _center_gradient_signature(second)
+
+        self.assertIsNotNone(a)
+        self.assertIsNotNone(b)
+        self.assertGreater(_center_gradient_similarity(a, a), 0.98)
+        self.assertLess(_center_gradient_similarity(a, b), 0.78)
+
+    def test_center_gradient_similarity_tolerates_global_glow_changes(self):
+        frame = np.full((240, 240, 3), (30, 25, 38), dtype=np.uint8)
+        for x in range(86, 154):
+            amount = (x - 86) / 67.0
+            frame[86:154, x] = (
+                int(35 + 215 * amount),
+                28,
+                int(245 - 210 * amount),
+            )
+        brighter = np.clip(
+            frame.astype(np.float32) * 0.72 + 34.0, 0, 255
+        ).astype(np.uint8)
+
+        a = _center_gradient_signature(frame)
+        b = _center_gradient_signature(brighter)
+
+        self.assertIsNotNone(a)
+        self.assertIsNotNone(b)
+        self.assertGreater(_center_gradient_similarity(a, b), 0.72)
+
+    def test_frame_signature_reduces_4k_frames_before_feature_extraction(self):
+        library = object.__new__(AuraReferenceLibrary)
+        frame = np.full((2160, 3840, 3), (40, 60, 100), dtype=np.uint8)
+        signature = library._frame_signature(frame)
+        self.assertEqual(signature["spatial_lab"].shape, (4, 4, 3))
+        self.assertEqual(len(signature["crops"]), 3)
+        self.assertIn("center_gradient", signature)
+        self.assertIsNotNone(signature["center_gradient"])
 
     def test_spatial_signature_distinguishes_reversed_color_gradients(self):
         left_to_right = np.zeros((160, 160, 3), dtype=np.uint8)
