@@ -4294,42 +4294,38 @@ class JaneWindow(QMainWindow):
             cutscene_obscured_seen = False
             baseline_hold_started_at = None
             star_match_debug = None
-            # The Roll template is deliberately not used as a reveal gate.
-            # A candidate still needs an obscured frame, a scene transition
-            # from the stable gameplay baseline, and either a real star
-            # silhouette or a later full-frame aura-reference match.
+            # Normal gameplay/HUD must be obscured before searching for a
+            # reveal star. Roll matching is status evidence only, and the
+            # broad gameplay transition is reserved for the no-star fallback.
             for index, record in enumerate(buffered_records):
                 obscuration = detect_cutscene_obscuration(record["gray"])
                 if not obscuration.get("detected"):
                     continue
 
                 cutscene_obscured_seen = True
-                if baseline_reference is None:
-                    continue
-
-                transition = detect_reveal_transition(
-                    baseline_reference, record["gray"]
-                )
-                if not transition.get("detected"):
-                    continue
-
-                baseline_transition_seen = True
-                if baseline_hold_started_at is None:
-                    baseline_hold_started_at = float(
-                        record.get("captured_at") or time.monotonic()
+                transition = {}
+                if baseline_reference is not None:
+                    transition = detect_reveal_transition(
+                        baseline_reference, record["gray"]
                     )
+                    if transition.get("detected"):
+                        baseline_transition_seen = True
+                        if baseline_hold_started_at is None:
+                            baseline_hold_started_at = float(
+                                record.get("captured_at") or time.monotonic()
+                            )
 
-                # Full-frame cutscene references must also work for auras
-                # whose reveal has no star at all. Keep every obscured,
-                # transitioned frame as a possible full-scene capture start;
-                # the reference matcher makes the final aura decision later.
-                full_frame_capture_hits.append({
-                    "index": index,
-                    "captured_at": record["captured_at"],
-                    "transition": transition,
-                    "obscuration": obscuration,
-                })
+                        # Auras without a star still need a broad transition
+                        # before their full-scene reference capture can start.
+                        full_frame_capture_hits.append({
+                            "index": index,
+                            "captured_at": record["captured_at"],
+                            "transition": transition,
+                            "obscuration": obscuration,
+                        })
 
+                # Star matching starts as soon as the obscured backdrop is
+                # present; do not wait for Roll or the broad transition.
                 star_shape = detect_star_cutscene(
                     record["gray"],
                     search_phase=search_phase,
@@ -4382,7 +4378,7 @@ class JaneWindow(QMainWindow):
                 color = strongest["color"]
                 star_cutscene = {
                     "detected": True,
-                    "reason": "Star silhouette and obscured reveal backdrop confirmed after a scene transition",
+                    "reason": "Star silhouette confirmed after gameplay HUD obscuration",
                     "trigger_mode": "star_template",
                     "template": shape.get("template"),
                     "template_score": float(shape.get("template_score") or 0.0),
@@ -4520,13 +4516,11 @@ class JaneWindow(QMainWindow):
         confidence = float(result["confidence"])
         window_title = result.get("window_title") or "Roblox"
 
-        # Keep a stable normal-gameplay reference. The candidate-frame worker
-        # now rejects any buffered frame where the Roll control is still seen.
-        transition_seen = bool(result.get("cutscene_obscured_seen"))
-        center_candidate_seen = bool(
-            result.get("center_candidate_seen")
-            and result.get("cutscene_obscured_seen")
-        )
+        # Freeze the stable gameplay baseline during a real transition or
+        # as soon as an obscured star candidate is seen; never replace it
+        # with the reveal frame itself.
+        transition_seen = bool(result.get("baseline_transition_seen"))
+        center_candidate_seen = bool(result.get("center_candidate_seen"))
         if (
             (transition_seen or center_candidate_seen)
             and self._star_scan_baseline_frozen_at is None
@@ -4535,7 +4529,10 @@ class JaneWindow(QMainWindow):
                 result.get("baseline_hold_started_at") or time.monotonic()
             )
         should_refresh_baseline = (
-            self._star_scan_baseline_frame is None
+            (
+                self._star_scan_baseline_frame is None
+                and not center_candidate_seen
+            )
             or should_refresh_star_scan_baseline(
                 transition_seen=transition_seen,
                 center_candidate_seen=center_candidate_seen,
