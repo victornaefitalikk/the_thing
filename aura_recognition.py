@@ -142,6 +142,54 @@ def _spatial_lab_similarity(
     return _best_aligned_pattern_similarity(first, second)
 
 
+def _best_aligned_gradient_similarity(
+    first: np.ndarray,
+    second: np.ndarray,
+    minimum_gradient: float = 2.0,
+) -> float:
+    """Compare local Lab gradient vectors by direction, not raw magnitude."""
+    height, width = first.shape[:2]
+    best = 0.0
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            first_y0, first_y1 = max(0, dy), min(height, height + dy)
+            first_x0, first_x1 = max(0, dx), min(width, width + dx)
+            second_y0, second_y1 = max(0, -dy), min(height, height - dy)
+            second_x0, second_x1 = max(0, -dx), min(width, width - dx)
+            if first_y1 <= first_y0 or first_x1 <= first_x0:
+                continue
+
+            left = first[first_y0:first_y1, first_x0:first_x1].reshape(-1, 3)
+            right = second[second_y0:second_y1, second_x0:second_x1].reshape(-1, 3)
+            left_magnitude = np.linalg.norm(left, axis=1)
+            right_magnitude = np.linalg.norm(right, axis=1)
+            left_active = left_magnitude >= minimum_gradient
+            right_active = right_magnitude >= minimum_gradient
+            shared = left_active & right_active
+            one_sided = left_active ^ right_active
+
+            edge_scores = []
+            if np.any(shared):
+                cosine = np.sum(left[shared] * right[shared], axis=1) / (
+                    left_magnitude[shared] * right_magnitude[shared]
+                )
+                edge_scores.extend(
+                    np.clip((cosine + 1.0) / 2.0, 0.0, 1.0).tolist()
+                )
+            # A transition present in only one image is evidence of a
+            # different gradient structure, but soft glow can fade edges.
+            if np.any(one_sided):
+                edge_scores.extend([0.20] * int(np.count_nonzero(one_sided)))
+
+            if not edge_scores:
+                score = 0.5
+            else:
+                score = float(np.mean(edge_scores))
+            coverage = (left.shape[0] * left.shape[1]) / float(height * width)
+            best = max(best, score * (0.85 + 0.15 * coverage))
+    return float(np.clip(best, 0.0, 1.0))
+
+
 def _spatial_gradient_similarity(
     first: np.ndarray | None,
     second: np.ndarray | None,
@@ -166,12 +214,10 @@ def _spatial_gradient_similarity(
     first_vertical = np.diff(first_float, axis=0)
     second_vertical = np.diff(second_float, axis=0)
 
-    # Keep horizontal and vertical transitions separate. Their arrays have
-    # different dimensions and must not be flattened into an artificial grid.
-    horizontal_score = _best_aligned_pattern_similarity(
+    horizontal_score = _best_aligned_gradient_similarity(
         first_horizontal, second_horizontal
     )
-    vertical_score = _best_aligned_pattern_similarity(
+    vertical_score = _best_aligned_gradient_similarity(
         first_vertical, second_vertical
     )
     return float((horizontal_score + vertical_score) / 2.0)
