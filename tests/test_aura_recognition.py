@@ -112,6 +112,88 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertEqual(result["verification_basis"], "center_crop_nearest")
         self.assertGreaterEqual(result["visual_score"], 0.85)
 
+    def test_center_match_discards_gameplay_hud_frames_before_voting(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library_dir = root / "library"
+            library_dir.mkdir()
+
+            def make_reference(reverse):
+                image = np.full((450, 800, 3), (12, 14, 24), dtype=np.uint8)
+                for x in range(300, 501):
+                    amount = (x - 300) / 200.0
+                    if reverse:
+                        amount = 1.0 - amount
+                    color = (
+                        int(25 + 220 * amount),
+                        int(30 + 18 * amount),
+                        int(238 - 215 * amount),
+                    )
+                    image[125:326, x] = color
+                return image
+
+            entries = []
+            for name, reverse in (
+                ("Gradient Aura", False),
+                ("Reverse Gradient Aura", True),
+            ):
+                filename = name.replace(" ", "_") + ".png"
+                image = make_reference(reverse)
+                self.assertTrue(cv2.imwrite(
+                    str(library_dir / filename),
+                    cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
+                ))
+                entries.append({
+                    "name": name,
+                    "slug": name.lower().replace(" ", "-"),
+                    "tier": "10M",
+                    "images": [{
+                        "file": filename,
+                        "kind": "cutscene full-frame context",
+                    }],
+                })
+
+            (library_dir / "catalog.json").write_text(
+                json.dumps({
+                    "schema_version": 7,
+                    "local_only": True,
+                    "aura_count": len(entries),
+                    "image_count": len(entries),
+                    "auras": entries,
+                }),
+                encoding="utf-8",
+            )
+            rng = np.random.default_rng(20261223)
+            gameplay = [
+                rng.integers(0, 255, (450, 800, 3), dtype=np.uint8)
+                for _ in range(8)
+            ]
+            # Include obvious HUD-like bars and a center reticle in the
+            # gameplay frames; these should not enter the aura vote.
+            for frame in gameplay:
+                cv2.rectangle(frame, (30, 20), (220, 45), (245, 245, 245), -1)
+                cv2.line(frame, (395, 220), (405, 230), (255, 255, 255), 2)
+                cv2.line(frame, (405, 220), (395, 230), (255, 255, 255), 2)
+
+            reveal = make_reference(False)
+            reveal_frames = [reveal.copy() for _ in range(4)]
+            library = AuraReferenceLibrary(library_dir)
+            result = library.recognize(gameplay + reveal_frames)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Gradient Aura")
+        self.assertEqual(result["frames_considered"], 12)
+        self.assertLess(result["frames_dropped"], 8)
+        self.assertGreaterEqual(result["visual_score"], 0.75)
+
+    def test_center_crop_query_uses_only_one_scale(self):
+        from aura_recognition import _center_crop_signatures
+
+        frame = np.full((450, 800, 3), (20, 30, 40), dtype=np.uint8)
+        signatures = _center_crop_signatures(frame)
+        self.assertEqual(len(signatures), 1)
+        self.assertEqual(signatures[0]["spatial_lab"].shape, (4, 4, 3))
+
     def test_color_similarity_alone_never_assigns_an_aura_name(self):
         library = self.make_library()
         frames = [
