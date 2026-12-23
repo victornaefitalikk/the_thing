@@ -3,7 +3,12 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from aura_recognition import AuraReferenceLibrary
+from aura_recognition import (
+    AuraReferenceLibrary,
+    _center_star_background_histograms,
+    _hist_similarity,
+    _recognition_worker_count,
+)
 
 
 class AuraRecognitionPipelineTests(unittest.TestCase):
@@ -137,6 +142,74 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["name"], "Aura 0")
         self.assertLess(len(scored_names), 24 * 4)
+
+
+    def test_star_and_immediate_background_colours_are_compared_separately(self):
+        green_backdrop = np.full((160, 160, 3), (0, 180, 0), dtype=np.uint8)
+        blue_backdrop = np.full((160, 160, 3), (0, 0, 180), dtype=np.uint8)
+        for frame in (green_backdrop, blue_backdrop):
+            frame[55:105, 55:105] = (230, 20, 20)
+
+        green_star, green_ring = _center_star_background_histograms(
+            green_backdrop
+        )
+        blue_star, blue_ring = _center_star_background_histograms(
+            blue_backdrop
+        )
+
+        self.assertGreater(_hist_similarity(green_star, blue_star), 0.99)
+        self.assertLess(
+            _hist_similarity(green_ring, blue_ring),
+            _hist_similarity(green_star, blue_star) - 0.25,
+        )
+
+    def test_background_ring_colour_changes_the_reference_score(self):
+        histogram = np.full((24, 8), 1.0 / (24 * 8), dtype=np.float32)
+        frame = np.full((160, 160, 3), (0, 180, 0), dtype=np.uint8)
+        frame[55:105, 55:105] = (230, 20, 20)
+        other_backdrop = np.full((160, 160, 3), (0, 0, 180), dtype=np.uint8)
+        other_backdrop[55:105, 55:105] = (230, 20, 20)
+        star_hist, ring_hist = _center_star_background_histograms(frame)
+        _other_star_hist, other_ring_hist = (
+            _center_star_background_histograms(other_backdrop)
+        )
+
+        signature = {
+            "crops": [{"hist": histogram}],
+            "star_hist": star_hist,
+            "background_ring_hist": ring_hist,
+            "background_luma": 100.0,
+            "background_saturation": 180.0,
+            "star_hue": 0.0,
+        }
+        base_reference = {
+            "hist": histogram,
+            "star_hist": star_hist,
+            "background_ring_hist": ring_hist,
+            "background_luma": 100.0,
+            "background_saturation": 180.0,
+            "dominant_hue": 0.0,
+        }
+        mismatched_reference = {
+            **base_reference,
+            "background_ring_hist": other_ring_hist,
+        }
+        library = object.__new__(AuraReferenceLibrary)
+
+        matching_score = library._coarse_reference_score(
+            signature, base_reference
+        )
+        mismatched_score = library._coarse_reference_score(
+            signature, mismatched_reference
+        )
+        self.assertGreater(matching_score, mismatched_score + 0.04)
+
+    def test_recognition_uses_multiple_cpu_workers_but_caps_concurrency(self):
+        from unittest.mock import patch
+
+        with patch("aura_recognition.os.cpu_count", return_value=16):
+            self.assertEqual(_recognition_worker_count(12), 6)
+            self.assertEqual(_recognition_worker_count(3), 3)
 
     def test_full_frame_context_match_does_not_require_star_geometry(self):
         library = object.__new__(AuraReferenceLibrary)
