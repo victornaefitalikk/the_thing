@@ -927,6 +927,7 @@ def detect_chromatic_star(
                     frame,
                     variant["crop"],
                     variant["feature"],
+                    search_full_frame=True,
                     return_all_candidates=True,
                 ) or []
                 match = choose_valid_silhouette(
