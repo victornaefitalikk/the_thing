@@ -312,6 +312,7 @@ def recognize_chromatic_or_library(
         ),
         "_virtual_fatal_error_diagnostics": virtual_debug,
         "_cutscene_reference_diagnostics": cutscene_diagnostics,
+        "_aura_match_diagnostics": getattr(library, "last_diagnostics", None),
     }
 
 
@@ -5513,6 +5514,7 @@ class JaneWindow(QMainWindow):
         self.publish_detection_debug_result(result)
         chromatic_debug = result.get("_chromatic_diagnostics")
         cutscene_debug = result.get("_cutscene_reference_diagnostics")
+        aura_match_debug = result.get("_aura_match_diagnostics")
         if result.get("_virtual_fatal_error_candidate"):
             self.set_detection_debug_status(
                 "White opening star found · still provisional; waiting about 6 seconds for blue/green."
@@ -5528,7 +5530,15 @@ class JaneWindow(QMainWindow):
             )
             return
 
-        if not result.get("name") and chromatic_debug:
+        if (
+            not result.get("name")
+            and chromatic_debug
+            and (
+                chromatic_debug.get("chromatic_candidate")
+                or chromatic_debug.get("candidate")
+                or chromatic_debug.get("detected")
+            )
+        ):
             initial_count = len(self._virtual_fatal_error_initial_frames)
             buffered_count = len(self._virtual_fatal_error_frames)
             has_more_reveal_frames = buffered_count > initial_count
@@ -5553,7 +5563,16 @@ class JaneWindow(QMainWindow):
         self._virtual_fatal_error_frames = []
 
         virtual_debug = result.get("_virtual_fatal_error_diagnostics")
-        if not result.get("name") and virtual_debug:
+        if (
+            not result.get("name")
+            and virtual_debug
+            and (
+                virtual_debug.get("candidate")
+                or virtual_debug.get("white_start")
+                or virtual_debug.get("late_start")
+                or virtual_debug.get("detected")
+            )
+        ):
             vfe_summary = (
                 "Virtual: Fatal Error not confirmed · "
                 + str(virtual_debug.get("reason", "sequence incomplete"))
@@ -5565,7 +5584,11 @@ class JaneWindow(QMainWindow):
                 + f"White-to-color RGB shift: "
                 + f"{round(float(virtual_debug.get('white_to_green_rgb_shift') or 0.0))}"
             )
-            if chromatic_debug:
+            if chromatic_debug and (
+                chromatic_debug.get("chromatic_candidate")
+                or chromatic_debug.get("candidate")
+                or chromatic_debug.get("detected")
+            ):
                 vfe_summary += (
                     "\nChromatic check: "
                     + str(chromatic_debug.get("reason", "not confirmed"))
@@ -5582,7 +5605,11 @@ class JaneWindow(QMainWindow):
             self._virtual_fatal_error_initial_frames = []
             return
         if not result.get("name"):
-            if chromatic_debug:
+            if chromatic_debug and (
+                chromatic_debug.get("chromatic_candidate")
+                or chromatic_debug.get("candidate")
+                or chromatic_debug.get("detected")
+            ):
                 reason = chromatic_debug.get("reason", "Chromatic check failed")
                 color_frames = int(
                     chromatic_debug.get("center_color_samples")
@@ -5618,6 +5645,38 @@ class JaneWindow(QMainWindow):
                     f"RGB trail: {rgb_trace_text or 'unavailable'}"
                 )
                 self.set_monitor_status("Chromatic check · " + reason)
+            elif aura_match_debug:
+                top_matches = aura_match_debug.get("top_matches") or []
+                top_text = " | ".join(
+                    f"{item.get('name', '?')} {round(float(item.get('score') or 0.0) * 100)}%"
+                    + (
+                        f" ({int(item.get('votes') or 0)} votes)"
+                        if int(item.get("votes") or 0) else
+                        f" ({int(item.get('top_frames') or 0)} top frames)"
+                    )
+                    for item in top_matches[:3]
+                )
+                reason = str(
+                    aura_match_debug.get(
+                        "reason",
+                        "No local aura reference passed the confirmation checks.",
+                    )
+                )
+                score = aura_match_debug.get("score")
+                margin = aura_match_debug.get("margin")
+                metrics = []
+                if score is not None:
+                    metrics.append(f"score {float(score) * 100:.1f}%")
+                if margin is not None:
+                    metrics.append(f"lead {float(margin) * 100:.1f} points")
+                if aura_match_debug.get("frames") is not None:
+                    metrics.append(f"{int(aura_match_debug.get('frames') or 0)} frames")
+                self.aura_result_label.setText(
+                    "Aura not confirmed · " + reason
+                    + f"\nBest candidates: {top_text or 'none'}"
+                    + (f"\n{ ' · '.join(metrics) }" if metrics else "")
+                )
+                self.set_monitor_status("Aura match rejected · " + reason[:70])
             elif cutscene_debug:
                 top_matches = cutscene_debug.get("top_matches") or []
                 top_text = " | ".join(
