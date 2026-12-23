@@ -85,6 +85,65 @@ class StarDetectionTests(unittest.TestCase):
         self.assertEqual(result["star_points"], 8)
         self.assertEqual(result["eight_point_votes"], 4)
 
+    def test_center_star_geometry_detects_eight_ray_star(self):
+        from tools.star_detection import detect_center_star_shape
+
+        frame = np.full((450, 800), 12, dtype=np.uint8)
+        center = (400, 225)
+        points = []
+        for index in range(16):
+            angle = -math.pi / 2 + index * math.pi / 8
+            radius = 34 if index % 2 == 0 else 12
+            points.append([
+                round(center[0] + radius * math.cos(angle)),
+                round(center[1] + radius * math.sin(angle)),
+            ])
+        cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], 235)
+
+        result = detect_center_star_shape(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["radial_points"], 8)
+        self.assertEqual(result["center"], (400.0, 225.0))
+
+    def test_center_star_geometry_rejects_microphone_glyph(self):
+        from tools.star_detection import detect_center_star_shape
+
+        frame = np.full((450, 800), 12, dtype=np.uint8)
+        roi_side = 90
+        microphone = np.zeros((roi_side, roi_side), dtype=np.uint8)
+        cv2.rectangle(microphone, (26, 12), (46, 36), 235, -1)
+        cv2.circle(microphone, (36, 12), 10, 235, -1)
+        cv2.circle(microphone, (36, 36), 10, 235, -1)
+        cradle = np.asarray([
+            [20, 25], [20, 38], [24, 46], [30, 50],
+            [36, 52], [42, 50], [48, 46], [52, 38], [52, 25],
+        ], dtype=np.int32)
+        cv2.polylines(microphone, [cradle], False, 235, 4)
+        cv2.line(microphone, (36, 52), (36, 70), 235, 4)
+        cv2.line(microphone, (25, 72), (47, 72), 235, 4)
+        frame[180 - 45:180 + 45, 400 - 45:400 + 45] = microphone
+
+        result = detect_center_star_shape(frame)
+        self.assertFalse(result["detected"], result)
+
+    def test_center_star_geometry_ignores_off_center_star(self):
+        from tools.star_detection import detect_center_star_shape
+
+        frame = np.full((450, 800), 12, dtype=np.uint8)
+        points = []
+        center = (510, 225)
+        for index in range(16):
+            angle = -math.pi / 2 + index * math.pi / 8
+            radius = 30 if index % 2 == 0 else 10
+            points.append([
+                round(center[0] + radius * math.cos(angle)),
+                round(center[1] + radius * math.sin(angle)),
+            ])
+        cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], 235)
+
+        result = detect_center_star_shape(frame)
+        self.assertFalse(result["detected"], result)
+
     def test_off_center_shape_is_not_accepted(self):
         frame = make_star(
             8, (245, 245, 245), (22, 22, 22), center=(710, 225)

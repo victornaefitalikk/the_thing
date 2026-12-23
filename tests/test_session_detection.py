@@ -297,104 +297,74 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreater(result["center_changed_ratio"], 0.20)
         self.assertGreater(result["hud_changed_ratio"], 0.06)
 
-    def test_sol_reference_star_is_accepted_by_the_reveal_shape_gate(self):
-        from tools.chromatic_detection import _load_sol_star_template
-        from tools.session_detection import _load_cutscene_star_templates
+    @staticmethod
+    def _make_centered_reveal_star(background=12, radius=30, frame_size=(360, 640)):
+        frame = np.full(frame_size, background, dtype=np.uint8)
+        center_x, center_y = frame_size[1] // 2, frame_size[0] // 2
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            point_radius = radius if index % 2 == 0 else radius * 0.34
+            points.append([
+                round(center_x + point_radius * np.cos(angle)),
+                round(center_y + point_radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], 235)
+        return frame
 
-        template = _load_sol_star_template()
-        self.assertIsNotNone(template)
-        self.assertTrue(
-            any(name == "Sol" for name, _image in _load_cutscene_star_templates())
+    def test_center_radial_star_is_accepted_without_roll_button(self):
+        frame = self._make_centered_reveal_star(
+            background=12, radius=25
         )
-
-        frame = np.full((360, 640), 12, dtype=np.uint8)
-        box = (282, 142, 76, 76)
-        star = cv2.resize(template, (76, 76), interpolation=cv2.INTER_AREA)
-        frame[box[1]:box[1] + box[3], box[0]:box[0] + box[2]] = star
-
-        with patch(
-            "tools.session_detection._load_cutscene_star_templates",
-            return_value=(("Sol", template),),
-        ), patch(
-            "tools.chromatic_detection._match_star",
-            return_value=[(0.99, box)],
-        ):
-            result = detect_star_cutscene(frame)
-
-        self.assertTrue(result["detected"], result)
-        self.assertEqual(result["template"], "Sol")
-        self.assertEqual(result["radial_points"], result["expected_radial_points"])
-        self.assertLessEqual(result["ray_count_delta"], 1)
-
-    def test_microphone_icon_is_rejected_even_with_perfect_template_score(self):
-        from tools.chromatic_detection import _load_sol_star_template
-
-        template = _load_sol_star_template()
-        self.assertIsNotNone(template)
-
-        frame = np.full((360, 640), 12, dtype=np.uint8)
-        box = (256, 116, 128, 128)
-        microphone = np.zeros((128, 128), dtype=np.uint8)
-
-        # Filled microphone capsule, cradle, stem, and base. It is centered
-        # and high-contrast on a dark field to isolate the silhouette test.
-        cv2.rectangle(microphone, (52, 20), (76, 62), 255, -1)
-        cv2.circle(microphone, (64, 20), 12, 255, -1)
-        cv2.circle(microphone, (64, 62), 12, 255, -1)
-        cradle = np.asarray([
-            [40, 48], [40, 64], [43, 75], [51, 82],
-            [64, 86], [77, 82], [85, 75], [88, 64], [88, 48],
-        ], dtype=np.int32)
-        cv2.polylines(
-            microphone, [cradle], False, 255, 7, lineType=cv2.LINE_AA
-        )
-        cv2.line(microphone, (64, 85), (64, 105), 255, 7)
-        cv2.line(microphone, (48, 107), (80, 107), 255, 7)
-        frame[box[1]:box[1] + box[3], box[0]:box[0] + box[2]] = microphone
-
-        with patch(
-            "tools.session_detection._load_cutscene_star_templates",
-            return_value=(("Sol", template),),
-        ), patch(
-            "tools.chromatic_detection._match_star",
-            return_value=[(0.99, box)],
-        ):
-            result = detect_star_cutscene(frame)
-
-        self.assertFalse(result["detected"], result)
-        self.assertFalse(result.get("detected"), result)
-
-    def test_star_cutscene_without_roll_button_uses_star_and_backdrop(self):
-        from tools.chromatic_detection import (
-            _default_template_path,
-            _extract_star_crop,
-        )
-        template_path = _default_template_path()
-        self.assertIsNotNone(template_path)
-        template_image = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
-        self.assertIsNotNone(template_image)
-        star_crop = _extract_star_crop(template_image)
-        self.assertIsNotNone(star_crop)
-
-        frame = np.full((720, 1280), 145, dtype=np.uint8)
-        target_height = 86
-        target_width = max(
-            24,
-            round(star_crop.shape[1] * target_height / star_crop.shape[0]),
-        )
-        star = cv2.resize(
-            star_crop,
-            (target_width, target_height),
-            interpolation=cv2.INTER_AREA,
-        )
-        # Deliberately offset and keep the star below the old 18% scale floor.
-        left, top = 810, 140
-        frame[top:top + target_height, left:left + target_width] = star
-
         result = detect_star_cutscene(frame)
         self.assertTrue(result["detected"], result)
-        self.assertGreaterEqual(result["template_score"], 0.36)
-        self.assertLess(result["box"][3] / frame.shape[0], 0.18)
+        self.assertEqual(result["template"], "center_radial_8")
+        self.assertEqual(result["radial_points"], 8)
+        self.assertEqual(result["center_roi_box"], (284, 144, 72, 72))
+
+    def test_microphone_icon_is_rejected_inside_the_center_roi(self):
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        microphone = np.zeros((72, 72), dtype=np.uint8)
+        cv2.rectangle(microphone, (21, 10), (43, 36), 235, -1)
+        cv2.circle(microphone, (32, 10), 11, 235, -1)
+        cv2.circle(microphone, (32, 36), 11, 235, -1)
+        cradle = np.asarray([
+            [16, 25], [16, 39], [20, 47], [26, 51],
+            [32, 53], [38, 51], [44, 47], [48, 39], [48, 25],
+        ], dtype=np.int32)
+        cv2.polylines(microphone, [cradle], False, 235, 4)
+        cv2.line(microphone, (32, 53), (32, 66), 235, 4)
+        cv2.line(microphone, (22, 68), (42, 68), 235, 4)
+        frame[144:216, 284:356] = microphone
+
+        result = detect_star_cutscene(frame)
+        self.assertFalse(result["detected"], result)
+        self.assertEqual(result["center_roi_box"], (284, 144, 72, 72))
+
+    def test_off_center_star_is_ignored_by_center_only_detector(self):
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        center_x, center_y = 440, 180
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 25 if index % 2 == 0 else 9
+            points.append([
+                round(center_x + radius * np.cos(angle)),
+                round(center_y + radius * np.sin(angle)),
+            ])
+        cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], 235)
+
+        result = detect_star_cutscene(frame)
+        self.assertFalse(result["detected"], result)
+
+    def test_star_cutscene_without_roll_button_uses_centered_star_and_backdrop(self):
+        frame = self._make_centered_reveal_star(
+            background=145, radius=42, frame_size=(720, 1280)
+        )
+        result = detect_star_cutscene(frame)
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["radial_points"], 8)
+        self.assertTrue(result["center_roi_box"][0] < 640 < result["center_roi_box"][0] + result["center_roi_box"][2])
 
     def test_star_outside_center_square_is_still_found_by_full_frame_search(self):
         from tools.chromatic_detection import _load_sol_star_template
@@ -422,39 +392,14 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertEqual(result["template"], "Sol")
         self.assertEqual(result["radial_points"], 8)
 
-    def test_tiny_offset_star_is_found_without_roll_button(self):
-        from tools.chromatic_detection import (
-            _default_template_path,
-            _extract_star_crop,
+    def test_tiny_center_star_is_found_without_roll_button(self):
+        frame = self._make_centered_reveal_star(
+            background=18, radius=16, frame_size=(720, 1280)
         )
-
-        template_path = _default_template_path()
-        self.assertIsNotNone(template_path)
-        template_image = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
-        self.assertIsNotNone(template_image)
-        star_crop = _extract_star_crop(template_image)
-        self.assertIsNotNone(star_crop)
-
-        frame = np.full((720, 1280), 18, dtype=np.uint8)
-        # 32px is below the old 6% normal-search floor (43px at this height).
-        target_height = 32
-        target_width = max(
-            24,
-            round(star_crop.shape[1] * target_height / star_crop.shape[0]),
-        )
-        star = cv2.resize(
-            star_crop,
-            (target_width, target_height),
-            interpolation=cv2.INTER_AREA,
-        )
-        left, top = 905, 210
-        frame[top:top + target_height, left:left + target_width] = star
-
-        # No Roll-button event is simulated: this is the normal initial phase.
         result = detect_star_cutscene(frame, search_phase="normal")
         self.assertTrue(result["detected"], result)
-        self.assertGreaterEqual(result["template_score"], 0.36)
-        self.assertLess(result["box"][3] / frame.shape[0], 0.06)
+        self.assertEqual(result["radial_points"], 8)
+        self.assertLessEqual(result["box"][3], 33)
 
     def test_virtual_fatal_error_reference_video_triggers_cutscene_gate(self):
         from pathlib import Path
