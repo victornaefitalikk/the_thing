@@ -28,6 +28,33 @@ def _record_rgb(record: dict) -> np.ndarray | None:
     return None
 
 
+def same_star_candidate_location(previous_box, current_box, frame_shape) -> bool:
+    """Check that a one-frame star candidate persists at the same screen location."""
+    if (
+        not isinstance(previous_box, (tuple, list)) or len(previous_box) != 4
+        or not isinstance(current_box, (tuple, list)) or len(current_box) != 4
+        or not isinstance(frame_shape, (tuple, list)) or len(frame_shape) < 2
+    ):
+        return False
+    try:
+        px, py, pw, ph = (float(value) for value in previous_box)
+        cx, cy, cw, ch = (float(value) for value in current_box)
+        frame_h, frame_w = float(frame_shape[0]), float(frame_shape[1])
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if min(pw, ph, cw, ch, frame_h, frame_w) <= 0:
+        return False
+    center_a = (px + pw / 2.0, py + ph / 2.0)
+    center_b = (cx + cw / 2.0, cy + ch / 2.0)
+    distance = math.hypot(
+        (center_a[0] - center_b[0]) / frame_w,
+        (center_a[1] - center_b[1]) / frame_h,
+    )
+    area_a, area_b = pw * ph, cw * ch
+    area_ratio = max(area_a, area_b) / max(1.0, min(area_a, area_b))
+    return bool(distance <= 0.055 and area_ratio <= 8.0)
+
+
 def _same_star_location(first: dict, second: dict, frame_shape) -> bool:
     first_box = first.get("shape", {}).get("box")
     second_box = second.get("shape", {}).get("box")

@@ -94,7 +94,10 @@ from tools.roll_detection import (
     find_roll_button_match as find_roll_button_match_impl,
     same_candidate_location as same_roll_candidate_location,
 )
-from tools.reveal_detection import analyze_reveal_batch
+from tools.reveal_detection import (
+    analyze_reveal_batch,
+    same_star_candidate_location,
+)
 
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
@@ -4419,7 +4422,18 @@ class JaneWindow(QMainWindow):
 
         if star.get("box") is not None and self._star_search_phase_started_at is None:
             self._star_search_phase_started_at = time.monotonic()
+        previous_star_box = self._last_star_cutscene_box
         if star.get("detected") and star.get("box") is not None:
+            if (
+                star.get("candidate_only")
+                and self._star_cutscene_streak
+                and not same_star_candidate_location(
+                    previous_star_box,
+                    star["box"],
+                    screenshot.shape[:2],
+                )
+            ):
+                self._star_cutscene_streak = 0
             self._last_star_cutscene_box = tuple(star["box"])
 
         if star.get("detected"):

@@ -71,6 +71,16 @@ class RevealDetectionTests(unittest.TestCase):
         self.assertEqual(result["star_cutscene"]["trigger_mode"], "full_frame_context")
         self.assertEqual(result["star_cutscene"]["batch_hits"], 3)
 
+    def test_star_candidate_requires_same_location_between_scan_cycles(self):
+        from tools.reveal_detection import same_star_candidate_location
+
+        self.assertTrue(same_star_candidate_location(
+            (310, 165, 40, 40), (312, 166, 44, 44), (360, 640)
+        ))
+        self.assertFalse(same_star_candidate_location(
+            (310, 165, 40, 40), (80, 80, 40, 40), (360, 640)
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
