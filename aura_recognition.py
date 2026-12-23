@@ -526,6 +526,100 @@ def _resize_recognition_frame(
     )
 
 
+_CENTER_CROP_FRACTIONS = (0.30, 0.40, 0.52, 0.66, 0.82)
+_CENTER_CROP_SIZE = 96
+
+
+def _center_crop_signatures(image: np.ndarray) -> list[dict]:
+    """Build multi-scale signatures from the exact center of a cutscene."""
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim != 3
+        or image.shape[2] < 3
+    ):
+        return []
+
+    height, width = image.shape[:2]
+    minimum_side = min(height, width)
+    if minimum_side < 8:
+        return []
+
+    center_x, center_y = width // 2, height // 2
+    signatures = []
+    for fraction in _CENTER_CROP_FRACTIONS:
+        side = max(8, min(minimum_side, int(round(minimum_side * fraction))))
+        half = side // 2
+        x0 = max(0, center_x - half)
+        y0 = max(0, center_y - half)
+        x1 = min(width, x0 + side)
+        y1 = min(height, y0 + side)
+        patch = image[y0:y1, x0:x1, :3]
+        if patch.size == 0:
+            continue
+        patch = cv2.resize(
+            patch,
+            (_CENTER_CROP_SIZE, _CENTER_CROP_SIZE),
+            interpolation=cv2.INTER_AREA,
+        )
+        lab = cv2.cvtColor(patch, cv2.COLOR_RGB2LAB).astype(np.float32)
+        spatial_lab = _spatial_lab_signature(patch, grid_size=8)
+        signatures.append({
+            "spatial_lab": spatial_lab,
+            "gradient_lab": spatial_lab,
+            "hist": _hsv_histogram(patch),
+            "mean_lab": np.mean(lab, axis=(0, 1)),
+        })
+    return signatures
+
+
+def _center_crop_similarity(
+    first: list[dict] | None,
+    second: list[dict] | None,
+) -> float:
+    """Return the nearest multi-scale center-crop similarity (0–1)."""
+    if not first or not second:
+        return 0.0
+
+    best = 0.0
+    for left in first:
+        for right in second:
+            pattern_score = _spatial_lab_similarity(
+                left.get("spatial_lab"), right.get("spatial_lab")
+            )
+            gradient_score = _spatial_gradient_similarity(
+                left.get("gradient_lab"), right.get("gradient_lab")
+            )
+            histogram_score = _hist_similarity(
+                left.get("hist"), right.get("hist")
+            )
+            left_mean = np.asarray(
+                left.get("mean_lab"), dtype=np.float32
+            ).reshape(-1)
+            right_mean = np.asarray(
+                right.get("mean_lab"), dtype=np.float32
+            ).reshape(-1)
+            if left_mean.shape == (3,) and right_mean.shape == (3,):
+                palette_distance = float(np.linalg.norm(left_mean - right_mean))
+                palette_score = float(np.exp(-palette_distance / 82.0))
+            else:
+                palette_score = 0.5
+
+            if pattern_score is None:
+                pattern_score = 0.5
+            if gradient_score is None:
+                gradient_score = 0.5
+
+            score = (
+                0.30 * pattern_score
+                + 0.25 * gradient_score
+                + 0.25 * histogram_score
+                + 0.20 * palette_score
+            )
+            best = max(best, float(score))
+    return float(np.clip(best, 0.0, 1.0))
+
+
 def _orb_descriptors(image: np.ndarray):
     if image is None or image.size == 0:
         return None
@@ -1262,6 +1356,7 @@ class AuraReferenceLibrary:
                     "hist": reference_histogram,
                     "star_hist": reference_star_histogram,
                     "center_gradient": reference_center_gradient,
+                    "center_crop_signatures": _center_crop_signatures(image),
                     "background_ring_hist": reference_background_ring_histogram,
                     "context_hist": (
                         reference_histogram
@@ -1778,6 +1873,144 @@ class AuraReferenceLibrary:
             ],
         }
 
+    def _recognize_center_crops(self, frames: list[np.ndarray]) -> dict | None:
+        """Name an aura by comparing only the cutscene's centered image crops."""
+        aura_references = [
+            [
+                reference.get("center_crop_signatures")
+                for reference in aura.get("references", [])
+                if reference.get("center_crop_signatures")
+            ]
+            for aura in self.auras
+        ]
+        if not any(aura_references):
+            return None
+
+        per_frame_scores: list[list[float]] = []
+        frame_winners: list[int] = []
+        for frame in frames:
+            analysis_frame = _resize_recognition_frame(
+                frame, maximum_dimension=420
+            )
+            query_signatures = _center_crop_signatures(analysis_frame)
+            if not query_signatures:
+                continue
+
+            scores = []
+            for references in aura_references:
+                best_score = max(
+                    (
+                        _center_crop_similarity(query_signatures, reference)
+                        for reference in references
+                    ),
+                    default=0.0,
+                )
+                scores.append(float(best_score))
+            if not scores:
+                continue
+            per_frame_scores.append(scores)
+            frame_winners.append(int(np.argmax(scores)))
+
+        if len(per_frame_scores) < 2:
+            self.last_diagnostics = {
+                "reason": "Not enough centered cutscene crops could be compared.",
+                "top_matches": [],
+                "frames": len(per_frame_scores),
+            }
+            return None
+
+        frame_count = len(per_frame_scores)
+        aggregate = []
+        vote_counts = []
+        for aura_index in range(len(self.auras)):
+            values = sorted(
+                (scores[aura_index] for scores in per_frame_scores),
+                reverse=True,
+            )
+            keep = max(1, int(math.ceil(len(values) * 0.75)))
+            nearest_mean = float(np.mean(values[:keep]))
+            votes = sum(1 for winner in frame_winners if winner == aura_index)
+            final_score = 0.85 * nearest_mean + 0.15 * (votes / frame_count)
+            aggregate.append(final_score)
+            vote_counts.append(votes)
+
+        ranked = sorted(
+            range(len(self.auras)),
+            key=lambda index: (aggregate[index], vote_counts[index]),
+            reverse=True,
+        )
+        best_index = ranked[0]
+        best_score = float(aggregate[best_index])
+        second_score = (
+            float(aggregate[ranked[1]]) if len(ranked) > 1 else 0.0
+        )
+        margin = best_score - second_score
+        stability = vote_counts[best_index] / frame_count
+
+        top_matches = [
+            {
+                "name": self.auras[index]["name"],
+                "score": float(aggregate[index]),
+                "votes": int(vote_counts[index]),
+                "top_frames": int(vote_counts[index]),
+            }
+            for index in ranked[:3]
+        ]
+
+        if best_score < 0.70:
+            self.last_diagnostics = {
+                "reason": (
+                    f"Nearest center crop was {best_score:.1%} similar "
+                    "(need 70%)."
+                ),
+                "top_matches": top_matches,
+                "frames": frame_count,
+                "score": best_score,
+                "margin": margin,
+            }
+            return None
+        if len(ranked) > 1 and margin < 0.025:
+            self.last_diagnostics = {
+                "reason": (
+                    f"winner led the runner-up by {margin:.1%} "
+                    "(need 2.5% from the center crop)."
+                ),
+                "top_matches": top_matches,
+                "frames": frame_count,
+                "score": best_score,
+                "margin": margin,
+            }
+            return None
+
+        aura = self.auras[best_index]
+        self.last_diagnostics = {
+            "reason": "Nearest center crop reference confirmed.",
+            "top_matches": top_matches,
+            "frames": frame_count,
+            "score": best_score,
+            "margin": margin,
+            "votes": int(vote_counts[best_index]),
+            "stability": stability,
+        }
+        return {
+            "name": aura["name"],
+            "tier": aura.get("tier"),
+            "rarity": aura.get("rarity"),
+            "recognition_basis": "center_star_color",
+            "verification_basis": "center_crop_nearest",
+            "confidence": best_score,
+            "visual_score": best_score,
+            "stability": stability,
+            "margin": margin,
+            "votes": int(vote_counts[best_index]),
+            "samples": frame_count,
+            "star_points": None,
+            "center_hsv": None,
+            "background_luma": 0.0,
+            "match_position": [50, 50],
+            "top_matches": top_matches,
+        }
+
     def _recognize_image_references(self, frames: list[np.ndarray]) -> dict | None:
         self.last_diagnostics = {
             "reason": "At least four usable reveal frames are required.",
@@ -2090,7 +2323,16 @@ class AuraReferenceLibrary:
         else:
             selected = usable
 
-        result = self._recognize_image_references(selected)
+        has_center_crop_references = any(
+            reference.get("center_crop_signatures")
+            for aura in self.auras
+            for reference in aura.get("references", [])
+        )
+        result = (
+            self._recognize_center_crops(selected)
+            if has_center_crop_references
+            else self._recognize_image_references(selected)
+        )
         if result is None:
             return None
 
