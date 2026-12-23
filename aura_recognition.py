@@ -77,11 +77,58 @@ def _spatial_lab_signature(
     ).mean(axis=(1, 3))
 
 
+def _channel_pattern_similarity(
+    first: np.ndarray,
+    second: np.ndarray,
+    minimum_variation: float = 1.0,
+) -> float:
+    """Compare the spatial pattern per channel, ignoring global brightness/contrast."""
+    similarities = []
+    for channel in range(first.shape[2]):
+        left = first[:, :, channel].astype(np.float32).reshape(-1)
+        right = second[:, :, channel].astype(np.float32).reshape(-1)
+        left -= float(np.mean(left))
+        right -= float(np.mean(right))
+        left_norm = float(np.linalg.norm(left))
+        right_norm = float(np.linalg.norm(right))
+        if left_norm < minimum_variation and right_norm < minimum_variation:
+            continue
+        if left_norm < minimum_variation or right_norm < minimum_variation:
+            similarities.append(0.0)
+            continue
+        correlation = float(np.dot(left, right) / (left_norm * right_norm))
+        similarities.append(float(np.clip((correlation + 1.0) / 2.0, 0.0, 1.0)))
+    return float(np.mean(similarities)) if similarities else 0.5
+
+
+def _best_aligned_pattern_similarity(
+    first: np.ndarray,
+    second: np.ndarray,
+) -> float:
+    """Allow a one-cell reveal shift without allowing a reversed gradient to match."""
+    height, width = first.shape[:2]
+    best = 0.0
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            first_y0, first_y1 = max(0, dy), min(height, height + dy)
+            first_x0, first_x1 = max(0, dx), min(width, width + dx)
+            second_y0, second_y1 = max(0, -dy), min(height, height - dy)
+            second_x0, second_x1 = max(0, -dx), min(width, width - dx)
+            if first_y1 - first_y0 < 2 or first_x1 - first_x0 < 2:
+                continue
+            left = first[first_y0:first_y1, first_x0:first_x1]
+            right = second[second_y0:second_y1, second_x0:second_x1]
+            score = _channel_pattern_similarity(left, right)
+            coverage = (left.shape[0] * left.shape[1]) / float(height * width)
+            best = max(best, score * (0.85 + 0.15 * coverage))
+    return float(np.clip(best, 0.0, 1.0))
+
+
 def _spatial_lab_similarity(
     first: np.ndarray | None,
     second: np.ndarray | None,
 ) -> float | None:
-    """Compare matching image regions in Lab, including saturation and brightness."""
+    """Compare where the gradient colors sit, tolerant of global tint and glow changes."""
     if first is None or second is None:
         return None
     if (
@@ -92,18 +139,14 @@ def _spatial_lab_similarity(
         or first.shape[2] != 3
     ):
         return None
-    distances = np.linalg.norm(
-        first.astype(np.float32) - second.astype(np.float32),
-        axis=2,
-    )
-    return float(np.exp(-float(np.mean(distances)) / 48.0))
+    return _best_aligned_pattern_similarity(first, second)
 
 
 def _spatial_gradient_similarity(
     first: np.ndarray | None,
     second: np.ndarray | None,
 ) -> float | None:
-    """Compare the direction and strength of broad color transitions."""
+    """Compare gradient direction and shape without requiring identical intensity."""
     if first is None or second is None:
         return None
     if (
@@ -116,22 +159,26 @@ def _spatial_gradient_similarity(
     ):
         return None
 
+    first_float = first.astype(np.float32)
+    second_float = second.astype(np.float32)
     first_gradients = np.concatenate(
         (
-            np.diff(first.astype(np.float32), axis=1).reshape(-1, 3),
-            np.diff(first.astype(np.float32), axis=0).reshape(-1, 3),
+            np.diff(first_float, axis=1),
+            np.diff(first_float, axis=0),
         ),
         axis=0,
     )
     second_gradients = np.concatenate(
         (
-            np.diff(second.astype(np.float32), axis=1).reshape(-1, 3),
-            np.diff(second.astype(np.float32), axis=0).reshape(-1, 3),
+            np.diff(second_float, axis=1),
+            np.diff(second_float, axis=0),
         ),
         axis=0,
     )
-    distances = np.linalg.norm(first_gradients - second_gradients, axis=1)
-    return float(np.exp(-float(np.mean(distances)) / 36.0))
+    return _best_aligned_pattern_similarity(
+        first_gradients,
+        second_gradients,
+    )
 
 
 def _center_star_background_histograms(
