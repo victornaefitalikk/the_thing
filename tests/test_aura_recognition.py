@@ -227,7 +227,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertGreater(_context_tiles_similarity(first_tiles, first_tiles), 0.99)
         self.assertLess(_context_tiles_similarity(first_tiles, swapped_tiles), 0.70)
 
-    def test_full_screenshot_context_disambiguates_shared_center_stars(self):
+    def test_full_screenshot_context_rejects_ambiguous_shared_center_stars(self):
         with tempfile.TemporaryDirectory() as temporary:
             library_dir = Path(temporary) / "library"
             library_dir.mkdir()
@@ -324,8 +324,8 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
             library = AuraReferenceLibrary(library_dir)
             result = library.recognize([query_rgb.copy() for _ in range(6)])
 
-        self.assertIsNotNone(result, getattr(library, "last_diagnostics", {}))
-        self.assertEqual(result["name"], "Background Violet")
+        self.assertIsNone(result)
+        self.assertIn("sequence score led the runner-up", library.last_diagnostics["reason"])
 
     def test_star_and_immediate_background_colours_are_compared_separately(self):
         green_backdrop = np.full((160, 160, 3), (0, 180, 0), dtype=np.uint8)
@@ -463,15 +463,15 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         for index in range(8):
             if index < 5:
                 winner = 0
-                top = [(0, 0.62), (1, 0.53)]
-                margin = 0.09
+                top = [(0, 0.65), (1, 0.52)]
+                margin = 0.13
             else:
                 winner = None
-                top = [(1, 0.53), (0, 0.52)]
-                margin = 0.01
+                top = [(1, 0.52), (0, 0.50)]
+                margin = 0.02
             frame_results.append({
                 "winner": winner,
-                "score": 0.62 if winner == 0 else 0.53,
+                "score": 0.65 if winner == 0 else 0.52,
                 "margin": margin,
                 "star_points": None,
                 "center_hsv": None,
