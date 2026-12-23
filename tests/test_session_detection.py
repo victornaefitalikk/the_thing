@@ -382,12 +382,31 @@ class RevealTransitionTests(unittest.TestCase):
         side = 13
         left = center_x - side // 2
         top = center_y - side // 2
-        for column, hue in enumerate(np.linspace(145, 25, side)):
+
+        # Draw a small eight-ray star that occupies only part of the center
+        # ROI. Its hues sweep through red/purple/blue while its brightness
+        # stays close to the grey backdrop.
+        points = []
+        for index in range(16):
+            angle = -np.pi / 2 + index * np.pi / 8
+            radius = 5.8 if index % 2 == 0 else 2.6
+            points.append([
+                round(side / 2 + radius * np.cos(angle)),
+                round(side / 2 + radius * np.sin(angle)),
+            ])
+        mask = np.zeros((side, side), dtype=np.uint8)
+        cv2.fillPoly(mask, [np.asarray(points, dtype=np.int32)], 1)
+        for column in range(side):
+            hue = int(round(np.interp(column, [0, side - 1], [145, 25])))
             color = cv2.cvtColor(
-                np.uint8([[[int(round(hue)), 230, 90]]]),
+                np.uint8([[[hue, 230, 90]]]),
                 cv2.COLOR_HSV2RGB,
             )[0, 0]
-            frame[top:top + side, left + column:left + column + 1] = color
+            frame[top:top + side, left + column] = np.where(
+                mask[:, column, None] > 0,
+                color,
+                frame[top:top + side, left + column],
+            )
 
         result = detect_center_star_color(frame)
 
@@ -396,6 +415,7 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["color_contrast"], 20.0)
         self.assertGreaterEqual(result["hue_span"], 30.0)
         self.assertTrue(result["gradient_detected"])
+        self.assertLess(result["coverage"], 0.65)
 
     def test_center_star_color_accepts_white_opening_star(self):
         frame = np.zeros((360, 640, 3), dtype=np.uint8)
