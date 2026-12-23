@@ -670,7 +670,6 @@ def detect_star_cutscene(
 
 
 
-
 def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     """Validate the matched patch as the actual star silhouette, not just edges."""
     result = {
@@ -889,7 +888,6 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         "radial_points": int(radial_points),
     })
     return result
-
 
 
 def detect_matrix_overdrive(

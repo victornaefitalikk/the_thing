@@ -685,14 +685,20 @@ def icon(name: str) -> QIcon:
 
 
 def find_roblox_window():
-    """Return (window_handle, title) for a visible Roblox game window."""
+    """Return (window_handle, title) for a visible Roblox Player window.
+
+    Roblox can change the visible title across client versions. Prefer the
+    Player process executable when available, with title matching as a fallback.
+    """
     if sys.platform != "win32":
         return None, None
 
     try:
         from ctypes import wintypes
 
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32, _gdi32 = _get_win32_apis()
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
         user32.IsWindowVisible.restype = wintypes.BOOL
         user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
@@ -701,6 +707,60 @@ def find_roblox_window():
             wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
         ]
         user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+        ]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
+        ]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+        kernel32.OpenProcess.argtypes = [
+            wintypes.DWORD, wintypes.BOOL, wintypes.DWORD
+        ]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD)
+        ]
+        kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        process_cache = {}
+
+        def is_roblox_player(hwnd):
+            process_id = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+            pid = int(process_id.value)
+            if pid <= 0:
+                return False
+            if pid in process_cache:
+                return process_cache[pid]
+
+            process_handle = kernel32.OpenProcess(0x1000, False, pid)
+            if not process_handle:
+                process_cache[pid] = False
+                return False
+            try:
+                image_path = ctypes.create_unicode_buffer(32768)
+                path_length = wintypes.DWORD(len(image_path))
+                success = kernel32.QueryFullProcessImageNameW(
+                    process_handle, 0, image_path, ctypes.byref(path_length)
+                )
+                if not success:
+                    process_cache[pid] = False
+                    return False
+                executable = image_path.value.replace("/", chr(92)).rsplit(
+                    chr(92), 1
+                )[-1].casefold()
+                process_cache[pid] = executable in {
+                    "robloxplayerbeta.exe", "robloxplayer.exe"
+                }
+                return process_cache[pid]
+            finally:
+                kernel32.CloseHandle(process_handle)
 
         matches = []
         enum_windows_proc = ctypes.WINFUNCTYPE(
@@ -712,25 +772,50 @@ def find_roblox_window():
                 return True
 
             title_length = user32.GetWindowTextLengthW(hwnd)
-            if title_length <= 0:
-                return True
-
             title_buffer = ctypes.create_unicode_buffer(title_length + 1)
-            user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
+            if title_length > 0:
+                user32.GetWindowTextW(hwnd, title_buffer, len(title_buffer))
             title = title_buffer.value.strip()
             lowered = title.casefold()
 
-            if "roblox" in lowered and "studio" not in lowered:
+            title_match = "roblox" in lowered and "studio" not in lowered
+            process_match = is_roblox_player(hwnd)
+            if process_match or title_match:
+                rect = wintypes.RECT()
+                if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    return True
+                width = max(0, int(rect.right) - int(rect.left))
+                height = max(0, int(rect.bottom) - int(rect.top))
+                area = width * height
+                if width < 240 or height < 180:
+                    return True
                 handle = getattr(hwnd, "value", hwnd)
-                matches.append((int(handle), title))
-
+                # A titled Roblox game window outranks titleless utility
+                # windows from the same Player process. Among equally ranked
+                # candidates, prefer the largest visible game surface.
+                priority = (
+                    0 if process_match and title
+                    else 1 if process_match
+                    else 2
+                )
+                matches.append((
+                    priority,
+                    -area,
+                    int(handle),
+                    title or "Roblox",
+                ))
             return True
 
         callback = enum_windows_proc(visit_window)
         user32.EnumWindows(callback, 0)
-        return matches[0] if matches else (None, None)
+        if not matches:
+            return None, None
+        matches.sort(key=lambda item: (item[0], item[1]))
+        _priority, _negative_area, handle, title = matches[0]
+        return handle, title
     except (AttributeError, OSError, TypeError, ValueError):
         return None, None
+
 
 def get_window_rect(window_handle):
     if sys.platform != "win32" or not window_handle:
@@ -1284,30 +1369,54 @@ _ROLL_TEMPLATE_SCALES = (
 _ROLL_TEMPLATE_VARIANT_CACHE = {}
 
 
-def find_roll_button_match(screen_image, template):
-    """Find the Roll UI image at a few common Roblox UI scale factors."""
-    if screen_image is None or template is None:
+def find_roll_button_match(screen_image, template, display_scale=1.0):
+    """Find the Roll UI using the original multi-scale template matcher."""
+    if (
+        screen_image is None
+        or not isinstance(screen_image, np.ndarray)
+        or screen_image.size == 0
+        or template is None
+        or not isinstance(template, np.ndarray)
+        or template.size == 0
+    ):
         return False, 0.0
 
     frame_h, frame_w = screen_image.shape[:2]
-    template_h, template_w = template.shape[:2]
-    best_score = 0.0
+    scale = max(0.01, min(1.0, float(display_scale)))
+    base = template
+    if scale < 1.0:
+        base = cv2.resize(
+            template,
+            (
+                max(1, round(template.shape[1] * scale)),
+                max(1, round(template.shape[0] * scale)),
+            ),
+            interpolation=cv2.INTER_AREA,
+        )
 
-    for scale in (0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40):
-        width = max(1, round(template_w * scale))
-        height = max(1, round(template_h * scale))
+    template_h, template_w = base.shape[:2]
+    best_score = 0.0
+    for match_scale in (
+        0.75, 0.90, 1.05, 1.20, 1.40, 1.60, 1.80, 2.00, 2.20, 2.40,
+    ):
+        width = max(1, round(template_w * match_scale))
+        height = max(1, round(template_h * match_scale))
         if width > frame_w or height > frame_h:
             continue
-
-        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
-        scaled = cv2.resize(template, (width, height), interpolation=interpolation)
-        result = cv2.matchTemplate(
+        interpolation = cv2.INTER_AREA if match_scale < 1.0 else cv2.INTER_CUBIC
+        scaled = cv2.resize(
+            base, (width, height), interpolation=interpolation
+        )
+        response = cv2.matchTemplate(
             screen_image, scaled, cv2.TM_CCOEFF_NORMED
         )
-        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(result)
+        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(response)
         best_score = max(best_score, float(maximum))
+        if best_score >= 0.93:
+            break
 
     return best_score >= 0.76, best_score
+
 
 class Card(QFrame):
     def __init__(self, parent=None):
@@ -2890,8 +2999,6 @@ class JaneWindow(QMainWindow):
         # still available when the slower template detector finishes a scan.
         self._star_scan_frame_buffer = deque(maxlen=80)
         self._star_scan_capture_sequence = 0
-        # Keep only the newest native-resolution gray frame for Roll matching.
-        self._latest_roll_scan_frame = None
         self._last_star_scan_processed_sequence = 0
         self._aura_reveal_frames = []
         self._aura_reveal_frame_times = []
@@ -4082,7 +4189,7 @@ class JaneWindow(QMainWindow):
             )
 
     def capture_star_scan_frame(self):
-        """Capture a small grayscale/RGB pre-roll using the proven window-capture path."""
+        """Request one pre-roll frame without blocking the Qt UI thread."""
         if (
             not self.monitoring_active
             or self._aura_reveal_pending
@@ -4100,57 +4207,7 @@ class JaneWindow(QMainWindow):
         if not window_handle:
             return
 
-        # Use the same QScreen/PrintWindow capture path that the earlier
-        # working Roll detector used. The DXGI background path can skip a
-        # frame when it considers the latest desktop-duplication frame stale.
-        gray, color, _source, _minimized = capture_window_frame(
-            window_handle,
-            include_color=True,
-        )
-        if gray is None or color is None:
-            return
-
-        # Preserve the native-resolution frame for Roll matching before the
-        # smaller pre-roll copy is made for star and biome processing.
-        roll_gray = gray
-        height, width = gray.shape[:2]
-        display_scale = min(1.0, 560.0 / max(width, height))
-        if display_scale < 1.0:
-            gray = cv2.resize(
-                gray,
-                (
-                    max(1, round(width * display_scale)),
-                    max(1, round(height * display_scale)),
-                ),
-                interpolation=cv2.INTER_AREA,
-            )
-
-        color_height, color_width = color.shape[:2]
-        color_scale = min(1.0, 960.0 / max(color_width, color_height))
-        if color_scale < 1.0:
-            color = cv2.resize(
-                color,
-                (
-                    max(1, round(color_width * color_scale)),
-                    max(1, round(color_height * color_scale)),
-                ),
-                interpolation=cv2.INTER_AREA,
-            )
-
-        self._star_scan_capture_sequence += 1
-        self._latest_roll_scan_frame = {
-            "sequence": self._star_scan_capture_sequence,
-            "gray": roll_gray,
-        }
-        record = {
-            "sequence": self._star_scan_capture_sequence,
-            "captured_at": time.monotonic(),
-            "gray": gray,
-            "color": color,
-            "display_scale": display_scale,
-        }
-        self._star_scan_frame_buffer.append(record)
-        self._maybe_queue_biome_detection(record)
+        self._request_background_capture("star_scan", window_handle)
 
     def scan_for_roll_button(self):
         """Compare the fixed center against a rolling pre-star gameplay baseline."""
@@ -4199,25 +4256,6 @@ class JaneWindow(QMainWindow):
         screenshot = buffered_records[-1]["gray"]
         scale = buffered_records[-1]["display_scale"]
         template = self.roll_template
-        roll_screenshot = screenshot
-        latest_roll_frame = self._latest_roll_scan_frame
-        if (
-            isinstance(latest_roll_frame, dict)
-            and latest_roll_frame.get("sequence") == buffered_records[-1]["sequence"]
-        ):
-            native_gray = latest_roll_frame.get("gray")
-            if isinstance(native_gray, np.ndarray) and native_gray.size:
-                roll_screenshot = native_gray
-        elif scale < 1.0 and template is not None:
-            # Defensive fallback for a frame restored from the small buffer.
-            template = cv2.resize(
-                template,
-                (
-                    max(1, round(template.shape[1] * scale)),
-                    max(1, round(template.shape[0] * scale)),
-                ),
-                interpolation=cv2.INTER_AREA,
-            )
         generation = self._scan_generation
         # Captured frames are immutable after insertion into the buffer.
         # Keep a reference to the last stable star-free screen instead of
@@ -4246,9 +4284,9 @@ class JaneWindow(QMainWindow):
         def inspect_roll_ui():
             # Always evaluate the fresh frame. The Roll button is small enough
             # that a coarse signature cache could miss its appearance.
-            # Match Roll against the native-resolution capture. The 560px
-            # pre-roll copy is retained only for star/background analysis.
-            matched, confidence = find_roll_button_match(roll_screenshot, template)
+            matched, confidence = find_roll_button_match(
+                screenshot, template, display_scale=scale
+            )
             star_hits = []
             full_frame_capture_hits = []
             center_candidate_seen = False
@@ -4256,39 +4294,42 @@ class JaneWindow(QMainWindow):
             cutscene_obscured_seen = False
             baseline_hold_started_at = None
             star_match_debug = None
-            # The HUD/background must be obscured before star matching.
-            # Roll-button visibility is not required: it is only supporting evidence.
+            # The Roll template is deliberately not used as a reveal gate.
+            # A candidate still needs an obscured frame, a scene transition
+            # from the stable gameplay baseline, and either a real star
+            # silhouette or a later full-frame aura-reference match.
             for index, record in enumerate(buffered_records):
                 obscuration = detect_cutscene_obscuration(record["gray"])
                 if not obscuration.get("detected"):
-                    # Normal gameplay and its visible HUD are a hard stop for
-                    # star detection, preventing ordinary map effects matching.
                     continue
+
                 cutscene_obscured_seen = True
+                if baseline_reference is None:
+                    continue
 
-                transition = {}
-                if baseline_reference is not None:
-                    transition = detect_reveal_transition(
-                        baseline_reference, record["gray"]
+                transition = detect_reveal_transition(
+                    baseline_reference, record["gray"]
+                )
+                if not transition.get("detected"):
+                    continue
+
+                baseline_transition_seen = True
+                if baseline_hold_started_at is None:
+                    baseline_hold_started_at = float(
+                        record.get("captured_at") or time.monotonic()
                     )
-                    if transition.get("detected"):
-                        baseline_transition_seen = True
-                        if baseline_hold_started_at is None:
-                            baseline_hold_started_at = float(
-                                record.get("captured_at") or time.monotonic()
-                            )
-                        # The no-star/full-scene reference fallback still needs
-                        # both an obscured HUD and a broad gameplay transition.
-                        full_frame_capture_hits.append({
-                            "index": index,
-                            "captured_at": record["captured_at"],
-                            "transition": transition,
-                            "obscuration": obscuration,
-                        })
 
-                # A star is searched as soon as the cutscene backdrop hides
-                # normal gameplay/UI. Do not wait for a Roll-template match
-                # or require the full-screen transition to complete first.
+                # Full-frame cutscene references must also work for auras
+                # whose reveal has no star at all. Keep every obscured,
+                # transitioned frame as a possible full-scene capture start;
+                # the reference matcher makes the final aura decision later.
+                full_frame_capture_hits.append({
+                    "index": index,
+                    "captured_at": record["captured_at"],
+                    "transition": transition,
+                    "obscuration": obscuration,
+                })
+
                 star_shape = detect_star_cutscene(
                     record["gray"],
                     search_phase=search_phase,
@@ -4341,7 +4382,7 @@ class JaneWindow(QMainWindow):
                 color = strongest["color"]
                 star_cutscene = {
                     "detected": True,
-                    "reason": "Star silhouette confirmed independently of Roll UI and backdrop visibility",
+                    "reason": "Star silhouette and obscured reveal backdrop confirmed after a scene transition",
                     "trigger_mode": "star_template",
                     "template": shape.get("template"),
                     "template_score": float(shape.get("template_score") or 0.0),
@@ -4456,7 +4497,7 @@ class JaneWindow(QMainWindow):
                 "cutscene_obscured_seen": cutscene_obscured_seen,
                 "baseline_hold_started_at": baseline_hold_started_at,
                 "baseline_candidate": (
-                    screenshot if not cutscene_obscured_seen and not center_candidate_seen else None
+                    screenshot if not cutscene_obscured_seen else None
                 ),
             }
 
@@ -4479,11 +4520,13 @@ class JaneWindow(QMainWindow):
         confidence = float(result["confidence"])
         window_title = result.get("window_title") or "Roblox"
 
-        # Keep a stable normal-gameplay reference for the no-star,
-        # full-scene fallback. Star candidates do not need a HUD/background
-        # transition and are allowed to trigger independently.
-        transition_seen = bool(result.get("baseline_transition_seen"))
-        center_candidate_seen = bool(result.get("center_candidate_seen"))
+        # Keep a stable normal-gameplay reference. The candidate-frame worker
+        # now rejects any buffered frame where the Roll control is still seen.
+        transition_seen = bool(result.get("cutscene_obscured_seen"))
+        center_candidate_seen = bool(
+            result.get("center_candidate_seen")
+            and result.get("cutscene_obscured_seen")
+        )
         if (
             (transition_seen or center_candidate_seen)
             and self._star_scan_baseline_frozen_at is None
@@ -4492,10 +4535,7 @@ class JaneWindow(QMainWindow):
                 result.get("baseline_hold_started_at") or time.monotonic()
             )
         should_refresh_baseline = (
-            (
-                self._star_scan_baseline_frame is None
-                and not center_candidate_seen
-            )
+            self._star_scan_baseline_frame is None
             or should_refresh_star_scan_baseline(
                 transition_seen=transition_seen,
                 center_candidate_seen=center_candidate_seen,

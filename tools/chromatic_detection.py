@@ -307,8 +307,7 @@ def _match_star(
     # approach while avoiding many redundant template scales.
     ratios = target_height_ratios or (
         0.012, 0.018, 0.025, 0.035, 0.045, 0.06,
-        0.085, 0.11, 0.14, 0.18, 0.23, 0.29, 0.36, 0.44,
-        0.53, 0.62, 0.70, 0.78, 0.86, 0.92, 0.96, 0.985,
+        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
     )
     searched_sizes = set()
     for target_height_ratio in ratios:
@@ -882,12 +881,26 @@ def detect_chromatic_star(
         if use_full_search or best_match is None:
             global_best = None
             for variant in template_variants:
+                is_sol_reference = variant["name"] == "Sol"
                 match = _match_star(
-                    frame, variant["crop"], variant["feature"]
+                    frame,
+                    variant["crop"],
+                    variant["feature"],
+                    search_full_frame=is_sol_reference,
                 )
-                if match is not None and (
-                    global_best is None or match[0] > global_best[0]
-                ):
+                if match is None:
+                    continue
+                if is_sol_reference:
+                    # RGB animation alone is not proof of a star: a round
+                    # UI dot can cycle through every hue. Verify the actual
+                    # eight-ray silhouette before sampling or tracking it.
+                    from tools.session_detection import _star_silhouette_check
+                    silhouette = _star_silhouette_check(
+                        frame, match[1], variant["crop"]
+                    )
+                    if not silhouette.get("valid"):
+                        continue
+                if global_best is None or match[0] > global_best[0]:
                     global_best = (match[0], match[1], variant)
 
             if global_best is not None:
