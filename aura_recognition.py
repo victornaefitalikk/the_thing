@@ -1045,6 +1045,10 @@ class AuraReferenceLibrary:
                         reference_histogram
                         if "context" in reference_kind else None
                     ),
+                    "center_hist": (
+                        _hsv_histogram(_center_crops(image)[1])
+                        if "context" in reference_kind else None
+                    ),
                     "spatial_lab": (
                         _spatial_lab_signature(reference_feature_image)
                         if "context" in reference_kind else None
@@ -1098,6 +1102,7 @@ class AuraReferenceLibrary:
         return {
             "crops": crop_features,
             "context_hist": _hsv_histogram(context_image),
+            "center_hist": crop_features[1]["hist"],
             "context_descriptors": _orb_descriptors(context_image),
             "star_hist": star_histogram,
             "background_ring_hist": background_ring_histogram,
@@ -1128,10 +1133,17 @@ class AuraReferenceLibrary:
             full_frame_color_score = _hist_similarity(
                 context_hist, reference_context_hist
             )
-            center_color_score = max(
-                _hist_similarity(crop["hist"], reference["hist"])
-                for crop in signature["crops"]
-            )
+            query_center_hist = signature.get("center_hist")
+            reference_center_hist = reference.get("center_hist")
+            if query_center_hist is not None and reference_center_hist is not None:
+                center_color_score = _hist_similarity(
+                    query_center_hist, reference_center_hist
+                )
+            else:
+                center_color_score = max(
+                    _hist_similarity(crop["hist"], reference["hist"])
+                    for crop in signature["crops"]
+                )
             color_score = (
                 0.72 * full_frame_color_score
                 + 0.28 * center_color_score
