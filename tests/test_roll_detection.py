@@ -22,7 +22,7 @@ def make_template():
 
 
 class RollDetectionTests(unittest.TestCase):
-    def test_exact_template_in_screen_detects_the_roll_word(self):
+    def test_exact_full_template_in_screen_detects_the_roll_button(self):
         template = make_template()
         label = extract_roll_label_template(template)
         self.assertIsNotNone(label)
@@ -36,11 +36,11 @@ class RollDetectionTests(unittest.TestCase):
         expected_y = 245 + int(round(template.shape[0] * 0.12))
         self.assertTrue(matched, details)
         self.assertGreaterEqual(score, 0.76)
-        self.assertEqual(details["matcher"], "roll_label_text")
+        self.assertEqual(details["matcher"], "full_roll_button_template")
         self.assertLessEqual(abs(details["box"][0] - expected_x), 2)
         self.assertLessEqual(abs(details["box"][1] - expected_y), 2)
 
-    def test_roll_label_crop_is_found_without_matching_the_button_border(self):
+    def test_scaled_full_button_template_is_detected(self):
         template = make_template()
         label = extract_roll_label_template(template)
         self.assertIsNotNone(label)
@@ -59,7 +59,7 @@ class RollDetectionTests(unittest.TestCase):
         self.assertTrue(matched, details)
         self.assertGreaterEqual(score, 0.76)
         self.assertEqual(details["matcher"], "roll_label_text")
-        self.assertEqual(details["label"], "ROLL")
+        self.assertEqual(details["label"], "full_button")
         self.assertLessEqual(abs(details["box"][0] - x), 2)
         self.assertLessEqual(abs(details["box"][1] - y), 2)
         self.assertLessEqual(abs(details["box"][2] - width), 3)
@@ -77,18 +77,19 @@ class RollDetectionTests(unittest.TestCase):
         )
         self.assertFalse(matched, details)
 
-    def test_exact_roll_word_outside_control_band_is_not_detected(self):
+    def test_full_button_is_detected_even_outside_old_control_band(self):
         template = make_template()
         label = extract_roll_label_template(template)
         screen = np.random.default_rng(11).integers(
             8, 28, size=(360, 640), dtype=np.uint8
         )
         height, width = label.shape[:2]
-        screen[35:35 + height, 250:250 + width] = label
+        screen[35:35 + template.shape[0], 250:250 + template.shape[1]] = template
         matched, _score, details = find_roll_button_match(
             screen, template, return_details=True
         )
-        self.assertFalse(matched, details)
+        self.assertTrue(matched, details)
+        self.assertGreaterEqual(score, 0.76)
 
     def test_unrelated_gameplay_noise_is_not_a_roll_button(self):
         template = make_template()
