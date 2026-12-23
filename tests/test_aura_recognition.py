@@ -1,6 +1,10 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
+import cv2
 import numpy as np
 
 from aura_recognition import (
@@ -201,6 +205,106 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
             _hist_similarity(_hsv_histogram(vivid), _hsv_histogram(muted)),
             0.75,
         )
+
+    def test_full_screenshot_context_disambiguates_shared_center_stars(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            library_dir = Path(temporary) / "library"
+            library_dir.mkdir()
+            height, width = 450, 800
+
+            # Keep the central region (including the star) identical. Only
+            # the outer cutscene background/gradient layout distinguishes
+            # the two full-screen references.
+            rng = np.random.default_rng(20261223)
+            common = np.zeros((height, width, 3), dtype=np.uint8)
+            common[:] = (16, 18, 28)
+            for y in range(height):
+                tint = int(28 * y / max(1, height - 1))
+                common[y, :, 0] += tint
+
+            center = np.zeros((270, 480, 3), dtype=np.uint8)
+            center[:] = (22, 24, 38)
+            for x in range(center.shape[1]):
+                amount = int(30 * x / max(1, center.shape[1] - 1))
+                center[:, x, 2] += amount
+            common[90:360, 160:640] = center
+
+            def make_reference(seed, label, palette):
+                image = common.copy()
+                local_rng = np.random.default_rng(seed)
+                # Textured side bands give the whole screenshot stable,
+                # spatially distributed features without altering the
+                # shared central star region.
+                for x0, x1 in ((0, 150), (650, 800)):
+                    texture = local_rng.integers(
+                        0, 65, (height, x1 - x0, 3), dtype=np.uint8
+                    )
+                    image[:, x0:x1] = texture
+                    image[:, x0:x1] = np.clip(
+                        image[:, x0:x1].astype(np.int16)
+                        + np.asarray(palette, dtype=np.int16),
+                        0, 255,
+                    ).astype(np.uint8)
+                    for index in range(12):
+                        px = x0 + int(local_rng.integers(8, max(9, x1 - x0 - 8)))
+                        py = int(local_rng.integers(8, height - 8))
+                        cv2.circle(
+                            image, (px, py), int(local_rng.integers(2, 8)),
+                            (245, 245, 245), -1,
+                        )
+                cv2.putText(
+                    image, label, (12, 35), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7, (255, 255, 255), 2,
+                )
+                points = []
+                for index in range(16):
+                    angle = -np.pi / 2 + index * np.pi / 8
+                    radius = 86 if index % 2 == 0 else 29
+                    points.append([
+                        round(width / 2 + radius * np.cos(angle)),
+                        round(height / 2 + radius * np.sin(angle)),
+                    ])
+                cv2.fillPoly(
+                    image, [np.asarray(points, dtype=np.int32)],
+                    (35, 120, 245),
+                )
+                return image
+
+            references = [
+                ("Background Amber", make_reference(10, "AMBER", (12, 4, 0))),
+                ("Background Violet", make_reference(20, "VIOLET", (0, 4, 14))),
+            ]
+            aura_entries = []
+            for name, image in references:
+                filename = name.replace(" ", "_") + ".png"
+                self.assertTrue(cv2.imwrite(str(library_dir / filename), image))
+                aura_entries.append({
+                    "name": name,
+                    "slug": name.lower().replace(" ", "-"),
+                    "tier": "10M",
+                    "images": [{
+                        "file": filename,
+                        "kind": "cutscene full-frame context",
+                    }],
+                })
+
+            (library_dir / "catalog.json").write_text(
+                json.dumps({
+                    "schema_version": 7,
+                    "local_only": True,
+                    "aura_count": len(aura_entries),
+                    "image_count": len(aura_entries),
+                    "auras": aura_entries,
+                }),
+                encoding="utf-8",
+            )
+            query_bgr = references[1][1]
+            query_rgb = cv2.cvtColor(query_bgr, cv2.COLOR_BGR2RGB)
+            library = AuraReferenceLibrary(library_dir)
+            result = library.recognize([query_rgb.copy() for _ in range(6)])
+
+        self.assertIsNotNone(result, getattr(library, "last_diagnostics", {}))
+        self.assertEqual(result["name"], "Background Violet")
 
     def test_star_and_immediate_background_colours_are_compared_separately(self):
         green_backdrop = np.full((160, 160, 3), (0, 180, 0), dtype=np.uint8)
