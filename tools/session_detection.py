@@ -1909,6 +1909,7 @@ def detect_virtual_fatal_error(
             continue
 
         best = None
+        initial_candidates = []
         should_relocate = (
             tracked_box is None or frame_index % 12 == 0
         )
@@ -1992,6 +1993,8 @@ def detect_virtual_fatal_error(
 
                 if not compatible:
                     continue
+                if tracked_box is None and opening_white_reference is None:
+                    initial_candidates.extend(compatible)
                 if elapsed >= 2.65 and tracked_box is not None:
                     # Correlation often prefers the bright inner core even
                     # after the whole star has expanded. Keep near-best
@@ -2016,7 +2019,129 @@ def detect_virtual_fatal_error(
 
         frame_height, frame_width = frame.shape[:2]
         accepted_match = None
-        if best is not None:
+        if tracked_box is None and opening_white_reference is None:
+            # The highest edge correlation can be a bright UI speck or only
+            # part of the reveal. Try every candidate from every template and
+            # let the full-mask white-pixel check select the real opening star.
+            if frame_elapsed <= 1.8:
+                seen_candidates = set()
+                attempts = []
+                ranked_initial = sorted(
+                    initial_candidates,
+                    key=lambda item: float(item[0]),
+                    reverse=True,
+                )
+                for score, box, name, mask, crop in ranked_initial:
+                    box_key = tuple(int(value) for value in box)
+                    candidate_key = (str(name), box_key)
+                    if candidate_key in seen_candidates:
+                        continue
+                    seen_candidates.add(candidate_key)
+                    if float(score) < 0.34:
+                        continue
+
+                    bx, by, bw, bh = box_key
+                    if (
+                        bx < 0 or by < 0
+                        or bx + bw > frame_width
+                        or by + bh > frame_height
+                        or bw < 12 or bh < 12
+                    ):
+                        continue
+
+                    snapshot = frame[by:by + bh, bx:bx + bw, :3].copy()
+                    if snapshot.size == 0:
+                        continue
+                    snapshot_mask = cv2.resize(
+                        mask.astype(np.uint8),
+                        (bw, bh),
+                        interpolation=cv2.INTER_NEAREST,
+                    ) > 0
+                    white_metrics = _measure_white_star(
+                        snapshot, snapshot_mask
+                    )
+                    snapshot_hsv = cv2.cvtColor(
+                        snapshot, cv2.COLOR_RGB2HSV
+                    )
+                    visible_snapshot = (
+                        snapshot_mask & (snapshot_hsv[:, :, 2] >= 100)
+                    )
+                    anchor_pixels = snapshot[
+                        snapshot_mask
+                        & (snapshot_hsv[:, :, 1] <= 90)
+                        & (snapshot_hsv[:, :, 2] >= 182)
+                    ]
+                    if anchor_pixels.shape[0] >= 30:
+                        anchor_rgb = np.median(
+                            anchor_pixels.astype(np.float32), axis=0
+                        )
+                    elif int(np.count_nonzero(visible_snapshot)) >= 30:
+                        anchor_rgb = np.median(
+                            snapshot[visible_snapshot].astype(np.float32),
+                            axis=0,
+                        )
+                    else:
+                        anchor_rgb = np.median(
+                            snapshot[snapshot_mask].astype(np.float32),
+                            axis=0,
+                        )
+                    anchor_label = _classify_vfe_star_color(anchor_rgb)
+                    attempts.append({
+                        "score": float(score),
+                        "template": str(name),
+                        "box": list(box_key),
+                        "anchor_label": anchor_label,
+                        "anchor_rgb": [
+                            int(round(float(value))) for value in anchor_rgb
+                        ],
+                        "white_ratio": float(white_metrics["white_ratio"]),
+                        "white_visible_ratio": float(
+                            white_metrics["white_visible_ratio"]
+                        ),
+                        "median_saturation": float(
+                            white_metrics["median_saturation"]
+                        ),
+                        "median_value": float(white_metrics["median_value"]),
+                        "is_white": bool(white_metrics["is_white"]),
+                    })
+
+                    # A colored aura with a small white glint must not arm VFE.
+                    if (
+                        anchor_label != "white"
+                        or not white_metrics["is_white"]
+                    ):
+                        continue
+
+                    reference_gray = cv2.cvtColor(
+                        snapshot, cv2.COLOR_RGB2GRAY
+                    )
+                    reference_mask = snapshot_mask.copy()
+                    opening_white_reference = {
+                        "crop": snapshot,
+                        "mask": reference_mask,
+                        "box": box_key,
+                        "rgb": [
+                            float(value)
+                            for value in white_metrics["median_rgb"]
+                        ],
+                        "elapsed_seconds": float(frame_elapsed),
+                        "white_metrics": white_metrics,
+                    }
+                    prepared[:] = [(
+                        "white-reference",
+                        reference_gray,
+                        reference_mask,
+                    )]
+                    accepted_match = (
+                        float(score),
+                        box_key,
+                        "white-reference",
+                        reference_mask,
+                        reference_gray,
+                    )
+                    break
+                result["opening_candidate_attempts"] = attempts[:12]
+        elif best is not None:
             score, box, name, mask, crop = best
             if tracked_core_offset is not None:
                 center = (
@@ -2042,85 +2167,6 @@ def detect_virtual_fatal_error(
                     )
                     if distance <= allowed_drift:
                         accepted_match = (score, box, name, mask, crop)
-
-        # Do not lock onto a random sparkle at reveal start. The first tracked
-        # object must contain bright neutral pixels; its actual crop and mask
-        # are saved and used as the shape reference for the rest of this roll.
-        if (
-            accepted_match is not None
-            and tracked_box is None
-            and opening_white_reference is None
-        ):
-            score, box, name, mask, crop = accepted_match
-            bx, by, bw, bh = (int(value) for value in box)
-            if frame_elapsed > 1.8:
-                accepted_match = None
-            else:
-                snapshot = frame[by:by + bh, bx:bx + bw, :3].copy()
-                snapshot_mask = cv2.resize(
-                    mask.astype(np.uint8),
-                    (bw, bh),
-                    interpolation=cv2.INTER_NEAREST,
-                ) > 0
-                white_metrics = _measure_white_star(
-                    snapshot, snapshot_mask
-                )
-                snapshot_hsv = cv2.cvtColor(
-                    snapshot, cv2.COLOR_RGB2HSV
-                )
-                visible_snapshot = (
-                    snapshot_mask & (snapshot_hsv[:, :, 2] >= 100)
-                )
-                if int(np.count_nonzero(visible_snapshot)) >= 30:
-                    anchor_rgb = np.median(
-                        snapshot[visible_snapshot].astype(np.float32),
-                        axis=0,
-                    )
-                else:
-                    anchor_rgb = np.median(
-                        snapshot[snapshot_mask].astype(np.float32),
-                        axis=0,
-                    )
-                anchor_label = _classify_vfe_star_color(anchor_rgb)
-                # VFE cannot be armed by a colored star; its opening anchor
-                # must be a genuinely white star silhouette.
-                if anchor_label == "white":
-                    # A white-looking median alone is not enough: a tiny
-                    # white glint on a blue star must not arm the white path.
-                    if not white_metrics["is_white"]:
-                        accepted_match = None
-                    else:
-                        reference_gray = cv2.cvtColor(
-                            snapshot, cv2.COLOR_RGB2GRAY
-                        )
-                        reference_mask = snapshot_mask.copy()
-                        opening_white_reference = {
-                            "crop": snapshot,
-                            "mask": reference_mask,
-                            "box": tuple(int(value) for value in box),
-                            "rgb": [
-                                float(value)
-                                for value in white_metrics["median_rgb"]
-                            ],
-                            "elapsed_seconds": float(frame_elapsed),
-                            "white_metrics": white_metrics,
-                        }
-                        prepared[:] = [(
-                            "white-reference",
-                            reference_gray,
-                            reference_mask,
-                        )]
-                        accepted_match = (
-                            score,
-                            box,
-                            "white-reference",
-                            reference_mask,
-                            reference_gray,
-                        )
-                else:
-                    # A red/blue star is not sufficient evidence for VFE.
-                    # Only a verified neutral-white star may arm this detector.
-                    accepted_match = None
 
         if accepted_match is not None:
             score, box, name, mask, crop = accepted_match
