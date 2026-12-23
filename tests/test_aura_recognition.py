@@ -10,6 +10,8 @@ import numpy as np
 from aura_recognition import (
     AuraReferenceLibrary,
     _center_star_background_histograms,
+    _context_tile_histograms,
+    _context_tiles_similarity,
     _hist_similarity,
     _hsv_histogram,
     _recognition_worker_count,
@@ -205,6 +207,25 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
             _hist_similarity(_hsv_histogram(vivid), _hsv_histogram(muted)),
             0.75,
         )
+
+    def test_spatial_tiles_distinguish_swapped_full_screen_gradients(self):
+        first = np.zeros((180, 270, 3), dtype=np.uint8)
+        first[:, :90] = (235, 25, 20)
+        first[:, 90:180] = (20, 220, 30)
+        first[:, 180:] = (25, 35, 235)
+
+        swapped = np.zeros_like(first)
+        swapped[:, :90] = (25, 35, 235)
+        swapped[:, 90:180] = (20, 220, 30)
+        swapped[:, 180:] = (235, 25, 20)
+
+        first_tiles = _context_tile_histograms(first)
+        swapped_tiles = _context_tile_histograms(swapped)
+
+        self.assertEqual(len(first_tiles), 9)
+        self.assertEqual(len(swapped_tiles), 9)
+        self.assertGreater(_context_tiles_similarity(first_tiles, first_tiles), 0.99)
+        self.assertLess(_context_tiles_similarity(first_tiles, swapped_tiles), 0.70)
 
     def test_full_screenshot_context_disambiguates_shared_center_stars(self):
         with tempfile.TemporaryDirectory() as temporary:
