@@ -4086,11 +4086,16 @@ class JaneWindow(QMainWindow):
                 return
 
             if isinstance(color, np.ndarray) and color.size:
-                # Reuse the same Dec-19 HUD/backdrop gate that armed the
-                # reveal. Stop adding frames as soon as normal gameplay/UI
-                # returns, so the visual matcher never sees seconds of HUD.
+                # Star-template reveals have already been anchored by a
+                # complete silhouette match. Keep their full visual context,
+                # including bright/gradient backgrounds, for aura matching.
+                # No-star fallback captures retain the stricter backdrop gate.
+                star_silhouette_capture = (
+                    self._aura_reveal_trigger_mode == "star_silhouette"
+                )
                 obscured = bool(
-                    detect_cutscene_obscuration(color).get("detected")
+                    star_silhouette_capture
+                    or detect_cutscene_obscuration(color).get("detected")
                 )
                 if obscured:
                     self._aura_reveal_obscured_seen = True
@@ -4437,21 +4442,23 @@ class JaneWindow(QMainWindow):
                     "center_changed_ratio": 0.0,
                     "mean_difference": 0.0,
                 }
-                # Restore the Dec-19 first gate: never run star matching on
-                # normal gameplay or the Collections UI. Their outer HUD/menu
-                # remains visible even when the center contains a star-like icon.
+                # Keep backdrop/transition metrics for the no-star fallback,
+                # but never use them to block the actual star-template matcher.
+                # Aura cutscenes can have bright gradients or detailed scenery;
+                # the complete silhouette match is the star identity check.
                 obscuration = detect_cutscene_obscuration(record["gray"])
-                if not obscuration.get("detected"):
-                    continue
+                if obscuration.get("detected"):
+                    cutscene_obscured_seen = True
+                    cutscene_obscured_hits += 1
+                    if baseline_hold_started_at is None:
+                        baseline_hold_started_at = float(
+                            record.get("captured_at") or time.monotonic()
+                        )
 
-                cutscene_obscured_seen = True
-                cutscene_obscured_hits += 1
-                if baseline_hold_started_at is None:
-                    baseline_hold_started_at = float(
-                        record.get("captured_at") or time.monotonic()
-                    )
-
-                if baseline_reference is not None:
+                # Scene-change evidence remains restricted to obscured frames
+                # for the no-star path. Star silhouettes are searched in every
+                # usable frame, even before the HUD fully disappears.
+                if baseline_reference is not None and obscuration.get("detected"):
                     transition = detect_reveal_transition(
                         baseline_reference, record["gray"]
                     )
@@ -4464,12 +4471,9 @@ class JaneWindow(QMainWindow):
                         if first_usable_transition is None:
                             first_usable_transition = original_index
 
-                # Only inspect a star after the same frame proves that the
-                # surrounding gameplay/HUD is obscured and its scene changed.
-                # This mirrors the accurate Dec-19 ordering while retaining
-                # the newer complete-silhouette matcher.
-                if not transition.get("detected"):
-                    continue
+                # The star detector validates the complete star template and
+                # silhouette itself; background darkness and scene-change
+                # metrics are diagnostics, not prerequisites.
                 star_result = detect_star_cutscene(
                     record["gray"],
                     search_phase=search_phase,
@@ -4620,10 +4624,14 @@ class JaneWindow(QMainWindow):
 
             if first_index is not None:
                 star_capture_frames = []
+                keep_all_star_frames = trigger_mode == "star_silhouette"
                 for record in buffered_records[first_index:]:
-                    if not detect_cutscene_obscuration(
-                        record.get("gray")
-                    ).get("detected"):
+                    if (
+                        not keep_all_star_frames
+                        and not detect_cutscene_obscuration(
+                            record.get("gray")
+                        ).get("detected")
+                    ):
                         continue
                     record_color = frame_rgb_for_analysis(record)
                     if not isinstance(record_color, np.ndarray) or not record_color.size:
@@ -4817,10 +4825,14 @@ class JaneWindow(QMainWindow):
                     record for record in self._star_scan_frame_buffer
                     if record["sequence"] > self._last_star_scan_processed_sequence
                 ]
+                keep_all_star_frames = star.get("trigger_mode") == "star_silhouette"
                 for record in latest_buffered:
-                    if not detect_cutscene_obscuration(
-                        record.get("gray")
-                    ).get("detected"):
+                    if (
+                        not keep_all_star_frames
+                        and not detect_cutscene_obscuration(
+                            record.get("gray")
+                        ).get("detected")
+                    ):
                         continue
                     record_color = _star_scan_record_rgb(record)
                     if not isinstance(record_color, np.ndarray) or not record_color.size:
