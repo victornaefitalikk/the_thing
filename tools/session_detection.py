@@ -673,10 +673,29 @@ def detect_star_cutscene(
                 background_edge_ratio = 0.0
                 star_contrast = 0.0
 
+            # The template-match window may be tighter than the rendered
+            # silhouette. Use the validated contour bounds for the active
+            # detection/debug box so Jane highlights the whole star, not just
+            # the strongest fragment of its edge pattern.
+            validated_box = silhouette.get("contour_box")
+            if (
+                isinstance(validated_box, (tuple, list))
+                and len(validated_box) == 4
+            ):
+                vx, vy, vw, vh = (int(value) for value in validated_box)
+                if vw >= 8 and vh >= 8:
+                    box_original = (
+                        int(round(vx / scale)),
+                        int(round(vy / scale)),
+                        max(1, int(round(vw / scale))),
+                        max(1, int(round(vh / scale))),
+                    )
+                    x, y, bw, bh = vx, vy, vw, vh
+
             candidate.update({
                 "detected": True,
                 "reason": (
-                    "Complete supplied star template matched at screen center"
+                    "Complete supplied star silhouette matched at screen center"
                 ),
                 "box": box_original,
                 "center": (
@@ -728,11 +747,17 @@ def detect_star_cutscene(
             if not key.startswith("_")
         })
         result["detected"] = False
-        result["reason"] = (
-            "A centered template candidate was found, but the full star "
-            "silhouette did not match the supplied reference"
-            if float(best_debug.get("center_distance") or 999.0)
+        best_center_distance = best_debug.get("center_distance")
+        is_centered_candidate = (
+            best_center_distance is not None
+            and np.isfinite(float(best_center_distance))
+            and float(best_center_distance)
             <= max(5.0, min(original_height, original_width) * 0.055)
+        )
+        result["reason"] = (
+            "A centered template candidate was found, but its complete "
+            "silhouette did not pass reference validation"
+            if is_centered_candidate
             else
             "Template candidates were found, but not at the screen center"
         )
@@ -908,9 +933,6 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         int(expected_radial_points)
         if expected_radial_points is not None else None
     )
-    if radial_points is None:
-        result["reason"] = "Candidate has no clear repeating radial star tips"
-        return result
     if expected_radial_points is None:
         # Some older screenshot-derived templates contain glow/background
         # pixels and do not yield a clean radial profile. The isolated Sol
@@ -918,12 +940,30 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         # eight-ray fallback when older references are used independently.
         expected_radial_points = 8
 
-    ray_count_delta = abs(int(radial_points) - int(expected_radial_points))
-    result["ray_count_delta"] = int(ray_count_delta)
-    if not (6 <= int(radial_points) <= 10) or ray_count_delta > 1:
+    ray_count_delta = (
+        abs(int(radial_points) - int(expected_radial_points))
+        if radial_points is not None else None
+    )
+    result["ray_count_delta"] = ray_count_delta
+
+    # Radial peak counting becomes quantized at small capture sizes: a genuine
+    # 20–30px eight-ray star can collapse to four measured peaks even though
+    # its complete binary silhouette still matches the reference. Defer that
+    # low-resolution decision to the stricter mask-overlap check below.
+    low_resolution_silhouette = min(patch_h, patch_w) <= 40
+    if not low_resolution_silhouette:
+        if radial_points is None:
+            result["reason"] = "Candidate has no clear repeating radial star tips"
+            return result
+        if not (6 <= int(radial_points) <= 10) or ray_count_delta > 1:
+            result["reason"] = (
+                f"Candidate has {int(radial_points)} radial tips; "
+                f"the reference star has {int(expected_radial_points)}"
+            )
+            return result
+    elif radial_points is not None and not (3 <= int(radial_points) <= 12):
         result["reason"] = (
-            f"Candidate has {int(radial_points)} radial tips; "
-            f"the reference star has {int(expected_radial_points)}"
+            f"Low-resolution candidate has {int(radial_points)} radial tips"
         )
         return result
 
@@ -994,14 +1034,26 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     # A vague radial object is not enough. Require the same ray count as
     # the supplied reference plus close silhouette overlap. The looser legacy
     # 0.20 IoU gate allowed unrelated rounded UI icons to survive validation.
-    valid = (
-        4 <= int(radial_points) <= 12
-        and abs(int(radial_points) - int(expected_radial_points)) <= 1
-        and precision >= 0.42
-        and recall >= 0.30
-        and iou >= 0.20
-        and similarity >= 0.40
-    )
+    if low_resolution_silhouette:
+        # At this size the silhouette mask is more reliable than counting
+        # angular peaks. Require strong overlap and both-direction coverage so
+        # a cropped ray/partial star cannot pass as the whole reference.
+        valid = (
+            precision >= 0.55
+            and recall >= 0.62
+            and iou >= 0.38
+            and similarity >= 0.53
+        )
+    else:
+        valid = (
+            radial_points is not None
+            and 6 <= int(radial_points) <= 10
+            and abs(int(radial_points) - int(expected_radial_points)) <= 1
+            and precision >= 0.42
+            and recall >= 0.30
+            and iou >= 0.20
+            and similarity >= 0.40
+        )
     result.update({
         "valid": bool(valid),
         "clipped": False,
