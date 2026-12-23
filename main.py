@@ -298,13 +298,11 @@ def recognize_chromatic_or_library(
         result["_virtual_fatal_error_diagnostics"] = virtual_debug
         return result
 
-    # Star-silhouette reveals first use the centered local matcher. If that
-    # matcher cannot name the aura, fall back to the dedicated full-screenshot
-    # ORB matcher: catalog images are full cutscene screenshots, so their
-    # surrounding effects/background can be the deciding identity evidence.
-    # This fallback runs only after local recognition fails, avoiding the
-    # extra full-catalog pass for ordinary successful matches.
-    if cutscene_diagnostics is None:
+    # Center-triggered reveals are decided by the center reference matcher.
+    # Do not let the broad full-screen ORB fallback override an ambiguous
+    # center result: similar cutscenes can share background effects, producing
+    # confident but incorrect names for visually similar aura pairs.
+    if allow_full_frame_context and cutscene_diagnostics is None:
         try:
             cutscene_diagnostics = get_cutscene_reference_detector(
                 BASE_DIR / "assets" / "aura_library"
@@ -315,7 +313,7 @@ def recognize_chromatic_or_library(
                 "reason": f"Full-frame cutscene fallback failed: {error}",
                 "top_matches": [],
             }
-    if cutscene_diagnostics.get("detected"):
+    if cutscene_diagnostics and cutscene_diagnostics.get("detected"):
         return cutscene_diagnostics
 
     return {
