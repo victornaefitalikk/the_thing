@@ -51,9 +51,12 @@ class RevealDetectionTests(unittest.TestCase):
     @patch("tools.reveal_detection.detect_star_cutscene", return_value=star((145, 70, 32, 32)))
     @patch("tools.reveal_detection.detect_reveal_transition", return_value={"detected": False})
     @patch("tools.reveal_detection.detect_cutscene_obscuration", return_value={"detected": True})
-    def test_one_ordinary_star_candidate_is_not_enough(self, obscuration, transition, detector, color):
+    def test_one_ordinary_star_candidate_is_only_pending_confirmation(self, obscuration, transition, detector, color):
         result = analyze_reveal_batch([make_record(0)], None)
-        self.assertFalse(result["star_cutscene"]["detected"], result["star_cutscene"])
+        self.assertTrue(result["star_cutscene"]["detected"], result["star_cutscene"])
+        self.assertTrue(result["star_cutscene"]["candidate_only"], result["star_cutscene"])
+        self.assertTrue(result["star_cutscene"]["needs_confirmation"], result["star_cutscene"])
+        self.assertEqual(result["star_cutscene"]["batch_hits"], 1)
 
     @patch("tools.reveal_detection.detect_center_star_color", return_value={"detected": False})
     @patch("tools.reveal_detection.detect_star_cutscene", return_value={"detected": False, "template_score": 0.1})

@@ -251,6 +251,58 @@ def analyze_reveal_batch(
         result["star_capture_frames"] = captured
         return result
 
+    # A single properly validated star is a pending candidate, not a reveal.
+    # main.py requires it to persist in the next scan before starting capture.
+    if star_hits:
+        candidate_hit = max(
+            star_hits,
+            key=lambda item: (
+                float(item["shape"].get("template_score") or 0.0)
+                + 0.10 * float(item["shape"].get("shape_similarity") or 0.0)
+            ),
+        )
+        shape = candidate_hit["shape"]
+        color = candidate_hit["color"] if isinstance(candidate_hit["color"], dict) else {}
+        candidate_result = dict(shape)
+        candidate_result.update({
+            "detected": True,
+            "candidate_only": True,
+            "needs_confirmation": True,
+            "reason": "One obscured star silhouette found; waiting for the next scan to confirm it",
+            "trigger_mode": "star_template",
+            "template": shape.get("template"),
+            "template_score": float(shape.get("template_score") or 0.0),
+            "dark_ratio": float(shape.get("dark_ratio") or 0.0),
+            "background_edge_ratio": float(shape.get("background_edge_ratio") or 0.0),
+            "star_contrast": float(shape.get("star_contrast") or 0.0),
+            "shape_similarity": float(shape.get("shape_similarity") or 0.0),
+            "shape_precision": float(shape.get("shape_precision") or 0.0),
+            "shape_recall": float(shape.get("shape_recall") or 0.0),
+            "box": shape.get("box"),
+            "center_box": color.get("box"),
+            "center_rgb": color.get("rgb"),
+            "center_hsv": color.get("hsv"),
+            "center_coverage": color.get("coverage"),
+            "center_contrast": color.get("contrast"),
+            "transition": candidate_hit["transition"],
+            "obscuration": candidate_hit["obscuration"],
+            "batch_hits": 1,
+        })
+        result["star_cutscene"] = candidate_result
+        result["star_capture_started_at"] = candidate_hit["captured_at"]
+        captured = []
+        for record in records[candidate_hit["index"]:]:
+            if not isinstance(record, dict):
+                continue
+            rgb = _record_rgb(record)
+            if rgb is not None:
+                captured.append({
+                    "captured_at": float(record.get("captured_at") or 0.0),
+                    "color": rgb,
+                })
+        result["star_capture_frames"] = captured
+        return result
+
     if len(full_frame_hits) >= 3:
         hit_times = [item["captured_at"] for item in full_frame_hits]
         if max(hit_times) - min(hit_times) >= 0.10:
