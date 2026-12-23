@@ -472,8 +472,17 @@ def detect_center_star_color(frame_rgb) -> dict:
         patch_lab - backdrop_lab.reshape(1, 1, 3), axis=2
     )
 
-    luminance_visible = value >= 72.0
-    saturated_visible = (saturation >= 65.0) & (value >= 48.0)
+    # A bright backdrop must not make the whole center patch count as star.
+    # Require a per-pixel lift over the outer scene for neutral/white pixels;
+    # colored pixels can qualify through their Lab distance instead.
+    luminance_visible = (
+        (value >= 72.0) & (value >= background_value + 10.0)
+    )
+    saturated_visible = (
+        (saturation >= 65.0)
+        & (value >= 48.0)
+        & (color_distance >= 12.0)
+    )
     gradient_visible = (color_distance >= 18.0) & (value >= 42.0)
     visible = luminance_visible | saturated_visible | gradient_visible
     coverage = float(np.mean(visible))
