@@ -622,23 +622,6 @@ def detect_star_cutscene(
                     "Candidate is outside the centered star position"
                 )
 
-            # Keep the best diagnostic *after* validation so the live view
-            # reports why a centered template candidate was rejected.
-            debug_rank = (
-                score
-                + 0.12 * float(candidate.get("shape_similarity") or 0.0)
-                - min(
-                    0.30,
-                    float(candidate.get("center_distance") or 0.0)
-                    / max(1.0, min_dimension / scale) * 0.30,
-                )
-            )
-            if (
-                best_debug is None
-                or debug_rank > best_debug.get("_debug_rank", -1.0)
-            ):
-                best_debug = {**candidate, "_debug_rank": debug_rank}
-
             # Even rejected center candidates use the full contour bounds
             # in the live debugger, making it obvious whether the complete
             # star or only a small fragment was segmented.
@@ -669,6 +652,26 @@ def detect_star_cutscene(
                         float(contour_center[0] / scale),
                         float(contour_center[1] / scale),
                     )
+
+            if silhouette is not None:
+                candidate["silhouette_box"] = candidate.get("box")
+
+            # Rank diagnostics only after replacing the template fragment box
+            # with the complete centered contour bounds.
+            debug_rank = (
+                score
+                + 0.12 * float(candidate.get("shape_similarity") or 0.0)
+                - min(
+                    0.30,
+                    float(candidate.get("center_distance") or 0.0)
+                    / max(1.0, min_dimension / scale) * 0.30,
+                )
+            )
+            if (
+                best_debug is None
+                or debug_rank > best_debug.get("_debug_rank", -1.0)
+            ):
+                best_debug = {**candidate, "_debug_rank": debug_rank}
 
             if silhouette is None or not silhouette.get("valid"):
                 continue
@@ -711,25 +714,6 @@ def detect_star_cutscene(
                 background_mean = 0.0
                 background_edge_ratio = 0.0
                 star_contrast = 0.0
-
-            # The template-match window may be tighter than the rendered
-            # silhouette. Use the validated contour bounds for the active
-            # detection/debug box so Jane highlights the whole star, not just
-            # the strongest fragment of its edge pattern.
-            validated_box = silhouette.get("contour_box")
-            if (
-                isinstance(validated_box, (tuple, list))
-                and len(validated_box) == 4
-            ):
-                vx, vy, vw, vh = (int(value) for value in validated_box)
-                if vw >= 8 and vh >= 8:
-                    box_original = (
-                        int(round(vx / scale)),
-                        int(round(vy / scale)),
-                        max(1, int(round(vw / scale))),
-                        max(1, int(round(vh / scale))),
-                    )
-                    x, y, bw, bh = vx, vy, vw, vh
 
             candidate.update({
                 "detected": True,
