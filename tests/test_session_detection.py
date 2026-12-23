@@ -14,6 +14,7 @@ from tools.session_detection import (
     should_refresh_star_scan_baseline,
     should_rebase_star_scan_baseline,
     should_start_nonstar_reveal_capture,
+    should_stop_aura_reveal_capture,
     detect_virtual_fatal_error,
     detect_virtual_fatal_error_center_color,
 )
@@ -88,6 +89,36 @@ class CutsceneObscurationTests(unittest.TestCase):
         self.assertGreater(single["hud_edge_ratio"], 0.025)
         self.assertFalse(sequence["detected"], sequence)
         self.assertEqual(sequence["obscured_frames"], 0)
+
+class AuraRevealCaptureStopTests(unittest.TestCase):
+    def test_capture_does_not_stop_before_hud_has_stayed_visible(self):
+        self.assertFalse(should_stop_aura_reveal_capture(
+            elapsed_seconds=1.0,
+            captured_frames=20,
+            consecutive_clear_frames=3,
+        ))
+
+    def test_capture_waits_for_minimum_cutscene_frames(self):
+        self.assertFalse(should_stop_aura_reveal_capture(
+            elapsed_seconds=1.0,
+            captured_frames=3,
+            consecutive_clear_frames=4,
+        ))
+
+    def test_capture_stops_after_four_clear_frames(self):
+        self.assertTrue(should_stop_aura_reveal_capture(
+            elapsed_seconds=0.5,
+            captured_frames=12,
+            consecutive_clear_frames=4,
+        ))
+
+    def test_capture_does_not_stop_before_minimum_elapsed_time(self):
+        self.assertFalse(should_stop_aura_reveal_capture(
+            elapsed_seconds=0.2,
+            captured_frames=12,
+            consecutive_clear_frames=4,
+        ))
+
 
 class NonStarRevealTriggerTests(unittest.TestCase):
     def test_transition_alone_does_not_trigger_without_confirmed_roll_ui(self):
