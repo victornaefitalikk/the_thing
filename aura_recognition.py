@@ -1221,7 +1221,7 @@ class AuraReferenceLibrary:
         return {
             "winner": (
                 best_index
-                if best_score >= 0.54 and margin >= 0.05 - 1e-9
+                if best_score >= 0.50 and margin >= 0.02 - 1e-9
                 else None
             ),
             "score": best_score,
@@ -1259,9 +1259,10 @@ class AuraReferenceLibrary:
             return None
 
         # Use multiple CPU workers for both feature extraction and catalogue
-        # matching. The former was serial ORB work; the latter used to walk the
-        # entire catalogue one frame at a time. This shortens wall-clock time
-        # without dropping reference entries or weakening the confidence gate.
+        # matching. Per-frame cutoffs are deliberately modest; the final name
+        # still needs repeated votes, an aggregate score, and a clear margin.
+        # This tolerates animation/capture variation without accepting a
+        # single-frame match as an aura identity.
         per_frame = self._parallel_map(
             self._score_frame_signature, signatures
         )
@@ -1335,14 +1336,14 @@ class AuraReferenceLibrary:
         if not ranked:
             self.last_diagnostics = {
                 "reason": (
-                    "No frame produced a decisive aura match: each needs at "
-                    "least 54% similarity and a 5-point lead over its runner-up."
+                    "No frame produced a usable aura match: each needs at "
+                    "least 50% similarity and a 2-point lead over its runner-up."
                 ),
                 "top_matches": top_matches,
                 "frames": len(per_frame),
                 "thresholds": {
-                    "per_frame_score": 0.54,
-                    "runner_up_margin": 0.05,
+                    "per_frame_score": 0.50,
+                    "runner_up_margin": 0.02,
                 },
             }
             return None
@@ -1405,21 +1406,21 @@ class AuraReferenceLibrary:
                 f"best candidate won {votes[best_index]}/{len(per_frame)} frames "
                 f"(need {required_votes})"
             )
-        if stability < 0.62:
+        if stability < 0.50:
             rejection_reasons.append(
-                f"frame agreement was {stability:.0%} (need 62%)"
+                f"frame agreement was {stability:.0%} (need 50%)"
             )
-        if mean_score < 0.54:
+        if mean_score < 0.52:
             rejection_reasons.append(
-                f"average similarity was {mean_score:.0%} (need 54%)"
+                f"average similarity was {mean_score:.0%} (need 52%)"
             )
         if len(ranked) > 1 and votes[best_index] <= second_votes:
             rejection_reasons.append(
                 f"top candidates tied on frame votes ({votes[best_index]} each)"
             )
-        if best_margin < 0.05 - 1e-9:
+        if best_margin < 0.02 - 1e-9:
             rejection_reasons.append(
-                f"winner led the runner-up by {best_margin:.1%} (need 5%)"
+                f"winner led the runner-up by {best_margin:.1%} (need 2%)"
             )
 
         if rejection_reasons:
@@ -1435,9 +1436,9 @@ class AuraReferenceLibrary:
                 "geometry_votes": geometry_votes,
                 "center_presence_votes": center_presence_votes,
                 "thresholds": {
-                    "average_score": 0.54,
-                    "frame_agreement": 0.62,
-                    "runner_up_margin": 0.05,
+                    "average_score": 0.52,
+                    "frame_agreement": 0.50,
+                    "runner_up_margin": 0.02,
                 },
             }
             return None
