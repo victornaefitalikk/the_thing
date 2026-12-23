@@ -1224,7 +1224,10 @@ class AuraReferenceLibrary:
             return None
 
         captured_count = len(usable)
-        maximum_analysis_frames = 24
+        # Reference matching scales with frame count × catalog size. Eight
+        # evenly spaced cutscene frames preserve temporal consensus while
+        # avoiding a costly 24-frame pass over every aura/reference.
+        maximum_analysis_frames = 8
         if captured_count > maximum_analysis_frames:
             indexes = np.linspace(
                 0,
