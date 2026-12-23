@@ -14,6 +14,8 @@ from aura_recognition import (
     _context_tiles_similarity,
     _center_gradient_signature,
     _center_gradient_similarity,
+    _center_crop_signatures,
+    _center_crop_similarity,
     _hist_similarity,
     _hsv_histogram,
     _recognition_worker_count,
@@ -215,6 +217,36 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         )
         self.assertLess(library.last_diagnostics["margin"], 0.10)
 
+    def test_center_crop_similarity_distinguishes_star_vividness(self):
+        def make_star(color):
+            image = np.full((240, 240, 3), (9, 10, 16), dtype=np.uint8)
+            points = []
+            for index in range(16):
+                angle = -np.pi / 2 + index * np.pi / 8
+                radius = 48 if index % 2 == 0 else 17
+                points.append([
+                    round(120 + radius * np.cos(angle)),
+                    round(120 + radius * np.sin(angle)),
+                ])
+            cv2.fillPoly(
+                image, [np.asarray(points, dtype=np.int32)], color
+            )
+            return image
+
+        vivid = _center_crop_signatures(make_star((255, 45, 185)))
+        muted = _center_crop_signatures(make_star((185, 110, 155)))
+
+        self.assertEqual(len(vivid), 1)
+        self.assertEqual(len(muted), 1)
+        self.assertGreater(
+            _center_crop_similarity(vivid, vivid, same_scale=True), 0.99
+        )
+        self.assertLess(
+            _center_crop_similarity(vivid, muted, same_scale=True), 0.92
+        )
+        self.assertIn("core_hsv", vivid[0])
+        self.assertIn("core_coverage", vivid[0])
+
     def test_center_match_discards_gameplay_hud_frames_before_voting(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -295,7 +327,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         frame = np.full((450, 800, 3), (20, 30, 40), dtype=np.uint8)
         signatures = _center_crop_signatures(frame)
         self.assertEqual(len(signatures), 1)
-        self.assertEqual(signatures[0]["spatial_lab"].shape, (8, 8, 3))
+        self.assertEqual(signatures[0]["spatial_lab"].shape, (12, 12, 3))
 
     def test_color_similarity_alone_never_assigns_an_aura_name(self):
         library = self.make_library()
