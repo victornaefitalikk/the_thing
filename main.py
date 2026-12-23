@@ -85,6 +85,7 @@ from tools.session_detection import (
     detect_cutscene_obscuration,
     detect_star_cutscene,
     should_refresh_star_scan_baseline,
+    should_rebase_star_scan_baseline,
     should_start_nonstar_reveal_capture,
     detect_virtual_fatal_error_center_color,
 )
@@ -3024,6 +3025,7 @@ class JaneWindow(QMainWindow):
         # It is held across screen transitions so a star that appears after
         # the initial fade is still compared with the pre-transition screen.
         self._star_scan_baseline_frame = None
+        self._star_scan_baseline_updated_at = None
         self._star_scan_baseline_frozen_at = None
         self._last_transition_metrics = {}
         # Keep a short, high-frequency pre-roll so brief opening stars are
@@ -3791,6 +3793,7 @@ class JaneWindow(QMainWindow):
         self._last_star_cutscene_box = None
         self._last_roll_ui_frame = None
         self._star_scan_baseline_frame = None
+        self._star_scan_baseline_updated_at = None
         self._star_scan_baseline_frozen_at = None
         self._roll_last_match_signature = None
         self._roll_last_match_scale = None
@@ -3874,6 +3877,7 @@ class JaneWindow(QMainWindow):
         self._star_cutscene_latched = False
         self._last_roll_ui_frame = None
         self._star_scan_baseline_frame = None
+        self._star_scan_baseline_updated_at = None
         self._star_scan_baseline_frozen_at = None
         self._roll_last_match_signature = None
         self._roll_last_match_scale = None
@@ -4280,6 +4284,7 @@ class JaneWindow(QMainWindow):
             self._roll_button_was_seen = False
             self._last_roll_ui_frame = None
             self._star_scan_baseline_frame = None
+            self._star_scan_baseline_updated_at = None
             self._star_scan_baseline_frozen_at = None
             self._roll_last_match_signature = None
             self._roll_last_match_scale = None
@@ -4619,14 +4624,15 @@ class JaneWindow(QMainWindow):
             self._star_scan_baseline_frozen_at = float(
                 result.get("baseline_hold_started_at") or time.monotonic()
             )
-        should_refresh_baseline = (
-            self._star_scan_baseline_frame is None
-            or should_refresh_star_scan_baseline(
-                transition_seen=transition_seen,
-                center_candidate_seen=center_candidate_seen,
-                hold_started_at=self._star_scan_baseline_frozen_at,
-                now=time.monotonic(),
-            )
+        baseline_now = time.monotonic()
+        should_refresh_baseline = should_rebase_star_scan_baseline(
+            baseline_exists=isinstance(self._star_scan_baseline_frame, np.ndarray),
+            transition_seen=transition_seen,
+            center_candidate_seen=center_candidate_seen,
+            hold_started_at=self._star_scan_baseline_frozen_at,
+            baseline_updated_at=self._star_scan_baseline_updated_at,
+            now=baseline_now,
+            max_stable_age_seconds=8.0,
         )
         if should_refresh_baseline:
             baseline_candidate = result.get("baseline_candidate")
@@ -4636,6 +4642,7 @@ class JaneWindow(QMainWindow):
                 else screenshot
             )
             self._star_scan_baseline_frozen_at = None
+            self._star_scan_baseline_updated_at = time.monotonic()
 
         # A first star-shaped candidate can also start the phased search when
         # the Roll button was never visible in this capture session.
@@ -4677,6 +4684,7 @@ class JaneWindow(QMainWindow):
                 self._roll_button_was_seen = False
                 self._last_roll_ui_frame = None
                 self._star_scan_baseline_frame = None
+                self._star_scan_baseline_updated_at = None
                 self._star_scan_baseline_frozen_at = None
                 score = round(float(star.get("template_score") or 0.0) * 100)
                 dark = round(float(star.get("dark_ratio") or 0.0) * 100)
