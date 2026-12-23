@@ -12,7 +12,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from tools.session_detection import analyze_cutscene_obscuration_sequence
+from tools.session_detection import (
+    _star_silhouette_check,
+    analyze_cutscene_obscuration_sequence,
+)
 
 
 # Minimum normalized edge-template correlation for accepting a star candidate.
@@ -410,6 +413,7 @@ def _match_star_near_box(
     scale_factors=(
         0.62, 0.76, 0.90, 1.0, 1.14, 1.32, 1.55, 1.82, 2.15, 2.45,
     ),
+    return_all_candidates: bool = False,
 ):
     """Track the already-found star in a compact region instead of rescanning the screen."""
     if (
@@ -457,9 +461,23 @@ def _match_star_near_box(
         template_feature,
         search_full_frame=True,
         target_height_ratios=target_height_ratios,
+        return_all_candidates=return_all_candidates,
     )
     if match is None:
         return None
+    if return_all_candidates:
+        return [
+            (
+                float(score),
+                (
+                    int(left + box[0]),
+                    int(top + box[1]),
+                    int(box[2]),
+                    int(box[3]),
+                ),
+            )
+            for score, box in match
+        ]
     score, (match_x, match_y, match_width, match_height) = match
     return (
         float(score),
@@ -855,6 +873,24 @@ def detect_chromatic_star(
     # fast hue changes without repeatedly scanning the complete Roblox window.
     full_search_interval = 8
 
+    def choose_valid_silhouette(frame, candidates, variant):
+        """Reject partial rays/dots and keep the highest-scoring full star."""
+        if not candidates:
+            return None
+        for candidate_score, candidate_box in sorted(
+            candidates, key=lambda item: item[0], reverse=True
+        ):
+            shape = _star_silhouette_check(
+                frame, candidate_box, variant["crop"]
+            )
+            if shape.get("valid"):
+                return (
+                    float(candidate_score),
+                    tuple(int(value) for value in candidate_box),
+                    variant,
+                )
+        return None
+
     for frame_index, frame in enumerate(frames):
         if not isinstance(frame, np.ndarray) or frame.size == 0:
             continue
@@ -867,28 +903,39 @@ def detect_chromatic_star(
 
         if not use_full_search:
             local_search_attempts += 1
-            local_match = _match_star_near_box(
+            local_matches = _match_star_near_box(
                 frame,
                 tracked_variant["crop"],
                 tracked_variant["feature"],
                 tracked_box,
+                return_all_candidates=True,
+            ) or []
+            local_match = choose_valid_silhouette(
+                frame, local_matches, tracked_variant
             )
-            if local_match is not None and local_match[0] >= minimum_template_score:
-                best_match = (
-                    local_match[0], local_match[1], tracked_variant
-                )
+            if (
+                local_match is not None
+                and local_match[0] >= minimum_template_score
+            ):
+                best_match = local_match
                 local_track_matches += 1
 
         if use_full_search or best_match is None:
             global_best = None
             for variant in template_variants:
-                match = _match_star(
-                    frame, variant["crop"], variant["feature"]
+                matches = _match_star(
+                    frame,
+                    variant["crop"],
+                    variant["feature"],
+                    return_all_candidates=True,
+                ) or []
+                match = choose_valid_silhouette(
+                    frame, matches, variant
                 )
                 if match is not None and (
                     global_best is None or match[0] > global_best[0]
                 ):
-                    global_best = (match[0], match[1], variant)
+                    global_best = match
 
             if global_best is not None:
                 # If local tracking was still valid, do not let a periodic
