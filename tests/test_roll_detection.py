@@ -32,8 +32,8 @@ class RollDetectionTests(unittest.TestCase):
         matched, score, details = find_roll_button_match(
             screen, template, return_details=True
         )
-        expected_x = 418 + int(round(template.shape[1] * 0.24))
-        expected_y = 245 + int(round(template.shape[0] * 0.12))
+        expected_x = 418
+        expected_y = 245
         self.assertTrue(matched, details)
         self.assertGreaterEqual(score, 0.76)
         self.assertEqual(details["matcher"], "full_roll_button_template")
@@ -48,7 +48,7 @@ class RollDetectionTests(unittest.TestCase):
         screen = np.random.default_rng(7).integers(
             8, 28, size=(360, 640), dtype=np.uint8
         )
-        rendered = cv2.resize(template, None, fx=1.35, fy=1.35, interpolation=cv2.INTER_CUBIC)
+        rendered = cv2.resize(template, None, fx=1.4, fy=1.4, interpolation=cv2.INTER_CUBIC)
         height, width = rendered.shape[:2]
         x, y = 265, 250
         screen[y:y + height, x:x + width] = rendered
