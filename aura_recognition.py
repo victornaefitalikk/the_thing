@@ -1117,11 +1117,43 @@ class AuraReferenceLibrary:
         ]))
         confidence = 0.70 * mean_score + 0.30 * stability
 
-        # Full-frame references can identify cutscenes without a visible
-        # central star. Geometry and center color contribute to per-reference
-        # scoring when present; neither is a universal acceptance requirement.
+        # Apply shape/center safeguards to the winning aura's own reference
+        # type, not globally to the entire catalog. Full-frame context captures
+        # without a star can still be identified from repeated visual context.
+        winning_references = self.auras[best_index].get("references", [])
+        winning_has_context = any(
+            "context" in str(reference.get("kind", "")).casefold()
+            for reference in winning_references
+        )
+        winning_has_star_reference = any(
+            reference.get("star_points") is not None
+            for reference in winning_references
+        )
+        geometry_votes = sum(
+            1 for signature in signatures
+            if signature.get("star_points") is not None
+        )
+        minimum_geometry_votes = max(2, int(math.ceil(len(signatures) * 0.20)))
+        center_presence_votes = sum(
+            1 for signature in signatures
+            if (
+                signature.get("center_hsv") is not None
+                and float(signature.get("center_contrast") or 0.0) >= 42.0
+            )
+        )
+        minimum_center_votes = max(2, int(math.ceil(len(signatures) * 0.60)))
+
         if (
-            votes[best_index] < max(3, int(math.ceil(len(per_frame) * 0.50)))
+            (
+                winning_has_star_reference
+                and geometry_votes < minimum_geometry_votes
+            )
+            or (
+                not winning_has_context
+                and not winning_has_star_reference
+                and center_presence_votes < minimum_center_votes
+            )
+            or votes[best_index] < max(3, int(math.ceil(len(per_frame) * 0.50)))
             or stability < 0.62
             or mean_score < 0.54
             or (len(ranked) > 1 and votes[best_index] <= second_votes)
