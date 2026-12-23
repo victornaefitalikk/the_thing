@@ -155,12 +155,21 @@ class NonStarRevealTriggerTests(unittest.TestCase):
             cutscene_obscured_hits=2,
         ))
 
-    def test_roll_disappearance_without_obscured_backdrop_does_not_trigger(self):
+    def test_single_transition_without_obscured_backdrop_does_not_trigger(self):
         self.assertFalse(should_start_nonstar_reveal_capture(
-            transition_hits=3,
+            transition_hits=1,
             roll_button_was_seen=True,
             roll_button_matched=False,
             previous_roll_misses=3,
+            cutscene_obscured_hits=0,
+        ))
+
+    def test_repeated_transition_with_confirmed_roll_disappearance_triggers(self):
+        self.assertTrue(should_start_nonstar_reveal_capture(
+            transition_hits=2,
+            roll_button_was_seen=True,
+            roll_button_matched=False,
+            previous_roll_misses=2,
             cutscene_obscured_hits=0,
         ))
 
