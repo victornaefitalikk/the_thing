@@ -106,22 +106,23 @@ def should_start_nonstar_reveal_capture(
     previous_roll_misses: int,
     cutscene_obscured_hits: int = 0,
 ) -> bool:
-    """Start no-star capture only while the surrounding screen is obscured.
+    """Start no-star capture after a confirmed Roll disappearance and reveal evidence.
 
-    Ordinary gameplay and the Collections menu can contain star-like previews
-    and screen changes. A non-star reveal therefore needs both the older
-    Dec-19 backdrop/UI obscuration check and a previously confirmed Roll
-    button that has disappeared. A transition score alone is never enough.
+    Either repeated scene-change evidence against the stable gameplay frame or
+    repeated backdrop obscuration can confirm a non-star reveal. Requiring the
+    Roll UI to have been seen and then missed keeps ordinary scene changes from
+    starting captures by themselves.
     """
     try:
-        max(0, int(transition_hits))
+        transitions = max(0, int(transition_hits))
         misses = max(0, int(previous_roll_misses))
         obscured_hits = max(0, int(cutscene_obscured_hits))
     except (TypeError, ValueError, OverflowError):
         return False
 
+    reveal_evidence = transitions >= 2 or obscured_hits >= 2
     return bool(
-        obscured_hits >= 2
+        reveal_evidence
         and roll_button_was_seen
         and not roll_button_matched
         and misses >= 1
