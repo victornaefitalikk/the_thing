@@ -86,6 +86,34 @@ def detect_reveal_transition(reference_gray, current_gray) -> dict:
     }
 
 
+def should_start_nonstar_reveal_capture(
+    transition_hits: int,
+    roll_button_was_seen: bool,
+    roll_button_matched: bool,
+    previous_roll_misses: int,
+) -> bool:
+    """Start reference capture from a real transition or a confirmed Roll disappearance.
+
+    A broad screen/HUD transition is sufficient on its own. If the transition
+    detector misses a no-star cutscene, two consecutive misses of a Roll button
+    that Jane previously confirmed provide an independent fallback.
+    """
+    try:
+        hits = max(0, int(transition_hits))
+        misses = max(0, int(previous_roll_misses))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+    return bool(
+        hits >= 1
+        or (
+            roll_button_was_seen
+            and not roll_button_matched
+            and misses >= 1
+        )
+    )
+
+
 def detect_cutscene_obscuration(frame_gray) -> dict:
     """Check whether the reveal backdrop actually hides normal gameplay and HUD.
 
