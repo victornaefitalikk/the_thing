@@ -6805,7 +6805,7 @@ class JaneWindow(QMainWindow):
 
         # Always draw the exact centered square used by detect_star_cutscene.
         frame_h, frame_w = overlay.shape[:2]
-        roi_side = max(24, int(round(min(frame_h, frame_w) * 0.88)))
+        roi_side = max(24, int(round(min(frame_h, frame_w) * 0.12)))
         roi_side = min(roi_side, frame_h, frame_w)
         roi_left = (frame_w - roi_side) // 2
         roi_top = (frame_h - roi_side) // 2
@@ -6816,7 +6816,7 @@ class JaneWindow(QMainWindow):
             (70, 225, 145), 2
         )
         cv2.putText(
-            overlay, "STAR SEARCH AREA",
+            overlay, "CENTER STAR ROI",
             (roi_left + 7, min(frame_h - 8, roi_top + 19)),
             cv2.FONT_HERSHEY_SIMPLEX, 0.48, (70, 225, 145), 1,
             cv2.LINE_AA

@@ -12,8 +12,8 @@ import numpy as np
 # button. Jane looks for the actual "ROLL" word in the lower-center UI band.
 ROLL_MATCH_THRESHOLD = 0.76
 ROLL_TEMPLATE_SCALES = (
-    0.34, 0.42, 0.50, 0.60, 0.72, 0.84, 0.98, 1.14,
-    1.32, 1.52, 1.76, 2.02, 2.32, 2.66,
+    0.62, 0.72, 0.82, 0.92, 1.00, 1.10, 1.22, 1.36,
+    1.52, 1.72, 1.94, 2.18, 2.44, 2.72,
 )
 
 
@@ -108,8 +108,8 @@ def find_roll_button_match(
     frame_h, frame_w = screen.shape[:2]
     # The Roll button sits below the game center; searching this area avoids
     # unrelated top-corner icons and general HUD text.
-    left = int(round(frame_w * 0.18))
-    right = int(round(frame_w * 0.82))
+    left = int(round(frame_w * 0.08))
+    right = int(round(frame_w * 0.92))
     top = int(round(frame_h * 0.43))
     bottom = int(round(frame_h * 0.99))
     search = screen[top:bottom, left:right]

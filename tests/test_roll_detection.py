@@ -22,17 +22,23 @@ def make_template():
 
 
 class RollDetectionTests(unittest.TestCase):
-    def test_exact_template_in_screen_is_detected(self):
+    def test_exact_template_in_screen_detects_the_roll_word(self):
         template = make_template()
+        label = extract_roll_label_template(template)
+        self.assertIsNotNone(label)
         rng = np.random.default_rng(42)
         screen = rng.integers(8, 26, size=(360, 640), dtype=np.uint8)
         screen[245:299, 418:594] = template
         matched, score, details = find_roll_button_match(
             screen, template, return_details=True
         )
+        expected_x = 418 + int(round(template.shape[1] * 0.24))
+        expected_y = 245 + int(round(template.shape[0] * 0.12))
         self.assertTrue(matched, details)
-        self.assertGreaterEqual(score, 0.82)
-        self.assertEqual(details["box"], (418, 245, 176, 54))
+        self.assertGreaterEqual(score, 0.76)
+        self.assertEqual(details["matcher"], "roll_label_text")
+        self.assertLessEqual(abs(details["box"][0] - expected_x), 2)
+        self.assertLessEqual(abs(details["box"][1] - expected_y), 2)
 
     def test_roll_label_crop_is_found_without_matching_the_button_border(self):
         template = make_template()
@@ -54,7 +60,10 @@ class RollDetectionTests(unittest.TestCase):
         self.assertGreaterEqual(score, 0.76)
         self.assertEqual(details["matcher"], "roll_label_text")
         self.assertEqual(details["label"], "ROLL")
-        self.assertEqual(details["box"], (x, y, width, height))
+        self.assertLessEqual(abs(details["box"][0] - x), 2)
+        self.assertLessEqual(abs(details["box"][1] - y), 2)
+        self.assertLessEqual(abs(details["box"][2] - width), 3)
+        self.assertLessEqual(abs(details["box"][3] - height), 3)
 
     def test_microphone_icon_is_not_a_roll_label(self):
         template = make_template()

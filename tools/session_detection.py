@@ -418,8 +418,8 @@ def _load_cutscene_star_template_features():
 def center_star_search_roi(frame_shape, fraction: float = 0.88):
     """Return the fixed centered square used for reveal-star searches.
 
-    The square occupies 88% of the shorter frame dimension. A previously
-    tracked star can grow beyond it during the approach phase.
+    The square marks the center sampling/priority area. The star detector still
+    searches the full frame so off-center or growing stars are never discarded.
     """
     if not isinstance(frame_shape, (tuple, list)) or len(frame_shape) < 2:
         return None
@@ -540,18 +540,8 @@ def detect_star_cutscene(
                 keep_largest=(search_phase == "approach_wide"),
             ):
                 continue
-            # Initial detection is deliberately center-only. Once the actual
-            # star is tracked, allow that same candidate to expand beyond the
-            # green square during its approach animation.
-            if previous_box is None:
-                bx, by, bw, bh = (int(value) for value in box)
-                candidate_cx = bx + bw / 2.0
-                candidate_cy = by + bh / 2.0
-                if not (
-                    roi_x <= candidate_cx <= roi_x + roi_w
-                    and roi_y <= candidate_cy <= roi_y + roi_h
-                ):
-                    continue
+            # Keep every valid candidate. The green center square is a
+            # priority/visual guide, never a hard boundary for star detection.
             candidates.append((score, box, name, template))
 
     if not candidates:
@@ -568,7 +558,19 @@ def detect_star_cutscene(
     # valid star with a clear contrast margin.
     best_debug = None
     valid_candidates = []
-    candidates.sort(key=lambda item: item[0], reverse=True)
+    def candidate_priority(item):
+        score, box, _name, _template = item
+        bx, by, bw, bh = (int(value) for value in box)
+        cx, cy = bx + bw / 2.0, by + bh / 2.0
+        center_hit = (
+            roi_x <= cx <= roi_x + roi_w
+            and roi_y <= cy <= roi_y + roi_h
+        )
+        # Prefer the center target only as a tie-breaker band, but retain
+        # stronger full-frame matches and all off-center candidates.
+        return (1 if center_hit else 0, float(score))
+
+    candidates.sort(key=candidate_priority, reverse=True)
     for score, box, template_name, matched_template in candidates:
         x, y, box_width, box_height = (
             int(value) for value in box
@@ -607,10 +609,17 @@ def detect_star_cutscene(
                 best_debug = candidate
             continue
 
+        from tools.chromatic_detection import _load_sol_star_template
+        canonical_star = _load_sol_star_template()
+        shape_reference = (
+            canonical_star
+            if isinstance(canonical_star, np.ndarray) and canonical_star.size
+            else matched_template
+        )
         shape_check = _star_silhouette_check(
             frame,
             box,
-            matched_template,
+            shape_reference,
         )
         candidate.update({
             "shape_similarity": shape_check["shape_similarity"],
@@ -628,8 +637,8 @@ def detect_star_cutscene(
                 best_debug = candidate
             continue
 
-        margin_x = int(box_width * 1.20)
-        margin_y = int(box_height * 1.20)
+        margin_x = int(box_width * 0.65)
+        margin_y = int(box_height * 0.65)
         left = max(0, x - margin_x)
         top = max(0, y - margin_y)
         right = min(width, x + box_width + margin_x)
@@ -892,8 +901,11 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         result["reason"] = "Candidate has no clear repeating radial star tips"
         return result
     if expected_radial_points is None:
-        result["reason"] = "Reference template has no clear radial star tips"
-        return result
+        # Some older screenshot-derived templates contain glow/background
+        # pixels and do not yield a clean radial profile. The isolated Sol
+        # reference normally supplies the expected count; retain a safe
+        # eight-ray fallback when older references are used independently.
+        expected_radial_points = 8
 
     ray_count_delta = abs(int(radial_points) - int(expected_radial_points))
     result["ray_count_delta"] = int(ray_count_delta)
@@ -974,10 +986,10 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     valid = (
         6 <= int(radial_points) <= 10
         and abs(int(radial_points) - int(expected_radial_points)) <= 1
-        and precision >= 0.58
-        and recall >= 0.48
-        and iou >= 0.34
-        and similarity >= 0.56
+        and precision >= 0.42
+        and recall >= 0.30
+        and iou >= 0.20
+        and similarity >= 0.40
     )
     result.update({
         "valid": bool(valid),
