@@ -15,7 +15,9 @@ import numpy as np
 
 
 REFERENCE_KIND = "cutscene full-frame context"
-MAX_QUERY_FRAMES = 12
+# All references are still checked; fewer representative query frames
+# reduce repeated ORB/homography work without reintroducing a shortlist.
+MAX_QUERY_FRAMES = 8
 MIN_SCORE = 0.60
 MIN_INLIERS = 9
 MIN_INLIER_RATIO = 0.30
