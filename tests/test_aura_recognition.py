@@ -163,6 +163,58 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertIn("winner led the runner-up", library.last_diagnostics["reason"])
         self.assertLess(library.last_diagnostics["margin"], 0.10)
 
+    def test_near_twin_center_references_are_left_unconfirmed(self):
+        from unittest.mock import patch
+        import aura_recognition
+
+        library = object.__new__(AuraReferenceLibrary)
+        library.auras = [
+            {
+                "name": "Gravitational",
+                "references": [{
+                    "center_crop_signatures": [{"reference": "gravitational"}],
+                    "center_crop_same_scale": True,
+                }],
+            },
+            {
+                "name": "Hades",
+                "references": [{
+                    "center_crop_signatures": [{"reference": "hades"}],
+                    "center_crop_same_scale": True,
+                }],
+            },
+        ]
+        library.last_diagnostics = {}
+        frames = [
+            np.full((48, 48, 3), index, dtype=np.uint8)
+            for index in range(6)
+        ]
+
+        def similar(_query, reference, same_scale=False):
+            identity = reference[0]["reference"]
+            return 0.94 if identity == "gravitational" else 0.88
+
+        with (
+            patch.object(
+                aura_recognition,
+                "_center_crop_signatures",
+                return_value=[{"reference": "query"}],
+            ),
+            patch.object(
+                aura_recognition,
+                "_center_crop_similarity",
+                side_effect=similar,
+            ),
+        ):
+            result = library._recognize_center_crops(frames)
+
+        self.assertIsNone(result)
+        self.assertIn(
+            "winner led the runner-up",
+            library.last_diagnostics["reason"],
+        )
+        self.assertLess(library.last_diagnostics["margin"], 0.10)
+
     def test_center_match_discards_gameplay_hud_frames_before_voting(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
