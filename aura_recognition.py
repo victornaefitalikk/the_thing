@@ -1601,34 +1601,40 @@ class AuraReferenceLibrary:
         )
 
         votes: dict[int, int] = {}
-        scores: dict[int, list[float]] = {}
+        candidate_score_totals: dict[int, float] = {}
         top_frame_counts: dict[int, int] = {}
-        top_frame_scores: dict[int, list[float]] = {}
         for result in per_frame:
+            seen_in_frame = set()
             for rank, (candidate_index, candidate_score) in enumerate(
                 result.get("top_candidates", [])
             ):
+                if candidate_index not in seen_in_frame:
+                    candidate_score_totals[candidate_index] = (
+                        candidate_score_totals.get(candidate_index, 0.0)
+                        + float(candidate_score)
+                    )
+                    seen_in_frame.add(candidate_index)
                 if rank == 0:
                     top_frame_counts[candidate_index] = (
                         top_frame_counts.get(candidate_index, 0) + 1
                     )
-                    top_frame_scores.setdefault(candidate_index, []).append(
-                        float(candidate_score)
-                    )
             winner = result["winner"]
             if winner is not None:
                 votes[winner] = votes.get(winner, 0) + 1
-                scores.setdefault(winner, []).append(result["score"])
+
+        # Missing candidates are treated as zero for that frame. This stops
+        # an aura being named from a few lucky images while scoring poorly
+        # or disappearing from the strongest candidates in the rest.
+        aggregate_scores = {
+            index: total / len(per_frame)
+            for index, total in candidate_score_totals.items()
+        }
 
         def build_top_matches(indices):
             return [
                 {
                     "name": self.auras[index]["name"],
-                    "score": float(np.mean(
-                        top_frame_scores.get(index)
-                        or scores.get(index)
-                        or [0.0]
-                    )),
+                    "score": float(aggregate_scores.get(index, 0.0)),
                     "top_frames": int(top_frame_counts.get(index, 0)),
                     "votes": int(votes.get(index, 0)),
                 }
@@ -1636,15 +1642,11 @@ class AuraReferenceLibrary:
             ]
 
         diagnostic_indices = sorted(
-            set(top_frame_counts) | set(votes),
+            set(top_frame_counts) | set(votes) | set(aggregate_scores),
             key=lambda index: (
+                aggregate_scores.get(index, 0.0),
                 votes.get(index, 0),
                 top_frame_counts.get(index, 0),
-                float(np.mean(
-                    top_frame_scores.get(index)
-                    or scores.get(index)
-                    or [0.0]
-                )),
             ),
             reverse=True,
         )
@@ -1662,7 +1664,7 @@ class AuraReferenceLibrary:
             votes,
             key=lambda index: (
                 votes[index] / len(per_frame),
-                float(np.mean(scores[index])),
+                aggregate_scores.get(index, 0.0),
             ),
             reverse=True,
         )
@@ -1676,7 +1678,7 @@ class AuraReferenceLibrary:
                 "frames": len(per_frame),
                 "thresholds": {
                     "per_frame_score": 0.54,
-                    "runner_up_margin": 0.025,
+                    "runner_up_margin": 0.06,
                 },
             }
             return None
@@ -1684,12 +1686,15 @@ class AuraReferenceLibrary:
         best_index = ranked[0]
         second_votes = votes[ranked[1]] if len(ranked) > 1 else 0
         stability = votes[best_index] / len(per_frame)
-        mean_score = float(np.mean(scores[best_index]))
-        best_margin = float(np.mean([
-            result["margin"]
-            for result in per_frame
-            if result["winner"] == best_index
-        ]))
+        mean_score = float(aggregate_scores.get(best_index, 0.0))
+        strongest_competitor_score = max(
+            (
+                score for index, score in aggregate_scores.items()
+                if index != best_index
+            ),
+            default=0.0,
+        )
+        best_margin = mean_score - strongest_competitor_score
         confidence = 0.70 * mean_score + 0.30 * stability
 
         winning_references = self.auras[best_index].get("references", [])
@@ -1714,7 +1719,7 @@ class AuraReferenceLibrary:
             )
         )
         minimum_center_votes = max(2, int(math.ceil(len(signatures) * 0.60)))
-        required_votes = max(3, int(math.ceil(len(per_frame) * 0.50)))
+        required_votes = max(3, int(math.ceil(len(per_frame) * 0.60)))
 
         rejection_reasons = []
         if (
@@ -1739,9 +1744,9 @@ class AuraReferenceLibrary:
                 f"best candidate won {votes[best_index]}/{len(per_frame)} frames "
                 f"(need {required_votes})"
             )
-        if stability < 0.62:
+        if stability < 0.60:
             rejection_reasons.append(
-                f"frame agreement was {stability:.0%} (need 62%)"
+                f"frame agreement was {stability:.0%} (need 60%)"
             )
         if mean_score < 0.54:
             rejection_reasons.append(
@@ -1751,9 +1756,9 @@ class AuraReferenceLibrary:
             rejection_reasons.append(
                 f"top candidates tied on frame votes ({votes[best_index]} each)"
             )
-        if best_margin < 0.025 - 1e-9:
+        if best_margin < 0.06 - 1e-9:
             rejection_reasons.append(
-                f"winner led the runner-up by {best_margin:.1%} (need 2.5%)"
+                f"sequence score led the runner-up by {best_margin:.1%} (need 6%)"
             )
 
         if rejection_reasons:
@@ -1770,8 +1775,8 @@ class AuraReferenceLibrary:
                 "center_presence_votes": center_presence_votes,
                 "thresholds": {
                     "average_score": 0.54,
-                    "frame_agreement": 0.62,
-                    "runner_up_margin": 0.025,
+                    "frame_agreement": 0.60,
+                    "runner_up_margin": 0.06,
                 },
             }
             return None
