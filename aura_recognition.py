@@ -1043,7 +1043,6 @@ class AuraReferenceLibrary:
             return None
 
         per_frame: list[dict] = []
-        candidate_limit = 18
 
         for signature in signatures:
             coarse_rank = []
@@ -1054,11 +1053,12 @@ class AuraReferenceLibrary:
                 )
                 coarse_rank.append((coarse_score, index))
 
-            # ORB feature matching is more expensive. Run it only on the most
-            # promising color/background candidates for each captured frame.
+            # Coarse color/background similarity orders the references, but
+            # it must not discard the correct aura before visual verification.
+            # Every loaded aura gets the same reference-scoring pass.
             coarse_rank.sort(reverse=True)
             scored = []
-            for _coarse_score, index in coarse_rank[:candidate_limit]:
+            for _coarse_score, index in coarse_rank:
                 aura = self.auras[index]
                 score = self._score_aura(signature, aura)
                 scored.append((score, index))
@@ -1117,35 +1117,11 @@ class AuraReferenceLibrary:
         ]))
         confidence = 0.70 * mean_score + 0.30 * stability
 
-        # These are conservative starting thresholds, not calibrated
-        # probabilities. Real reveal screenshots are still needed to tune them.
-        reference_geometry_required = any(
-            "context" in str(reference.get("kind", "")).casefold()
-            or reference.get("star_points") is not None
-            for aura in self.auras
-            for reference in aura.get("references", [])
-        )
-        geometry_votes = sum(
-            1 for signature in signatures
-            if signature.get("star_points") is not None
-        )
-        minimum_geometry_votes = max(2, int(math.ceil(len(signatures) * 0.20)))
-        center_presence_votes = sum(
-            1 for signature in signatures
-            if (
-                signature.get("center_hsv") is not None
-                and float(signature.get("center_contrast") or 0.0) >= 42.0
-            )
-        )
-        minimum_center_votes = max(2, int(math.ceil(len(signatures) * 0.60)))
-
+        # Full-frame references can identify cutscenes without a visible
+        # central star. Geometry and center color contribute to per-reference
+        # scoring when present; neither is a universal acceptance requirement.
         if (
-            (reference_geometry_required and geometry_votes < minimum_geometry_votes)
-            or (
-                not reference_geometry_required
-                and center_presence_votes < minimum_center_votes
-            )
-            or votes[best_index] < max(3, int(math.ceil(len(per_frame) * 0.50)))
+            votes[best_index] < max(3, int(math.ceil(len(per_frame) * 0.50)))
             or stability < 0.62
             or mean_score < 0.54
             or (len(ranked) > 1 and votes[best_index] <= second_votes)
