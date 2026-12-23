@@ -406,8 +406,9 @@ class ChromaticDetectionTests(unittest.TestCase):
             frames,
             template_path=template_path,
             minimum_template_score=0.20,
+            include_diagnostics=True,
         )
-        self.assertIsNotNone(result)
+        self.assertTrue(result["detected"], result)
         self.assertEqual(result["name"], "Chromatic")
         self.assertGreaterEqual(result["votes"], 4)
 
