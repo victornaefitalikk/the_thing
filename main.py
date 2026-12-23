@@ -88,6 +88,7 @@ from tools.session_detection import (
     should_scan_for_reveal,
     detect_virtual_fatal_error_center_color,
 )
+
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
     detect_chromatic_center_color,
@@ -707,6 +708,10 @@ def find_roblox_window():
             wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
         ]
         user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [
+            wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+        ]
+        user32.GetWindowRect.restype = wintypes.BOOL
         user32.GetWindowThreadProcessId.argtypes = [
             wintypes.HWND, ctypes.POINTER(wintypes.DWORD)
         ]
@@ -777,9 +782,26 @@ def find_roblox_window():
             title_match = "roblox" in lowered and "studio" not in lowered
             process_match = is_roblox_player(hwnd)
             if process_match or title_match:
+                rect = wintypes.RECT()
+                if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    return True
+                width = max(0, int(rect.right) - int(rect.left))
+                height = max(0, int(rect.bottom) - int(rect.top))
+                area = width * height
+                if width < 240 or height < 180:
+                    return True
                 handle = getattr(hwnd, "value", hwnd)
+                # A titled Roblox game window outranks titleless utility
+                # windows from the same Player process. Among equally ranked
+                # candidates, prefer the largest visible game surface.
+                priority = (
+                    0 if process_match and title
+                    else 1 if process_match
+                    else 2
+                )
                 matches.append((
-                    0 if process_match else 1,
+                    priority,
+                    -area,
                     int(handle),
                     title or "Roblox",
                 ))
@@ -789,8 +811,8 @@ def find_roblox_window():
         user32.EnumWindows(callback, 0)
         if not matches:
             return None, None
-        matches.sort(key=lambda item: item[0])
-        _priority, handle, title = matches[0]
+        matches.sort(key=lambda item: (item[0], item[1]))
+        _priority, _negative_area, handle, title = matches[0]
         return handle, title
     except (AttributeError, OSError, TypeError, ValueError):
         return None, None
@@ -1396,18 +1418,34 @@ def _get_roll_template_variants(template, display_scale=1.0):
     return _ROLL_TEMPLATE_VARIANT_CACHE[cache_key][1]
 
 
-def find_roll_button_match(screen_image, template, display_scale=1.0):
-    """Find the Roll UI using cached scales without changing match thresholds."""
+def find_roll_button_match(
+    screen_image,
+    template,
+    display_scale=1.0,
+    return_details=False,
+):
+    """Run the original cached multi-scale Roll template match."""
+    details = {
+        "box": None,
+        "scale": None,
+        "threshold": 0.76,
+        "template_available": bool(
+            isinstance(template, np.ndarray) and template.size
+        ),
+    }
     if (
         screen_image is None
         or not isinstance(screen_image, np.ndarray)
         or screen_image.size == 0
         or template is None
     ):
-        return False, 0.0
+        return (False, 0.0, details) if return_details else (False, 0.0)
 
     frame_h, frame_w = screen_image.shape[:2]
     best_score = 0.0
+    best_location = None
+    best_dimensions = None
+    best_scale = None
     for scaled, width, height in _get_roll_template_variants(
         template, display_scale
     ):
@@ -1416,14 +1454,33 @@ def find_roll_button_match(screen_image, template, display_scale=1.0):
         result = cv2.matchTemplate(
             screen_image, scaled, cv2.TM_CCOEFF_NORMED
         )
-        _minimum, maximum, _min_location, _max_location = cv2.minMaxLoc(result)
-        best_score = max(best_score, float(maximum))
-        # Once a scale produces a near-perfect match, evaluating larger
-        # scales cannot materially improve the detection decision.
+        _minimum, maximum, _min_location, max_location = cv2.minMaxLoc(result)
+        score = float(maximum)
+        if score > best_score:
+            best_score = score
+            best_location = max_location
+            best_dimensions = (width, height)
+            base_width = max(
+                1,
+                int(round(template.shape[1] * max(0.01, min(1.0, float(display_scale))))),
+            )
+            best_scale = width / float(base_width)
         if best_score >= 0.93:
             break
 
-    return best_score >= 0.76, best_score
+    if best_location is not None and best_dimensions is not None:
+        details["box"] = (
+            int(best_location[0]),
+            int(best_location[1]),
+            int(best_dimensions[0]),
+            int(best_dimensions[1]),
+        )
+        details["scale"] = float(best_scale) if best_scale is not None else None
+    matched = best_score >= 0.76
+    return (
+        (matched, best_score, details)
+        if return_details else (matched, best_score)
+    )
 
 
 class Card(QFrame):
@@ -3012,6 +3069,7 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_frame_times = []
         # Keep a small, local-only image trail for the Detection Debugger.
         self._detection_debug_frames = []
+        self._latest_roll_debug_data = None
         self._detection_debug_sequence = 0
         self._detection_debug_status = "Waiting for the next reveal capture."
         self._detection_debug_vfe = {}
@@ -3057,6 +3115,7 @@ class JaneWindow(QMainWindow):
         self._roll_last_match_signature = None
         self._roll_last_match_scale = None
         self._roll_last_match_result = (False, 0.0)
+        self._roll_last_match_details = {}
         self._scan_generation = 0
         # Limit background work so recognition cannot occupy every CPU core.
         self.thread_pool = QThreadPool(self)
@@ -3381,6 +3440,7 @@ class JaneWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         if index == 4 and hasattr(self, "debugger_timeline"):
             self._refresh_detection_debug_timeline()
+            self.render_latest_roll_debug_preview()
         titles = [
             ("Overview", "Session, auras and inventory."),
             ("Auras", "Your tracked auras."),
@@ -3767,6 +3827,7 @@ class JaneWindow(QMainWindow):
         self._roll_last_match_signature = None
         self._roll_last_match_scale = None
         self._roll_last_match_result = (False, 0.0)
+        self._roll_last_match_details = {}
         self._last_transition_metrics = {}
         self._aura_reveal_pending = False
         self._virtual_fatal_error_pending = False
@@ -3848,6 +3909,7 @@ class JaneWindow(QMainWindow):
         self._roll_last_match_signature = None
         self._roll_last_match_scale = None
         self._roll_last_match_result = (False, 0.0)
+        self._roll_last_match_details = {}
         self._last_transition_metrics = {}
         self.update_start_button()
         self.set_monitor_status("Detection stopped")
@@ -4321,9 +4383,13 @@ class JaneWindow(QMainWindow):
         def inspect_roll_ui():
             if reuse_match:
                 matched, confidence = cached_match, cached_confidence
+                roll_match_debug = getattr(
+                    self, "_roll_last_match_details", {}
+                ) or {}
             else:
-                matched, confidence = find_roll_button_match(
-                    screenshot, template, display_scale=scale
+                matched, confidence, roll_match_debug = find_roll_button_match(
+                    screenshot, template, display_scale=scale,
+                    return_details=True,
                 )
             star_hits = []
             full_frame_capture_hits = []
@@ -4433,7 +4499,7 @@ class JaneWindow(QMainWindow):
                 color = strongest["color"]
                 star_cutscene = {
                     "detected": True,
-                    "reason": "Centered radial star and obscured reveal backdrop confirmed after a scene transition",
+                    "reason": "Star silhouette and obscured reveal backdrop confirmed after a scene transition",
                     "trigger_mode": "center_radial_star",
                     "template": shape.get("template"),
                     "template_score": float(shape.get("template_score") or 0.0),
@@ -4531,7 +4597,7 @@ class JaneWindow(QMainWindow):
                         star_match_debug.get("box")
                         if isinstance(star_match_debug, dict) else None
                     ),
-                    "trigger_mode": "star_template",
+                    "trigger_mode": "center_radial_star",
                 }
 
             return {
@@ -4540,6 +4606,7 @@ class JaneWindow(QMainWindow):
                 "screenshot": screenshot,
                 "matched": matched,
                 "confidence": confidence,
+                "roll_match_debug": roll_match_debug,
                 "match_signature": signature,
                 "match_scale": scale,
                 "star_cutscene": star_cutscene,
@@ -4571,6 +4638,16 @@ class JaneWindow(QMainWindow):
         screenshot = result["screenshot"]
         matched = bool(result["matched"])
         confidence = float(result["confidence"])
+        roll_match_debug = result.get("roll_match_debug") or {}
+        self._roll_last_match_details = roll_match_debug
+        self._latest_roll_debug_data = {
+            "frame": screenshot,
+            "matched": matched,
+            "confidence": confidence,
+            "details": roll_match_debug,
+        }
+        if hasattr(self, "debugger_roll_frame_preview"):
+            self.render_latest_roll_debug_preview()
         signature = result.get("match_signature")
         if isinstance(signature, np.ndarray):
             self._roll_last_match_signature = signature
@@ -6807,6 +6884,98 @@ class JaneWindow(QMainWindow):
         controls_layout.addLayout(counts)
         layout.addWidget(controls)
 
+        roll_preview_card = Card()
+        roll_preview_layout = QVBoxLayout(roll_preview_card)
+        roll_preview_layout.setContentsMargins(14, 12, 14, 12)
+        roll_preview_layout.setSpacing(8)
+
+        roll_preview_title = QLabel("Center star scan + ROLL label · live view")
+        roll_preview_title.setObjectName("CardTitle")
+        roll_preview_note = QLabel(
+            "The green square is Jane's centered star-search area. The small "
+            "word box marks the literal ROLL label candidate; green means matched, "
+            "orange means rejected."
+        )
+        roll_preview_note.setObjectName("SmallMuted")
+        roll_preview_note.setWordWrap(True)
+
+        roll_preview_row = QHBoxLayout()
+        roll_preview_row.setSpacing(12)
+        self.debugger_roll_frame_preview = QLabel(
+            "Start monitoring with Roblox open to see the live Roll scan."
+        )
+        self.debugger_roll_frame_preview.setAlignment(Qt.AlignCenter)
+        self.debugger_roll_frame_preview.setMinimumSize(470, 235)
+        self.debugger_roll_frame_preview.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
+            "color:#86a6ba; padding:6px;"
+        )
+        self.debugger_roll_frame_preview.setScaledContents(False)
+
+        roll_info_layout = QVBoxLayout()
+        roll_info_layout.setSpacing(7)
+        self.debugger_roll_status_label = QLabel("Roll matcher: waiting for a frame")
+        self.debugger_roll_status_label.setObjectName("EyebrowAccent")
+        self.debugger_roll_status_label.setWordWrap(True)
+        self.debugger_roll_details_label = QLabel(
+            "Candidate coordinates and score will appear here."
+        )
+        self.debugger_roll_details_label.setObjectName("SmallMuted")
+        self.debugger_roll_details_label.setWordWrap(True)
+        roll_info_layout.addWidget(self.debugger_roll_status_label)
+        roll_info_layout.addWidget(self.debugger_roll_details_label)
+
+        roll_thumbnails = QHBoxLayout()
+        roll_thumbnails.setSpacing(8)
+        candidate_column = QVBoxLayout()
+        candidate_title = QLabel("Best candidate crop")
+        candidate_title.setObjectName("SmallMuted")
+        self.debugger_roll_candidate_preview = QLabel("No candidate")
+        self.debugger_roll_candidate_preview.setAlignment(Qt.AlignCenter)
+        self.debugger_roll_candidate_preview.setMinimumSize(150, 105)
+        self.debugger_roll_candidate_preview.setMaximumHeight(125)
+        self.debugger_roll_candidate_preview.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
+            "color:#86a6ba;"
+        )
+        candidate_column.addWidget(candidate_title)
+        candidate_column.addWidget(self.debugger_roll_candidate_preview)
+
+        template_column = QVBoxLayout()
+        template_title = QLabel("Stored Roll reference")
+        template_title.setObjectName("SmallMuted")
+        self.debugger_roll_template_preview = QLabel("Template unavailable")
+        self.debugger_roll_template_preview.setAlignment(Qt.AlignCenter)
+        self.debugger_roll_template_preview.setMinimumSize(150, 105)
+        self.debugger_roll_template_preview.setMaximumHeight(125)
+        self.debugger_roll_template_preview.setStyleSheet(
+            "background:#061521; border:1px solid #1b465c; border-radius:8px; "
+            "color:#86a6ba;"
+        )
+        template_column.addWidget(template_title)
+        template_column.addWidget(self.debugger_roll_template_preview)
+        roll_thumbnails.addLayout(candidate_column, 1)
+        roll_thumbnails.addLayout(template_column, 1)
+        roll_info_layout.addLayout(roll_thumbnails)
+        roll_info_layout.addStretch(1)
+
+        roll_preview_row.addWidget(self.debugger_roll_frame_preview, 3)
+        roll_preview_row.addLayout(roll_info_layout, 2)
+        roll_preview_layout.addWidget(roll_preview_title)
+        roll_preview_layout.addWidget(roll_preview_note)
+        roll_preview_layout.addLayout(roll_preview_row)
+        layout.addWidget(roll_preview_card)
+
+        template_qimage = self._debug_qimage(self.roll_template)
+        if template_qimage is not None:
+            self.debugger_roll_template_preview.setPixmap(
+                QPixmap.fromImage(template_qimage).scaled(
+                    self.debugger_roll_template_preview.size(),
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+            )
+
         timeline_card = Card()
         timeline_layout = QVBoxLayout(timeline_card)
         timeline_layout.setContentsMargins(14, 11, 14, 11)
@@ -6927,6 +7096,161 @@ class JaneWindow(QMainWindow):
         inspection_row.addWidget(details_card, 1)
         layout.addLayout(inspection_row, 1)
         return page
+
+    def render_latest_roll_debug_preview(self):
+        """Show the center star-search square and the literal ROLL text candidate."""
+        if not hasattr(self, "debugger_roll_frame_preview"):
+            return
+
+        data = self._latest_roll_debug_data
+        if not isinstance(data, dict):
+            self.debugger_roll_frame_preview.setPixmap(QPixmap())
+            self.debugger_roll_frame_preview.setText(
+                "Start monitoring with Roblox open to see the live Roll scan."
+            )
+            self.debugger_roll_candidate_preview.setPixmap(QPixmap())
+            self.debugger_roll_candidate_preview.setText("No candidate")
+            self.debugger_roll_details_label.setText(
+                "Candidate coordinates and score will appear here."
+            )
+            return
+
+        frame = data.get("frame")
+        if not isinstance(frame, np.ndarray) or frame.size == 0:
+            self.debugger_roll_frame_preview.setPixmap(QPixmap())
+            self.debugger_roll_frame_preview.setText("No usable Roblox frame.")
+            return
+
+        matched = bool(data.get("matched"))
+        confidence = float(data.get("confidence") or 0.0)
+        details = data.get("details") or {}
+        box = details.get("box")
+        overlay = cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB)
+
+        # Always draw the exact centered square used by detect_star_cutscene.
+        frame_h, frame_w = overlay.shape[:2]
+        roi_side = max(48, int(round(min(frame_h, frame_w) * 0.42)))
+        roi_side = min(roi_side, frame_h, frame_w)
+        roi_left = (frame_w - roi_side) // 2
+        roi_top = (frame_h - roi_side) // 2
+        roi_right = roi_left + roi_side - 1
+        roi_bottom = roi_top + roi_side - 1
+        cv2.rectangle(
+            overlay, (roi_left, roi_top), (roi_right, roi_bottom),
+            (70, 225, 145), 2
+        )
+        cv2.putText(
+            overlay, "CENTER STAR SEARCH",
+            (roi_left + 7, min(frame_h - 8, roi_top + 19)),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.48, (70, 225, 145), 1,
+            cv2.LINE_AA
+        )
+
+        candidate_crop = None
+        if isinstance(box, (tuple, list)) and len(box) == 4:
+            x, y, width, height = (int(value) for value in box)
+            frame_h, frame_w = overlay.shape[:2]
+            left = max(0, min(frame_w - 1, x))
+            top = max(0, min(frame_h - 1, y))
+            right = max(left + 1, min(frame_w, x + width))
+            bottom = max(top + 1, min(frame_h, y + height))
+            color = (70, 225, 145) if matched else (255, 170, 65)
+            cv2.rectangle(
+                overlay, (left, top), (right - 1, bottom - 1), color, 2
+            )
+            tag = (
+                f"ROLL MATCH {confidence:.1%}"
+                if matched else f"BEST CANDIDATE {confidence:.1%}"
+            )
+            text_y = max(18, top - 7)
+            cv2.putText(
+                overlay,
+                tag,
+                (left, text_y),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.48,
+                color,
+                1,
+                cv2.LINE_AA,
+            )
+            pad_x = max(4, int(round(width * 0.10)))
+            pad_y = max(4, int(round(height * 0.10)))
+            crop_left = max(0, left - pad_x)
+            crop_top = max(0, top - pad_y)
+            crop_right = min(frame_w, right + pad_x)
+            crop_bottom = min(frame_h, bottom + pad_y)
+            candidate_crop = frame[crop_top:crop_bottom, crop_left:crop_right]
+
+            match_scale = details.get("scale")
+            self.debugger_roll_details_label.setText(
+                f"ROLL text match: {confidence:.1%} · required: "
+                f"{float(details.get('threshold') or 0.76):.0%}\n"
+                f"Result: {'MATCHED' if matched else 'REJECTED'}\n"
+                f"Box: x={x}, y={y}, w={width}, h={height}\n"
+                f"Template scale: {float(match_scale):.2f}× · "
+                f"Frame: {frame_w}×{frame_h}"
+                if match_scale is not None else
+                f"Confidence: {confidence:.1%} · required: 76.0%\n"
+                f"Box: x={x}, y={y}, w={width}, h={height}\n"
+                f"Frame: {frame_w}×{frame_h}"
+            )
+        else:
+            template_available = bool(details.get("template_available"))
+            self.debugger_roll_details_label.setText(
+                f"ROLL text match: {confidence:.1%} · required: "
+                f"{float(details.get('threshold') or 0.76):.0%}\n"
+                + (
+                    "No candidate location returned by template matching."
+                    if template_available
+                    else "Roll reference template is missing or could not be loaded."
+                )
+                + f"\nFrame: {overlay.shape[1]}×{overlay.shape[0]}"
+            )
+
+        self.debugger_roll_status_label.setText(
+            "ROLL LABEL FOUND" if matched
+            else "ROLL TEXT CANDIDATE · BELOW THRESHOLD"
+            if box is not None
+            else "NO ROLL TEXT CANDIDATE"
+        )
+        frame_image = self._debug_qimage(overlay)
+        if frame_image is not None:
+            self.debugger_roll_frame_preview.setText("")
+            self.debugger_roll_frame_preview.setPixmap(
+                QPixmap.fromImage(frame_image).scaled(
+                    self.debugger_roll_frame_preview.size(),
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+            )
+
+        crop_image = self._debug_qimage(candidate_crop)
+        if crop_image is not None:
+            self.debugger_roll_candidate_preview.setText("")
+            self.debugger_roll_candidate_preview.setPixmap(
+                QPixmap.fromImage(crop_image).scaled(
+                    self.debugger_roll_candidate_preview.size(),
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+            )
+        else:
+            self.debugger_roll_candidate_preview.setPixmap(QPixmap())
+            self.debugger_roll_candidate_preview.setText("No candidate")
+
+        template_image = self._debug_qimage(self.roll_template)
+        if template_image is not None:
+            self.debugger_roll_template_preview.setText("")
+            self.debugger_roll_template_preview.setPixmap(
+                QPixmap.fromImage(template_image).scaled(
+                    self.debugger_roll_template_preview.size(),
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+            )
+        else:
+            self.debugger_roll_template_preview.setPixmap(QPixmap())
+            self.debugger_roll_template_preview.setText("Template unavailable")
 
     @staticmethod
     def _debug_qimage(array):

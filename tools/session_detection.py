@@ -293,7 +293,7 @@ def detect_center_star_color(frame_rgb) -> dict:
     if minimum_side < 24:
         result["reason"] = "Captured frame is too small"
         return result
-    side = min(49, max(7, int(round(minimum_side * 0.035))))
+    side = min(49, max(7, int(round(minimum_side * 0.05))))
     half = side // 2
     center_x, center_y = width // 2, height // 2
     left, right = max(0, center_x - half), min(width, center_x + half + 1)
@@ -350,9 +350,16 @@ def _load_cutscene_star_templates():
         _default_template_path,
         _extract_star_crop,
         _load_chromatic_star_template,
+        _load_sol_star_template,
     )
 
     templates = []
+    # Use the clean, isolated Sol silhouette as the primary reveal shape.
+    # Screenshot-derived and Chromatic references remain for compatibility.
+    sol_template = _load_sol_star_template()
+    if sol_template is not None:
+        templates.append(("Sol", sol_template))
+
     general_path = _default_template_path()
     if general_path is not None and general_path.is_file():
         image = cv2.imread(str(general_path), cv2.IMREAD_COLOR)
@@ -798,6 +805,9 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         "shape_precision": 0.0,
         "shape_recall": 0.0,
         "radial_points": None,
+        "expected_radial_points": None,
+        "ray_count_delta": None,
+        "reason": "No usable silhouette candidate",
         "contour_box": None,
     }
     if (
@@ -922,10 +932,55 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         contour,
         (float(center_x), float(center_y)),
     )
-    if radial_points is None:
+    expected_mask = _make_star_mask(template_crop)
+    expected_contours, _expected_hierarchy = cv2.findContours(
+        expected_mask.astype(np.uint8),
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE,
+    )
+    if not expected_contours:
+        result["reason"] = "Reference template has no isolated star silhouette"
         return result
 
-    expected_mask = _make_star_mask(template_crop)
+    expected_contour = max(expected_contours, key=cv2.contourArea)
+    expected_moments = cv2.moments(expected_contour)
+    if expected_moments["m00"] <= 0:
+        result["reason"] = "Reference template has no measurable star center"
+        return result
+    expected_center = (
+        expected_moments["m10"] / expected_moments["m00"],
+        expected_moments["m01"] / expected_moments["m00"],
+    )
+    expected_radial_points = radial_star_points(
+        expected_contour,
+        (float(expected_center[0]), float(expected_center[1])),
+    )
+    result["radial_points"] = (
+        int(radial_points) if radial_points is not None else None
+    )
+    result["expected_radial_points"] = (
+        int(expected_radial_points)
+        if expected_radial_points is not None else None
+    )
+    if radial_points is None:
+        result["reason"] = "Candidate has no clear repeating radial star tips"
+        return result
+    if expected_radial_points is None:
+        # Some older screenshot-derived templates contain glow/background
+        # pixels and do not yield a clean radial profile. The isolated Sol
+        # reference normally supplies the expected count; retain a safe
+        # eight-ray fallback when older references are used independently.
+        expected_radial_points = 8
+
+    ray_count_delta = abs(int(radial_points) - int(expected_radial_points))
+    result["ray_count_delta"] = int(ray_count_delta)
+    if not (6 <= int(radial_points) <= 10) or ray_count_delta > 1:
+        result["reason"] = (
+            f"Candidate has {int(radial_points)} radial tips; "
+            f"the reference star has {int(expected_radial_points)}"
+        )
+        return result
+
     target_size = (96, 96)
     expected = cv2.resize(
         expected_mask.astype(np.uint8),
@@ -940,8 +995,8 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         expected_center_x = expected_moments["m10"] / expected_moments["m00"]
         expected_center_y = expected_moments["m01"] / expected_moments["m00"]
     else:
-        expected_center_x = target_size[0] / 2.0
-        expected_center_y = target_size[1] / 2.0
+        result["reason"] = "Reference star mask has no measurable center"
+        return result
     actual_center_x = center_x / max(1.0, patch_w) * target_size[0]
     actual_center_y = center_y / max(1.0, patch_h) * target_size[1]
     shift_x = int(round(actual_center_x - expected_center_x))
@@ -990,8 +1045,12 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
     # A genuine reveal star should have several clear radial tips and a
     # silhouette that overlaps the supplied star mask. Rings, character
     # effects and random bright blobs are rejected even if their edges score.
+    # A vague radial object is not enough. Require the same ray count as
+    # the supplied reference plus close silhouette overlap. The looser legacy
+    # 0.20 IoU gate allowed unrelated rounded UI icons to survive validation.
     valid = (
-        4 <= int(radial_points) <= 10
+        6 <= int(radial_points) <= 10
+        and abs(int(radial_points) - int(expected_radial_points)) <= 1
         and precision >= 0.42
         and recall >= 0.30
         and iou >= 0.20
@@ -1005,6 +1064,13 @@ def _star_silhouette_check(frame_gray, box, template_crop) -> dict:
         "shape_precision": precision,
         "shape_recall": recall,
         "radial_points": int(radial_points),
+        "expected_radial_points": int(expected_radial_points),
+        "ray_count_delta": int(ray_count_delta),
+        "reason": (
+            "Reference star silhouette confirmed"
+            if valid else
+            "Candidate silhouette is too different from the reference star"
+        ),
     })
     return result
 
@@ -1323,7 +1389,7 @@ def detect_virtual_fatal_error_center_color(
         "star_trace": [],
         "match_position": [50, 50],
         "thresholds": {
-            "center_patch": "fixed 3.5% center patch for color; 20% center ROI only for white-star shape",
+            "center_patch": "fixed 5% center patch for color; 20% center ROI only for white-star shape",
             "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.0],
             "opening_white_shape": "4–12 radial tips in a fixed center ROI",
@@ -1759,6 +1825,7 @@ def detect_virtual_fatal_error(
         "star_box": None,
         "white_reference_white_ratio": 0.0,
         "white_reference_neutral_ratio": 0.0,
+        "growth_confirmed": False,
     }
     if not isinstance(frames, (list, tuple)) or len(frames) < 8:
         return result

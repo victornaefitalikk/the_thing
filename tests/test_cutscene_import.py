@@ -1,4 +1,5 @@
 import json
+import cv2
 import tempfile
 import unittest
 import zipfile
@@ -95,10 +96,9 @@ class CutsceneImportTests(unittest.TestCase):
             stored_files = [
                 library / item["file"] for item in aura["images"]
             ]
-
-        self.assertEqual(saved, 2)
-        self.assertEqual(len(stored_files), 2)
-        self.assertTrue(all(path.is_file() for path in stored_files))
+            self.assertEqual(saved, 2)
+            self.assertEqual(len(stored_files), 2)
+            self.assertTrue(all(path.is_file() for path in stored_files))
 
     def test_reimporting_same_archive_does_not_duplicate_image_records(self):
         with tempfile.TemporaryDirectory() as temporary:
