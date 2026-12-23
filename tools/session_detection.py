@@ -421,11 +421,11 @@ def detect_star_cutscene(
     search_phase: str = "normal",
     previous_box=None,
 ) -> dict:
-    """Detect the star-on-obscured-background reveal without using the Roll UI.
+    """Detect a complete known star silhouette without assuming a dark backdrop.
 
-    A candidate must match a known star silhouette anywhere in the usable window
-    and sit on a predominantly dark, low-detail cutscene backdrop.
-    This is intentionally stricter than a generic star/shape detector.
+    The template match and measured radial silhouette are the identity gate.
+    Background luminance/detail are returned only as diagnostics because aura
+    cutscenes can be bright, colored, or visually busy.
     """
     empty = {
         "detected": False,
@@ -592,24 +592,27 @@ def detect_star_cutscene(
         background_mask = np.ones((height, width), dtype=bool)
         background_mask[top:bottom, left:right] = False
         background = frame[background_mask]
-        if background.size < frame.size * 0.35:
-            candidate["reason"] = "Not enough background remains around the star"
-            if best_debug is None:
-                best_debug = candidate
-            continue
-
-        dark_ratio = float(np.mean(background <= 80))
-        background_mean = float(np.mean(background))
-        background_std = float(np.std(background))
         edges = cv2.Canny(frame, 55, 125)
-        background_edge_ratio = float(
-            np.mean(edges[background_mask] > 0)
-        )
         star_patch = frame[y:y + box_height, x:x + box_width]
-        star_contrast = float(
-            np.percentile(star_patch, 95)
-            - np.percentile(background, 85)
-        )
+        if background.size:
+            dark_ratio = float(np.mean(background <= 80))
+            background_mean = float(np.mean(background))
+            background_std = float(np.std(background))
+            background_edge_ratio = float(
+                np.mean(edges[background_mask] > 0)
+            )
+            star_contrast = float(
+                np.percentile(star_patch, 95)
+                - np.percentile(background, 85)
+            )
+        else:
+            # Very large approach frames can leave little background outside
+            # the star's padded box. That is diagnostic, not a failed match.
+            dark_ratio = 0.0
+            background_mean = 0.0
+            background_std = 0.0
+            background_edge_ratio = 0.0
+            star_contrast = 0.0
         candidate.update({
             "dark_ratio": dark_ratio,
             "background_mean": background_mean,
@@ -630,40 +633,31 @@ def detect_star_cutscene(
             and float(shape_check["shape_similarity"]) >= 0.44
         )
 
-        dark_backdrop = (
+        candidate["dark_backdrop"] = bool(
             dark_ratio >= 0.42
             and background_mean <= 112.0
             and background_edge_ratio <= 0.14
             and star_contrast >= 24.0
         )
-        smooth_colored_backdrop = (
+        candidate["smooth_backdrop"] = bool(
             background_edge_ratio <= 0.085
             and background_std <= 48.0
-            and star_contrast >= 12.0
-        )
-        white_star_dark_backdrop = (
-            bright_white_star
-            and dark_ratio >= 0.36
-            and background_mean <= 118.0
-            and background_edge_ratio <= 0.24
-            and star_contrast >= 48.0
         )
         candidate["white_star_brightness"] = white_star_brightness
         candidate["white_star_bright_ratio"] = white_star_bright_ratio
-        if dark_backdrop or smooth_colored_backdrop or white_star_dark_backdrop:
-            candidate["detected"] = True
-            candidate["reason"] = "Star cutscene conditions matched"
-            rank = (
-                float(score)
-                + min(120.0, max(0.0, star_contrast)) / 400.0
-                + shape_check["shape_similarity"] * 0.10
-            )
-            valid_candidates.append((rank, candidate))
-        elif best_debug is None:
-            candidate["reason"] = (
-                "Star found, but the surrounding screen does not look like a reveal cutscene"
-            )
-            best_debug = candidate
+
+        # Once the exact template and complete silhouette pass, accept it.
+        # Brightness and visual detail of the aura backdrop are irrelevant.
+        candidate["detected"] = True
+        candidate["reason"] = (
+            "Star silhouette matched; background brightness/detail ignored"
+        )
+        rank = (
+            float(score)
+            + min(120.0, max(0.0, star_contrast)) / 800.0
+            + shape_check["shape_similarity"] * 0.10
+        )
+        valid_candidates.append((rank, candidate))
 
     if valid_candidates:
         result = max(valid_candidates, key=lambda item: item[0])[1]
