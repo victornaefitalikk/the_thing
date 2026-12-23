@@ -325,7 +325,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
             result = library.recognize([query_rgb.copy() for _ in range(6)])
 
         self.assertIsNone(result)
-        self.assertIn("sequence score led the runner-up", library.last_diagnostics["reason"])
+        self.assertIn("winner led the runner-up", library.last_diagnostics["reason"])
 
     def test_star_and_immediate_background_colours_are_compared_separately(self):
         green_backdrop = np.full((160, 160, 3), (0, 180, 0), dtype=np.uint8)
