@@ -2579,20 +2579,31 @@ def detect_virtual_fatal_error(
         # around this point. The center-color verifier uses the same 5.5s
         # minimum delay; waiting until 7s loses valid blue-only captures.
         target_start = max(reference_elapsed + 4.25, 5.5)
-    target_window = [
+    # Keep an early observation window for diagnostics so a partial capture
+    # can report that the star has already turned blue, but do not confirm from
+    # that early blue alone. The recorded reveal's decisive blue/green phase
+    # begins around 7 seconds after the opening white anchor.
+    observation_window = [
         item for item in stable
         if target_start <= item["elapsed_seconds"] <= 13.2
+    ]
+    confirmation_start = (
+        target_start if late_start else max(target_start, reference_elapsed + 7.0)
+    )
+    target_window = [
+        item for item in observation_window
+        if confirmation_start <= item["elapsed_seconds"] <= 13.2
     ]
     target_color_samples = [
         item for item in target_window
         if item["star_label"] in ("green", "blue", "red", "white")
     ]
     green_samples = [
-        item for item in target_window
+        item for item in observation_window
         if item["star_label"] == "green"
     ]
     blue_samples = [
-        item for item in target_window
+        item for item in observation_window
         if item["star_label"] == "blue"
     ]
     final_color_samples = [
