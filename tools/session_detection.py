@@ -345,7 +345,7 @@ def detect_center_star_color(frame_rgb) -> dict:
 
 @lru_cache(maxsize=1)
 def _load_cutscene_star_templates():
-    """Load and cache the star crops used by the low-cost cutscene trigger."""
+    """Load the isolated Sol silhouette; fall back only on older installs."""
     from tools.chromatic_detection import (
         _default_template_path,
         _extract_star_crop,
@@ -353,13 +353,13 @@ def _load_cutscene_star_templates():
         _load_sol_star_template,
     )
 
-    templates = []
-    # Use the clean, isolated Sol silhouette as the primary reveal shape.
-    # Screenshot-derived and Chromatic references remain for compatibility.
     sol_template = _load_sol_star_template()
     if sol_template is not None:
-        templates.append(("Sol", sol_template))
+        # Mixing unrelated references makes partial/background correlations
+        # compete with the actual supplied Sol silhouette.
+        return (("Sol", sol_template),)
 
+    templates = []
     general_path = _default_template_path()
     if general_path is not None and general_path.is_file():
         image = cv2.imread(str(general_path), cv2.IMREAD_COLOR)
@@ -483,34 +483,18 @@ def detect_star_cutscene(
 
     height, width = frame.shape[:2]
     min_dimension = float(min(height, width))
-    roi_fractions = {
-        "initial_wide": 0.38,
-        "normal": 0.56,
-        "approach_wide": 0.96,
-    }
-    roi_fraction = roi_fractions.get(search_phase, 0.56)
-    roi_side = min(
-        min(height, width),
-        max(48, int(round(min_dimension * roi_fraction))),
-    )
-    roi_left = (width - roi_side) // 2
-    roi_top = (height - roi_side) // 2
-    roi = frame[
-        roi_top:roi_top + roi_side,
-        roi_left:roi_left + roi_side,
-    ]
-    if roi.size == 0:
-        result = dict(empty)
-        result["reason"] = "Could not extract centered star search region"
-        return result
-
+    roi = frame
+    roi_left = 0
+    roi_top = 0
     center_roi_box = (
-        int(round(roi_left / scale)),
-        int(round(roi_top / scale)),
-        int(round(roi_side / scale)),
-        int(round(roi_side / scale)),
+        0,
+        0,
+        int(round(original_width)),
+        int(round(original_height)),
     )
     result = dict(empty)
+    # This is now the full search canvas; candidate centers are constrained
+    # separately below, so a large centered star is never cut by the ROI.
     result["center_roi_box"] = center_roi_box
 
     templates = _load_cutscene_star_template_features()
@@ -521,22 +505,24 @@ def detect_star_cutscene(
     # Do not waste the tiny-size search on random 12px edge fragments. The
     # smallest searched scale remains small enough for the opening star, but
     # each candidate still has to pass the complete silhouette comparison.
+    # These are full-frame height ratios from the previous working detector.
+    # Tiny opening stars and large approach stars must both fit in the search.
     phase_ratios = {
         "initial_wide": (
-            0.10, 0.12, 0.145, 0.17, 0.205, 0.25, 0.30,
-            0.36, 0.44, 0.54, 0.66, 0.80, 0.94,
+            0.025, 0.035, 0.045, 0.055, 0.075,
+            0.10, 0.14, 0.20, 0.28, 0.38, 0.52, 0.68,
         ),
         "normal": (
-            0.075, 0.095, 0.12, 0.15, 0.185, 0.23, 0.28,
-            0.34, 0.42, 0.52, 0.64, 0.78, 0.92,
+            0.025, 0.035, 0.045, 0.055, 0.06,
+            0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
         ),
         "approach_wide": (
-            0.055, 0.075, 0.095, 0.12, 0.15, 0.185, 0.23,
-            0.28, 0.34, 0.42, 0.52, 0.64, 0.78, 0.92, 0.98,
+            0.025, 0.035, 0.05, 0.07, 0.09, 0.10,
+            0.14, 0.18, 0.24, 0.32, 0.42, 0.55, 0.68, 0.78,
         ),
     }.get(search_phase, (
-        0.075, 0.095, 0.12, 0.15, 0.185, 0.23, 0.28,
-        0.34, 0.42, 0.52, 0.64, 0.78, 0.92,
+        0.025, 0.035, 0.045, 0.055, 0.06,
+        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
     ))
 
     from tools.chromatic_detection import _edge_feature, _match_star
@@ -587,6 +573,13 @@ def detect_star_cutscene(
                 max(1, int(round(bw / scale))),
                 max(1, int(round(bh / scale))),
             )
+
+            if not _is_growth_compatible(
+                box_original,
+                previous_box,
+                keep_largest=(search_phase == "approach_wide"),
+            ):
+                continue
 
             candidate = {
                 "template": template_name,

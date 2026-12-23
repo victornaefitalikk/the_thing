@@ -352,6 +352,33 @@ class RevealTransitionTests(unittest.TestCase):
             frame.shape[0] * 0.03,
         )
 
+    def test_initial_wide_search_keeps_large_center_star_unclipped(self):
+        frame = self._make_centered_reveal_star(radius=110)
+        result = detect_star_cutscene(frame, search_phase="initial_wide")
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["template"], "Sol")
+        self.assertGreaterEqual(result["box"][2], 200)
+        self.assertGreaterEqual(result["box"][3], 200)
+
+    def test_approach_growth_guard_rejects_a_smaller_re_match(self):
+        from tools.session_detection import _is_growth_compatible
+
+        previous_box = (220, 100, 150, 150)
+        self.assertFalse(
+            _is_growth_compatible(
+                (250, 130, 84, 84),
+                previous_box,
+                keep_largest=True,
+            )
+        )
+        self.assertTrue(
+            _is_growth_compatible(
+                (200, 80, 170, 170),
+                previous_box,
+                keep_largest=True,
+            )
+        )
+
     def test_small_center_star_is_detected_by_scaled_reference_template(self):
         frame = self._make_centered_reveal_star(radius=12)
         result = detect_star_cutscene(frame, search_phase="normal")
