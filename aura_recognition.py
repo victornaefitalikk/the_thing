@@ -1082,7 +1082,7 @@ class AuraReferenceLibrary:
                     if rank_position + 1 < len(ranked_bounds)
                     else -1.0
                 )
-                if second_exact_score >= next_upper_bound:
+                if second_exact_score > next_upper_bound + 1e-9:
                     break
 
             exact_scores.sort(reverse=True)
