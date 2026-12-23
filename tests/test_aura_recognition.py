@@ -40,7 +40,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         result = library.recognize(frames)
         self.assertIs(result, expected)
         passed_frames = library._recognize_image_references.call_args.args[0]
-        self.assertLessEqual(len(passed_frames), 24)
+        self.assertLessEqual(len(passed_frames), 8)
         self.assertEqual(result["recognition_basis"], "center_star_color")
         self.assertEqual(result["verification_basis"], "local_visual_references")
         self.assertEqual(result["captured_frames"], 40)
