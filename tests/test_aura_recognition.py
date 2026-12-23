@@ -7,6 +7,7 @@ from aura_recognition import (
     AuraReferenceLibrary,
     _center_star_background_histograms,
     _hist_similarity,
+    _hsv_histogram,
     _recognition_worker_count,
     _spatial_lab_signature,
     _spatial_lab_similarity,
@@ -165,19 +166,40 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
             _spatial_gradient_similarity(first, reversed_gradient), 0.70
         )
 
-    def test_spatial_signature_distinguishes_vivid_and_muted_regions(self):
+    def test_gradient_pattern_survives_glow_and_brightness_variation(self):
+        gradient = np.zeros((160, 160, 3), dtype=np.uint8)
+        for x in range(160):
+            amount = int(round(255 * x / 159))
+            gradient[:, x] = (amount, 24, 255 - amount)
+
+        brighter = np.clip(
+            gradient.astype(np.float32) * 0.68 + 42.0, 0, 255
+        ).astype(np.uint8)
+        first = _spatial_lab_signature(gradient)
+        second = _spatial_lab_signature(brighter)
+
+        self.assertGreater(_spatial_lab_similarity(first, second), 0.90)
+        self.assertGreater(_spatial_gradient_similarity(first, second), 0.85)
+
+    def test_spatial_pattern_and_palette_are_separate_signals(self):
         vivid = np.zeros((160, 160, 3), dtype=np.uint8)
         vivid[:, :80] = (255, 20, 20)
         vivid[:, 80:] = (20, 20, 255)
         muted = np.zeros((160, 160, 3), dtype=np.uint8)
-        muted[:, :80] = (170, 95, 95)
-        muted[:, 80:] = (95, 95, 170)
+        muted[:, :80] = (160, 90, 90)
+        muted[:, 80:] = (90, 90, 160)
 
         vivid_signature = _spatial_lab_signature(vivid)
         muted_signature = _spatial_lab_signature(muted)
 
+        # Same spatial arrangement is still recognized as the same pattern,
+        # while the independent HSV palette feature preserves saturation.
+        self.assertGreater(
+            _spatial_lab_similarity(vivid_signature, muted_signature), 0.90
+        )
         self.assertLess(
-            _spatial_lab_similarity(vivid_signature, muted_signature), 0.75
+            _hist_similarity(_hsv_histogram(vivid), _hsv_histogram(muted)),
+            0.75,
         )
 
     def test_star_and_immediate_background_colours_are_compared_separately(self):
