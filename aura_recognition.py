@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -46,6 +49,73 @@ def _hist_similarity(first: np.ndarray | None, second: np.ndarray | None) -> flo
         cv2.compareHist(first, second, cv2.HISTCMP_CORREL)
     )
     return float(np.clip((correlation + 1.0) / 2.0, 0.0, 1.0))
+
+
+def _center_star_background_histograms(
+    image: np.ndarray,
+) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """Describe the center star area and the ring immediately around it.
+
+    The core and ring are kept separate so a matching star colour on a
+    different reveal backdrop does not look like the same aura.
+    """
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim != 3
+        or image.shape[2] < 3
+    ):
+        return None, None
+
+    height, width = image.shape[:2]
+    minimum_side = min(height, width)
+    if minimum_side < 8:
+        return None, None
+
+    hsv = cv2.cvtColor(image[:, :, :3], cv2.COLOR_RGB2HSV)
+    center_x, center_y = width // 2, height // 2
+    outer_side = max(8, int(round(minimum_side * 0.68)))
+    inner_side = max(4, int(round(minimum_side * 0.28)))
+    outer_half = outer_side // 2
+    inner_half = inner_side // 2
+
+    outer_mask = np.zeros((height, width), dtype=np.uint8)
+    inner_mask = np.zeros((height, width), dtype=np.uint8)
+    outer_mask[
+        max(0, center_y - outer_half):min(height, center_y + outer_half + 1),
+        max(0, center_x - outer_half):min(width, center_x + outer_half + 1),
+    ] = 255
+    inner_mask[
+        max(0, center_y - inner_half):min(height, center_y + inner_half + 1),
+        max(0, center_x - inner_half):min(width, center_x + inner_half + 1),
+    ] = 255
+    ring_mask = cv2.subtract(outer_mask, inner_mask)
+
+    saturation_mask = cv2.inRange(hsv[:, :, 1], 28, 255)
+
+    def histogram(region_mask: np.ndarray) -> np.ndarray | None:
+        selected = cv2.bitwise_and(region_mask, saturation_mask)
+        if cv2.countNonZero(selected) < 32:
+            selected = region_mask
+        if cv2.countNonZero(selected) < 8:
+            return None
+        result = cv2.calcHist(
+            [hsv], [0, 1], selected, [24, 8], [0, 180, 0, 256]
+        )
+        cv2.normalize(result, result, alpha=1.0, norm_type=cv2.NORM_L1)
+        return result
+
+    return histogram(inner_mask), histogram(ring_mask)
+
+
+def _recognition_worker_count(task_count: int) -> int:
+    """Use several CPU workers for frame matching while leaving UI headroom."""
+    if task_count <= 1:
+        return 1
+    cpu_count = max(1, int(os.cpu_count() or 4))
+    if cpu_count <= 2:
+        return min(task_count, cpu_count)
+    return min(task_count, 6, cpu_count - 1)
 
 
 def _orb_descriptors(image: np.ndarray):
@@ -519,6 +589,8 @@ class AuraReferenceLibrary:
         self.reference_count = 0
         self.error: str | None = None
         self._orb = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
+        self._matcher_local = threading.local()
+        self.last_diagnostics: dict = {}
         self._load()
 
     @property
@@ -714,6 +786,9 @@ class AuraReferenceLibrary:
                     else image
                 )
                 reference_histogram = _hsv_histogram(reference_feature_image)
+                reference_star_histogram, reference_background_ring_histogram = (
+                    _center_star_background_histograms(image)
+                )
                 reference_descriptors = _orb_descriptors(reference_feature_image)
                 reference_background_luma, reference_background_saturation = (
                     _background_signature(image)
@@ -754,6 +829,8 @@ class AuraReferenceLibrary:
                     "center_hsv": center_hsv,
                     "dominant_hue": dominant_hue,
                     "hist": reference_histogram,
+                    "star_hist": reference_star_histogram,
+                    "background_ring_hist": reference_background_ring_histogram,
                     "descriptors": reference_descriptors,
                     "background_luma": reference_background_luma,
                     "background_saturation": reference_background_saturation,
@@ -781,6 +858,9 @@ class AuraReferenceLibrary:
                 "hist": _hsv_histogram(crop),
                 "descriptors": _orb_descriptors(crop),
             })
+        star_histogram, background_ring_histogram = (
+            _center_star_background_histograms(frame)
+        )
         star_points, star_hue, center_hsv = _detect_star_geometry(frame)
         observed_center_samples = _center_color_samples(
             frame, fractions=(0.025, 0.04, 0.06), center=(0.5, 0.5)
@@ -798,6 +878,8 @@ class AuraReferenceLibrary:
         background_luma, background_saturation = _background_signature(frame)
         return {
             "crops": crop_features,
+            "star_hist": star_histogram,
+            "background_ring_hist": background_ring_histogram,
             "star_points": star_points,
             "star_hue": star_hue,
             "center_hsv": center_hsv,
@@ -806,11 +888,40 @@ class AuraReferenceLibrary:
             "background_saturation": background_saturation,
         }
 
+    def _thread_matcher(self):
+        """Return a BFMatcher owned by the current worker thread."""
+        local = getattr(self, "_matcher_local", None)
+        if local is None:
+            return self._orb
+        matcher = getattr(local, "matcher", None)
+        if matcher is None:
+            matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
+            local.matcher = matcher
+        return matcher
+
     def _coarse_reference_score(self, signature: dict, reference: dict) -> float:
         color_score = max(
             _hist_similarity(crop["hist"], reference["hist"])
             for crop in signature["crops"]
         )
+
+        # Compare the central star region separately from the ring around it.
+        # Missing legacy features remain neutral rather than penalizing older
+        # references that have not yet been rebuilt.
+        star_hist_score = _hist_similarity(
+            signature.get("star_hist"), reference.get("star_hist")
+        )
+        if signature.get("star_hist") is None or reference.get("star_hist") is None:
+            star_hist_score = 0.5
+        background_ring_score = _hist_similarity(
+            signature.get("background_ring_hist"),
+            reference.get("background_ring_hist"),
+        )
+        if (
+            signature.get("background_ring_hist") is None
+            or reference.get("background_ring_hist") is None
+        ):
+            background_ring_score = 0.5
 
         luma_delta = abs(
             signature["background_luma"] - reference["background_luma"]
@@ -819,14 +930,22 @@ class AuraReferenceLibrary:
             signature["background_saturation"]
             - reference["background_saturation"]
         ) / 255.0
-        background_score = max(
+        background_level_score = max(
             0.0, 1.0 - (0.7 * luma_delta + 0.3 * saturation_delta)
+        )
+
+        # The outer visual histogram carries the broad cutscene palette;
+        # these two regional terms distinguish the actual star from its
+        # surrounding backdrop instead of treating the center as one blob.
+        regional_star_score = 0.78 * color_score + 0.22 * star_hist_score
+        background_score = (
+            0.58 * background_level_score + 0.42 * background_ring_score
         )
 
         star_hue_score = 0.5
         if (
-            signature["star_hue"] is not None
-            and reference["dominant_hue"] is not None
+            signature.get("star_hue") is not None
+            and reference.get("dominant_hue") is not None
         ):
             hue_delta = abs(
                 signature["star_hue"] - reference["dominant_hue"]
@@ -835,9 +954,9 @@ class AuraReferenceLibrary:
             star_hue_score = max(0.0, 1.0 - hue_delta / 90.0)
 
         return (
-            0.66 * color_score
-            + 0.26 * background_score
-            + 0.08 * star_hue_score
+            0.62 * regional_star_score
+            + 0.28 * background_score
+            + 0.10 * star_hue_score
         )
 
     def _score_reference(self, signature: dict, reference: dict) -> float:
@@ -845,7 +964,7 @@ class AuraReferenceLibrary:
         orb_score = _orb_similarity(
             signature["crops"][1]["descriptors"],
             reference["descriptors"],
-            self._orb,
+            self._thread_matcher(),
         )
 
         # Point geometry and center color are independent cues. Use both when
@@ -1045,77 +1164,165 @@ class AuraReferenceLibrary:
             upper_bounds.append(float(upper))
         return max(upper_bounds, default=0.0)
 
+    def _parallel_map(self, function, values):
+        values = list(values)
+        workers = _recognition_worker_count(len(values))
+        if workers <= 1:
+            return [function(value) for value in values]
+        with ThreadPoolExecutor(
+            max_workers=workers,
+            thread_name_prefix="JaneAuraMatch",
+        ) as executor:
+            return list(executor.map(function, values))
+
+    def _score_frame_signature(self, signature: dict) -> dict:
+        # Each frame is independent. The outer ThreadPoolExecutor evaluates
+        # several of these at once, with a separate BFMatcher per worker.
+        ranked_bounds = [
+            (self._coarse_aura_upper_bound(signature, aura), index)
+            for index, aura in enumerate(self.auras)
+        ]
+        ranked_bounds.sort(reverse=True)
+        exact_scores = []
+
+        for rank_position, (_upper_bound, aura_index) in enumerate(ranked_bounds):
+            score = float(self._score_aura(signature, self.auras[aura_index]))
+            exact_scores.append((score, aura_index))
+            if len(exact_scores) < 2:
+                continue
+
+            current_ranked = sorted(exact_scores, reverse=True)
+            second_exact_score = current_ranked[1][0]
+            next_upper_bound = (
+                ranked_bounds[rank_position + 1][0]
+                if rank_position + 1 < len(ranked_bounds)
+                else -1.0
+            )
+            if second_exact_score > next_upper_bound + 1e-9:
+                break
+
+        exact_scores.sort(reverse=True)
+        if not exact_scores:
+            return {
+                "winner": None,
+                "score": 0.0,
+                "margin": 0.0,
+                "star_points": signature.get("star_points"),
+                "star_hue": signature.get("star_hue"),
+                "center_hsv": signature.get("center_hsv"),
+                "background_luma": signature.get("background_luma", 0.0),
+                "background_saturation": signature.get("background_saturation", 0.0),
+                "top_candidates": [],
+            }
+
+        best_score, best_index = exact_scores[0]
+        next_score = exact_scores[1][0] if len(exact_scores) > 1 else 0.0
+        margin = best_score - next_score
+        return {
+            "winner": (
+                best_index
+                if best_score >= 0.54 and margin >= 0.05 - 1e-9
+                else None
+            ),
+            "score": best_score,
+            "margin": margin,
+            "star_points": signature.get("star_points"),
+            "star_hue": signature.get("star_hue"),
+            "center_hsv": signature.get("center_hsv"),
+            "background_luma": signature.get("background_luma", 0.0),
+            "background_saturation": signature.get("background_saturation", 0.0),
+            "top_candidates": [
+                (index, score) for score, index in exact_scores[:3]
+            ],
+        }
+
     def _recognize_image_references(self, frames: list[np.ndarray]) -> dict | None:
+        self.last_diagnostics = {
+            "reason": "At least four usable reveal frames are required.",
+            "top_matches": [],
+            "frames": 0,
+        }
         if not (self.auras and self.reference_count) or len(frames) < 4:
             return None
 
-        signatures = [
-            self._frame_signature(frame)
-            for frame in frames
-            if frame is not None and frame.size
+        valid_frames = [
+            frame for frame in frames
+            if isinstance(frame, np.ndarray) and frame.size
         ]
+        signatures = self._parallel_map(self._frame_signature, valid_frames)
         if len(signatures) < 4:
+            self.last_diagnostics = {
+                "reason": "Fewer than four usable frame signatures were produced.",
+                "top_matches": [],
+                "frames": len(signatures),
+            }
             return None
 
-        per_frame: list[dict] = []
-        for signature in signatures:
-            # Cheap scoring visits every aura. Expensive ORB checks follow an
-            # exact upper-bound order and stop only when the second-best exact
-            # score is at least as high as every unscored aura's possible max.
-            ranked_bounds = [
-                (self._coarse_aura_upper_bound(signature, aura), index)
-                for index, aura in enumerate(self.auras)
-            ]
-            ranked_bounds.sort(reverse=True)
-            exact_scores = []
-
-            for rank_position, (_upper_bound, aura_index) in enumerate(ranked_bounds):
-                score = float(self._score_aura(signature, self.auras[aura_index]))
-                exact_scores.append((score, aura_index))
-                if len(exact_scores) < 2:
-                    continue
-
-                current_ranked = sorted(exact_scores, reverse=True)
-                second_exact_score = current_ranked[1][0]
-                next_upper_bound = (
-                    ranked_bounds[rank_position + 1][0]
-                    if rank_position + 1 < len(ranked_bounds)
-                    else -1.0
-                )
-                if second_exact_score > next_upper_bound + 1e-9:
-                    break
-
-            exact_scores.sort(reverse=True)
-            if not exact_scores:
-                continue
-            best_score, best_index = exact_scores[0]
-            next_score = exact_scores[1][0] if len(exact_scores) > 1 else 0.0
-            per_frame.append({
-                "winner": (
-                    best_index
-                    if best_score >= 0.54 and best_score - next_score >= 0.05
-                    else None
-                ),
-                "score": best_score,
-                "margin": best_score - next_score,
-                "star_points": signature["star_points"],
-                "star_hue": signature["star_hue"],
-                "center_hsv": signature["center_hsv"],
-                "background_luma": signature["background_luma"],
-                "background_saturation": signature["background_saturation"],
-            })
-
-        if len(per_frame) < 4:
-            return None
+        # Use multiple CPU workers for both feature extraction and catalogue
+        # matching. The former was serial ORB work; the latter used to walk the
+        # entire catalogue one frame at a time. This shortens wall-clock time
+        # without dropping reference entries or weakening the confidence gate.
+        per_frame = self._parallel_map(
+            self._score_frame_signature, signatures
+        )
 
         votes: dict[int, int] = {}
         scores: dict[int, list[float]] = {}
+        top_frame_counts: dict[int, int] = {}
+        top_frame_scores: dict[int, list[float]] = {}
         for result in per_frame:
+            for rank, (candidate_index, candidate_score) in enumerate(
+                result.get("top_candidates", [])
+            ):
+                if rank == 0:
+                    top_frame_counts[candidate_index] = (
+                        top_frame_counts.get(candidate_index, 0) + 1
+                    )
+                    top_frame_scores.setdefault(candidate_index, []).append(
+                        float(candidate_score)
+                    )
             winner = result["winner"]
-            if winner is None:
-                continue
-            votes[winner] = votes.get(winner, 0) + 1
-            scores.setdefault(winner, []).append(result["score"])
+            if winner is not None:
+                votes[winner] = votes.get(winner, 0) + 1
+                scores.setdefault(winner, []).append(result["score"])
+
+        def build_top_matches(indices):
+            return [
+                {
+                    "name": self.auras[index]["name"],
+                    "score": float(np.mean(
+                        top_frame_scores.get(index)
+                        or scores.get(index)
+                        or [0.0]
+                    )),
+                    "top_frames": int(top_frame_counts.get(index, 0)),
+                    "votes": int(votes.get(index, 0)),
+                }
+                for index in indices
+            ]
+
+        diagnostic_indices = sorted(
+            set(top_frame_counts) | set(votes),
+            key=lambda index: (
+                votes.get(index, 0),
+                top_frame_counts.get(index, 0),
+                float(np.mean(
+                    top_frame_scores.get(index)
+                    or scores.get(index)
+                    or [0.0]
+                )),
+            ),
+            reverse=True,
+        )
+        top_matches = build_top_matches(diagnostic_indices[:3])
+
+        if len(per_frame) < 4:
+            self.last_diagnostics = {
+                "reason": "Fewer than four valid frames survived signature extraction.",
+                "top_matches": top_matches,
+                "frames": len(per_frame),
+            }
+            return None
 
         ranked = sorted(
             votes,
@@ -1126,6 +1333,18 @@ class AuraReferenceLibrary:
             reverse=True,
         )
         if not ranked:
+            self.last_diagnostics = {
+                "reason": (
+                    "No frame produced a decisive aura match: each needs at "
+                    "least 54% similarity and a 5-point lead over its runner-up."
+                ),
+                "top_matches": top_matches,
+                "frames": len(per_frame),
+                "thresholds": {
+                    "per_frame_score": 0.54,
+                    "runner_up_margin": 0.05,
+                },
+            }
             return None
 
         best_index = ranked[0]
@@ -1161,23 +1380,66 @@ class AuraReferenceLibrary:
             )
         )
         minimum_center_votes = max(2, int(math.ceil(len(signatures) * 0.60)))
+        required_votes = max(3, int(math.ceil(len(per_frame) * 0.50)))
 
+        rejection_reasons = []
         if (
-            (
-                winning_has_star_reference
-                and geometry_votes < minimum_geometry_votes
-            )
-            or (
-                not winning_has_context
-                and not winning_has_star_reference
-                and center_presence_votes < minimum_center_votes
-            )
-            or votes[best_index] < max(3, int(math.ceil(len(per_frame) * 0.50)))
-            or stability < 0.62
-            or mean_score < 0.54
-            or (len(ranked) > 1 and votes[best_index] <= second_votes)
-            or best_margin < 0.05
+            winning_has_star_reference
+            and geometry_votes < minimum_geometry_votes
         ):
+            rejection_reasons.append(
+                f"star geometry appeared in {geometry_votes}/{len(signatures)} "
+                f"frames (need {minimum_geometry_votes})"
+            )
+        if (
+            not winning_has_context
+            and not winning_has_star_reference
+            and center_presence_votes < minimum_center_votes
+        ):
+            rejection_reasons.append(
+                f"center star evidence appeared in {center_presence_votes}/"
+                f"{len(signatures)} frames (need {minimum_center_votes})"
+            )
+        if votes[best_index] < required_votes:
+            rejection_reasons.append(
+                f"best candidate won {votes[best_index]}/{len(per_frame)} frames "
+                f"(need {required_votes})"
+            )
+        if stability < 0.62:
+            rejection_reasons.append(
+                f"frame agreement was {stability:.0%} (need 62%)"
+            )
+        if mean_score < 0.54:
+            rejection_reasons.append(
+                f"average similarity was {mean_score:.0%} (need 54%)"
+            )
+        if len(ranked) > 1 and votes[best_index] <= second_votes:
+            rejection_reasons.append(
+                f"top candidates tied on frame votes ({votes[best_index]} each)"
+            )
+        if best_margin < 0.05 - 1e-9:
+            rejection_reasons.append(
+                f"winner led the runner-up by {best_margin:.1%} (need 5%)"
+            )
+
+        if rejection_reasons:
+            self.last_diagnostics = {
+                "reason": "; ".join(rejection_reasons),
+                "top_matches": build_top_matches(ranked[:3]),
+                "frames": len(per_frame),
+                "score": mean_score,
+                "margin": best_margin,
+                "votes": votes[best_index],
+                "required_votes": required_votes,
+                "stability": stability,
+                "geometry_votes": geometry_votes,
+                "center_presence_votes": center_presence_votes,
+                "thresholds": {
+                    "average_score": 0.54,
+                    "frame_agreement": 0.62,
+                    "runner_up_margin": 0.05,
+                },
+            }
             return None
 
         winning_frames = [
@@ -1193,6 +1455,15 @@ class AuraReferenceLibrary:
             star_points = max(set(star_votes), key=star_votes.count)
 
         aura = self.auras[best_index]
+        self.last_diagnostics = {
+            "reason": "Aura confirmed.",
+            "top_matches": build_top_matches(ranked[:3]),
+            "frames": len(per_frame),
+            "score": mean_score,
+            "margin": best_margin,
+            "votes": votes[best_index],
+            "stability": stability,
+        }
         return {
             "name": aura["name"],
             "tier": aura.get("tier"),
