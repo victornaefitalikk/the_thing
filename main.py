@@ -3843,7 +3843,7 @@ class JaneWindow(QMainWindow):
         self.aura_capture_timer.stop()
         self.update_start_button()
         self.set_star_detection_status(
-            "STAR SCAN ACTIVE · matching the complete star silhouette; bright and detailed backdrops are allowed."
+            "STAR SCAN ACTIVE · gradient-aware center color; confirming the cutscene backdrop and scene transition."
         )
         window_handle, window_title = find_roblox_window()
         self.roblox_window_handle = window_handle
@@ -4797,14 +4797,14 @@ class JaneWindow(QMainWindow):
         roll_history = (
             "Roll button was seen; watching for its disappearance or a reveal transition."
             if self._roll_button_was_seen
-            else "Waiting for a reveal transition or a known star silhouette."
+            else "Waiting for a reveal transition and a centered star color/gradient."
         )
         self.set_monitor_status(
-            f"Waiting for reveal transition or star silhouette · {star_reason}"
+            f"Waiting for reveal transition and centered star color · {star_reason}"
         )
         self.aura_result_label.setText(
             "Reveal scan: " + star_reason + ". " + roll_history
-            + " Full-frame aura references are checked even when no star is present."
+            + " Gradient colors are sampled across the center star patch."
         )
 
     def on_roll_scan_failed(self, message):
