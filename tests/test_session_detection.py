@@ -12,6 +12,7 @@ from tools.session_detection import (
     detect_reveal_transition,
     detect_star_cutscene,
     should_refresh_star_scan_baseline,
+    should_rebase_star_scan_baseline,
     should_start_nonstar_reveal_capture,
     detect_virtual_fatal_error,
     detect_virtual_fatal_error_center_color,
@@ -180,6 +181,57 @@ class StarScanBaselineTests(unittest.TestCase):
             center_candidate_seen=False,
             hold_started_at=100.0,
             now=108.0,
+        ))
+
+
+    def test_recent_stable_baseline_is_not_replaced_each_poll(self):
+        self.assertFalse(should_rebase_star_scan_baseline(
+            baseline_exists=True,
+            transition_seen=False,
+            center_candidate_seen=False,
+            hold_started_at=None,
+            baseline_updated_at=100.0,
+            now=105.0,
+        ))
+
+    def test_stable_baseline_is_replaced_after_eight_seconds(self):
+        self.assertTrue(should_rebase_star_scan_baseline(
+            baseline_exists=True,
+            transition_seen=False,
+            center_candidate_seen=False,
+            hold_started_at=None,
+            baseline_updated_at=100.0,
+            now=108.0,
+        ))
+
+    def test_transition_keeps_pre_reveal_baseline_during_hold(self):
+        self.assertFalse(should_rebase_star_scan_baseline(
+            baseline_exists=True,
+            transition_seen=True,
+            center_candidate_seen=False,
+            hold_started_at=100.0,
+            baseline_updated_at=98.0,
+            now=103.0,
+        ))
+
+    def test_baseline_rebases_when_previous_candidate_disappears(self):
+        self.assertTrue(should_rebase_star_scan_baseline(
+            baseline_exists=True,
+            transition_seen=False,
+            center_candidate_seen=False,
+            hold_started_at=100.0,
+            baseline_updated_at=98.0,
+            now=101.0,
+        ))
+
+    def test_missing_baseline_is_created_immediately(self):
+        self.assertTrue(should_rebase_star_scan_baseline(
+            baseline_exists=False,
+            transition_seen=False,
+            center_candidate_seen=False,
+            hold_started_at=None,
+            baseline_updated_at=None,
+            now=100.0,
         ))
 
 
