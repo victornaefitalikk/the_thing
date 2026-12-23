@@ -925,16 +925,32 @@ def detect_chromatic_star(
 
         if not use_full_search:
             local_search_attempts += 1
-            local_matches = _match_star_near_box(
-                frame,
-                tracked_variant["crop"],
-                tracked_variant["feature"],
-                tracked_box,
-                return_all_candidates=True,
-            ) or []
-            local_match = choose_valid_silhouette(
-                frame, local_matches, tracked_variant
-            )
+            if tracked_variant.get("name") == "Sol":
+                local_matches = _match_star_near_box(
+                    frame,
+                    tracked_variant["crop"],
+                    tracked_variant["feature"],
+                    tracked_box,
+                    return_all_candidates=True,
+                ) or []
+                local_match = choose_valid_silhouette(
+                    frame, local_matches, tracked_variant
+                )
+            else:
+                local_result = _match_star_near_box(
+                    frame,
+                    tracked_variant["crop"],
+                    tracked_variant["feature"],
+                    tracked_box,
+                )
+                local_match = (
+                    (
+                        float(local_result[0]),
+                        tuple(int(value) for value in local_result[1]),
+                        tracked_variant,
+                    )
+                    if local_result is not None else None
+                )
             if (
                 local_match is not None
                 and local_match[0] >= variant_score_threshold(tracked_variant)
@@ -945,16 +961,32 @@ def detect_chromatic_star(
         if use_full_search or best_match is None:
             global_best = None
             for variant in template_variants:
-                matches = _match_star(
-                    frame,
-                    variant["crop"],
-                    variant["feature"],
-                    search_full_frame=True,
-                    return_all_candidates=True,
-                ) or []
-                match = choose_valid_silhouette(
-                    frame, matches, variant
-                )
+                if variant.get("name") == "Sol":
+                    matches = _match_star(
+                        frame,
+                        variant["crop"],
+                        variant["feature"],
+                        search_full_frame=True,
+                        return_all_candidates=True,
+                    ) or []
+                    match = choose_valid_silhouette(
+                        frame, matches, variant
+                    )
+                else:
+                    global_result = _match_star(
+                        frame,
+                        variant["crop"],
+                        variant["feature"],
+                        search_full_frame=True,
+                    )
+                    match = (
+                        (
+                            float(global_result[0]),
+                            tuple(int(value) for value in global_result[1]),
+                            variant,
+                        )
+                        if global_result is not None else None
+                    )
                 if match is not None and (
                     global_best is None or match[0] > global_best[0]
                 ):
