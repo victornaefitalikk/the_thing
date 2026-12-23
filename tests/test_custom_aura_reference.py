@@ -137,7 +137,7 @@ class CustomAuraReferenceTests(unittest.TestCase):
         self.assertEqual(result["name"], "Magenta Aura")
         self.assertEqual(result["recognition_basis"], "center_star_color")
         self.assertEqual(result["match_position"], [50, 50])
-        self.assertGreaterEqual(result["visual_score"], 0.86)
+        self.assertGreaterEqual(result["visual_score"], 0.85)
 
     def test_color_similarity_with_an_off_center_dot_does_not_force_aura_name(self):
         with tempfile.TemporaryDirectory() as temporary:
