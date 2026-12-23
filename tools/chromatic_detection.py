@@ -307,7 +307,7 @@ def _match_star(
     # approach while avoiding many redundant template scales.
     ratios = target_height_ratios or (
         0.012, 0.018, 0.025, 0.035, 0.045, 0.06,
-        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
+        0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66, 0.78, 0.86, 0.92,
     )
     searched_sizes = set()
     for target_height_ratio in ratios:
@@ -747,6 +747,7 @@ def detect_chromatic_star(
         "rgb_color_path": 0.0,
         "rgb_color_steps": 0,
         "chromatic_candidate": False,
+        "template_variant": None,
         "rgb_trace": [],
         "frame_trace": [],
         "thresholds": {

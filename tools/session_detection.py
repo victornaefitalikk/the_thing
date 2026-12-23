@@ -293,7 +293,7 @@ def detect_center_star_color(frame_rgb) -> dict:
     if minimum_side < 24:
         result["reason"] = "Captured frame is too small"
         return result
-    side = min(49, max(7, int(round(minimum_side * 0.035))))
+    side = min(49, max(7, int(round(minimum_side * 0.05))))
     half = side // 2
     center_x, center_y = width // 2, height // 2
     left, right = max(0, center_x - half), min(width, center_x + half + 1)
@@ -1204,7 +1204,7 @@ def detect_virtual_fatal_error_center_color(
         "star_trace": [],
         "match_position": [50, 50],
         "thresholds": {
-            "center_patch": "fixed 3.5% center patch for color; 20% center ROI only for white-star shape",
+            "center_patch": "fixed 5% center patch for color; 20% center ROI only for white-star shape",
             "minimum_opening_white_samples": 1,
             "opening_white_window_seconds": [0.0, 1.0],
             "opening_white_shape": "4–12 radial tips in a fixed center ROI",
@@ -1640,6 +1640,7 @@ def detect_virtual_fatal_error(
         "star_box": None,
         "white_reference_white_ratio": 0.0,
         "white_reference_neutral_ratio": 0.0,
+        "growth_confirmed": False,
     }
     if not isinstance(frames, (list, tuple)) or len(frames) < 8:
         return result
