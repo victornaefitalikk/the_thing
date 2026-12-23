@@ -487,16 +487,16 @@ def _load_cutscene_star_templates():
 
 @lru_cache(maxsize=1)
 def _load_vfe_star_templates():
-    """Load the legacy VFE anchors; the Sol-only cutscene reference is separate.
+    """Load legacy anchors plus the isolated Sol silhouette for VFE tracking.
 
-    VFE footage has a different star appearance from the supplied Sol cutscene
-    reference. Keep the previously working general/Chromatic anchors here, then
-    switch to the actual per-roll white-star crop as soon as one is confirmed.
+    The actual per-roll white crop replaces these after the first verified
+    white frame, so extra startup templates only broaden initial acquisition.
     """
     from tools.chromatic_detection import (
         _default_template_path,
         _extract_star_crop,
         _load_chromatic_star_template,
+        _load_sol_star_template,
     )
 
     templates = []
@@ -511,8 +511,14 @@ def _load_vfe_star_templates():
     chromatic = _load_chromatic_star_template()
     if chromatic is not None:
         templates.append(("Chromatic", chromatic))
-    return tuple(templates)
 
+    # The repository's VFE reference also contains an isolated eight-ray star.
+    # Keep this as an additional acquisition template, not a replacement for
+    # the legacy VFE anchors.
+    sol = _load_sol_star_template()
+    if sol is not None:
+        templates.append(("Sol", sol))
+    return tuple(templates)
 
 
 @lru_cache(maxsize=1)
@@ -1536,7 +1542,15 @@ def detect_virtual_fatal_error_center_color(
         ),
         "blue_window_samples": len(blue),
         "green_window_samples": len(green),
-        "red_window_samples": len(red),
+        "red_window_samples": len([
+            item for item in observations
+            if (
+                white_start_seconds is not None
+                and white_start_seconds <= item["elapsed_seconds"]
+                <= white_start_seconds + 9.75
+                and item["color"] == "red"
+            )
+        ]),
         "target_window_samples": len(target),
         "target_color_samples": len(target_colors),
         "target_color_ratio": float(target_ratio),
@@ -1747,6 +1761,10 @@ def detect_virtual_fatal_error(
         "white_reference_white_ratio": 0.0,
         "white_reference_neutral_ratio": 0.0,
         "growth_confirmed": False,
+        "ordered_late_sequence": False,
+        "blue_window_samples": 0,
+        "green_window_samples": 0,
+        "red_window_samples": 0,
     }
     if not isinstance(frames, (list, tuple)) or len(frames) < 8:
         return result
@@ -2557,7 +2575,10 @@ def detect_virtual_fatal_error(
     if late_start:
         target_start = max(reference_elapsed + 2.0, 5.5)
     else:
-        target_start = max(reference_elapsed + 4.25, 7.0)
+        # The reference recording changes from white into its late blue phase
+        # around this point. The center-color verifier uses the same 5.5s
+        # minimum delay; waiting until 7s loses valid blue-only captures.
+        target_start = max(reference_elapsed + 4.25, 5.5)
     target_window = [
         item for item in stable
         if target_start <= item["elapsed_seconds"] <= 13.2
