@@ -159,8 +159,9 @@ def recognize_chromatic_or_library(
     frame_times=None,
     white_reference=None,
     final_check=False,
+    allow_full_frame_context=True,
 ):
-    """Check for a white opening sample followed by a delayed blue/green change."""
+    """Check VFE/Chromatic, optional no-star context, then local aura references."""
     virtual_fatal = detect_virtual_fatal_error_center_color(
         frames,
         frame_times=frame_times,
@@ -269,23 +270,23 @@ def recognize_chromatic_or_library(
             "_chromatic_diagnostics": chromatic,
         }
 
-    # Non-star cutscenes get a separate full-frame visual pass after the
-    # final reveal capture. This matcher does not invoke star/shape detection.
-    # Run on every completed reveal. The first completed capture does not
-    # necessarily enter the later Chromatic/VFE verification pass.
+    # Full-frame ORB is reserved for no-star cutscenes. Star-silhouette
+    # reveals already have a centered target and use the local aura matcher;
+    # running a second full-catalog ORB pass first only adds latency.
     cutscene_diagnostics = None
-    try:
-        cutscene_diagnostics = get_cutscene_reference_detector(
-            BASE_DIR / "assets" / "aura_library"
-        ).detect(frames)
-    except Exception as error:
-        cutscene_diagnostics = {
-            "detected": False,
-            "reason": f"Full-frame cutscene matcher failed: {error}",
-            "top_matches": [],
-        }
-    if cutscene_diagnostics.get("detected"):
-        return cutscene_diagnostics
+    if allow_full_frame_context:
+        try:
+            cutscene_diagnostics = get_cutscene_reference_detector(
+                BASE_DIR / "assets" / "aura_library"
+            ).detect(frames)
+        except Exception as error:
+            cutscene_diagnostics = {
+                "detected": False,
+                "reason": f"Full-frame cutscene matcher failed: {error}",
+                "top_matches": [],
+            }
+        if cutscene_diagnostics.get("detected"):
+            return cutscene_diagnostics
 
     if library is None or not library.ready:
         return {
@@ -3051,6 +3052,7 @@ class JaneWindow(QMainWindow):
         self._aura_reveal_pending = False
         self._aura_reveal_obscured_seen = False
         self._aura_reveal_clear_streak = 0
+        self._aura_reveal_trigger_mode = None
         self._star_search_phase_started_at = None
         self._last_star_cutscene_box = None
         self._virtual_fatal_error_pending = False
@@ -4817,6 +4819,7 @@ class JaneWindow(QMainWindow):
                 self.begin_aura_reveal_capture(
                     pre_roll_frames=pre_roll,
                     reveal_started_at=result.get("star_capture_started_at"),
+                    trigger_mode=star.get("trigger_mode"),
                 )
                 return
         else:
@@ -5107,10 +5110,12 @@ class JaneWindow(QMainWindow):
         self,
         pre_roll_frames=None,
         reveal_started_at=None,
+        trigger_mode=None,
     ):
         if self._aura_reveal_pending:
             return
         self._aura_reveal_pending = True
+        self._aura_reveal_trigger_mode = str(trigger_mode or "")
         pre_roll_frames = list(pre_roll_frames or [])
         self._aura_reveal_frames = [
             item["color"]
@@ -5249,6 +5254,9 @@ class JaneWindow(QMainWindow):
                 frame_times=frame_times,
                 white_reference=white_reference,
                 final_check=True,
+                allow_full_frame_context=(
+                    self._aura_reveal_trigger_mode != "star_silhouette"
+                ),
             )
 
         worker = FunctionWorker(recognize_full_reveal)
@@ -5354,6 +5362,9 @@ class JaneWindow(QMainWindow):
                 frame_times=frame_times,
                 white_reference=white_reference,
                 final_check=True,
+                allow_full_frame_context=(
+                    self._aura_reveal_trigger_mode != "star_silhouette"
+                ),
             )
 
         worker = FunctionWorker(recognize_final_reveal)
@@ -5431,6 +5442,9 @@ class JaneWindow(QMainWindow):
                 library,
                 frame_times=frame_times,
                 white_reference=self._virtual_fatal_error_reference,
+                allow_full_frame_context=(
+                    self._aura_reveal_trigger_mode != "star_silhouette"
+                ),
             )
 
         worker = FunctionWorker(recognize_reveal)
