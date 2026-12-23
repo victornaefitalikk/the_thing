@@ -396,13 +396,18 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["template_score"], 0.36)
         self.assertLess(result["box"][3] / frame.shape[0], 0.18)
 
-    def test_star_candidate_outside_center_square_is_rejected(self):
+    def test_star_outside_center_square_is_still_found_by_full_frame_search(self):
         from tools.chromatic_detection import _load_sol_star_template
 
         template = _load_sol_star_template()
         self.assertIsNotNone(template)
         frame = np.full((360, 640), 12, dtype=np.uint8)
-        off_center_box = (12, 130, 96, 96)
+        off_center_box = (84, 132, 96, 96)
+        star = cv2.resize(template, (96, 96), interpolation=cv2.INTER_AREA)
+        frame[
+            off_center_box[1]:off_center_box[1] + off_center_box[3],
+            off_center_box[0]:off_center_box[0] + off_center_box[2],
+        ] = star
 
         with patch(
             "tools.session_detection._load_cutscene_star_templates",
@@ -413,8 +418,9 @@ class RevealTransitionTests(unittest.TestCase):
         ):
             result = detect_star_cutscene(frame)
 
-        self.assertFalse(result["detected"], result)
-        self.assertIn("centered green search square", result["reason"])
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["template"], "Sol")
+        self.assertEqual(result["radial_points"], 8)
 
     def test_tiny_offset_star_is_found_without_roll_button(self):
         from tools.chromatic_detection import (

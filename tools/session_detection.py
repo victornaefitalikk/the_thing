@@ -415,7 +415,7 @@ def _load_cutscene_star_template_features():
     )
 
 
-def center_star_search_roi(frame_shape, fraction: float = 0.88):
+def center_star_search_roi(frame_shape, fraction: float = 0.12):
     """Return the fixed centered square used for reveal-star searches.
 
     The square marks the center sampling/priority area. The star detector still
@@ -430,7 +430,7 @@ def center_star_search_roi(frame_shape, fraction: float = 0.88):
         return None
     if min(height, width) < 32 or not np.isfinite(fraction):
         return None
-    fraction = float(np.clip(fraction, 0.40, 1.0))
+    fraction = float(np.clip(fraction, 0.05, 1.0))
     side = max(24, int(round(min(height, width) * fraction)))
     side = min(side, height, width)
     left = (width - side) // 2
@@ -558,6 +558,11 @@ def detect_star_cutscene(
     # valid star with a clear contrast margin.
     best_debug = None
     valid_candidates = []
+    from tools.chromatic_detection import _load_sol_star_template
+    canonical_star = _load_sol_star_template()
+    if not isinstance(canonical_star, np.ndarray) or not canonical_star.size:
+        canonical_star = None
+
     def candidate_priority(item):
         score, box, _name, _template = item
         bx, by, bw, bh = (int(value) for value in box)
@@ -609,13 +614,7 @@ def detect_star_cutscene(
                 best_debug = candidate
             continue
 
-        from tools.chromatic_detection import _load_sol_star_template
-        canonical_star = _load_sol_star_template()
-        shape_reference = (
-            canonical_star
-            if isinstance(canonical_star, np.ndarray) and canonical_star.size
-            else matched_template
-        )
+        shape_reference = canonical_star if canonical_star is not None else matched_template
         shape_check = _star_silhouette_check(
             frame,
             box,
