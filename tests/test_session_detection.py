@@ -105,11 +105,18 @@ class AuraRevealCaptureStopTests(unittest.TestCase):
             consecutive_clear_frames=4,
         ))
 
-    def test_capture_stops_after_four_clear_frames(self):
+    def test_capture_does_not_stop_after_one_clear_frame(self):
+        self.assertFalse(should_stop_aura_reveal_capture(
+            elapsed_seconds=0.5,
+            captured_frames=12,
+            consecutive_clear_frames=1,
+        ))
+
+    def test_capture_stops_after_two_clear_frames(self):
         self.assertTrue(should_stop_aura_reveal_capture(
             elapsed_seconds=0.5,
             captured_frames=12,
-            consecutive_clear_frames=4,
+            consecutive_clear_frames=2,
         ))
 
     def test_capture_does_not_stop_before_minimum_elapsed_time(self):
