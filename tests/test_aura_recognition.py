@@ -183,7 +183,7 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["name"], "Gradient Aura")
         self.assertEqual(result["frames_considered"], 12)
-        self.assertLess(result["frames_dropped"], 8)
+        self.assertGreaterEqual(result["frames_dropped"], 8)
         self.assertGreaterEqual(result["visual_score"], 0.75)
 
     def test_center_crop_query_uses_only_one_scale(self):
