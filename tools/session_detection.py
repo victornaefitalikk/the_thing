@@ -104,25 +104,24 @@ def should_start_nonstar_reveal_capture(
     roll_button_was_seen: bool,
     roll_button_matched: bool,
     previous_roll_misses: int,
+    cutscene_obscured_seen: bool = False,
 ) -> bool:
-    """Start no-star capture only after a previously confirmed Roll UI disappears.
+    """Start no-star capture only while the surrounding screen is obscured.
 
-    Whole-screen/HUD changes also happen during ordinary gameplay, so a
-    transition score alone must never start aura recognition. A Roll button
-    that Jane previously identified must be absent for consecutive scans.
-    Transition hits can then select the earlier pre-roll frame, but cannot
-    override a currently visible Roll button.
+    Ordinary gameplay and the Collections menu can contain star-like previews
+    and screen changes. A non-star reveal therefore needs both the older
+    Dec-19 backdrop/UI obscuration check and a previously confirmed Roll
+    button that has disappeared. A transition score alone is never enough.
     """
     try:
-        # Keep validating the metric input even though it is not an independent
-        # trigger; it is used by the caller to choose the capture start frame.
         max(0, int(transition_hits))
         misses = max(0, int(previous_roll_misses))
     except (TypeError, ValueError, OverflowError):
         return False
 
     return bool(
-        roll_button_was_seen
+        cutscene_obscured_seen
+        and roll_button_was_seen
         and not roll_button_matched
         and misses >= 1
     )
