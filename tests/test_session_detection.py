@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -295,6 +296,77 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(result["detected"])
         self.assertGreater(result["center_changed_ratio"], 0.20)
         self.assertGreater(result["hud_changed_ratio"], 0.06)
+
+    def test_sol_reference_star_is_accepted_by_the_reveal_shape_gate(self):
+        from tools.chromatic_detection import _load_sol_star_template
+        from tools.session_detection import _load_cutscene_star_templates
+
+        template = _load_sol_star_template()
+        self.assertIsNotNone(template)
+        self.assertTrue(
+            any(name == "Sol" for name, _image in _load_cutscene_star_templates())
+        )
+
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        box = (256, 116, 128, 128)
+        star = cv2.resize(template, (128, 128), interpolation=cv2.INTER_AREA)
+        frame[box[1]:box[1] + box[3], box[0]:box[0] + box[2]] = star
+
+        with patch(
+            "tools.session_detection._load_cutscene_star_templates",
+            return_value=(("Sol", template),),
+        ), patch(
+            "tools.chromatic_detection._match_star",
+            return_value=[(0.99, box)],
+        ):
+            result = detect_star_cutscene(frame)
+
+        self.assertTrue(result["detected"], result)
+        self.assertEqual(result["template"], "Sol")
+        self.assertEqual(result["radial_points"], result["expected_radial_points"])
+        self.assertLessEqual(result["ray_count_delta"], 1)
+
+    def test_microphone_icon_is_rejected_even_with_perfect_template_score(self):
+        from tools.chromatic_detection import _load_sol_star_template
+
+        template = _load_sol_star_template()
+        self.assertIsNotNone(template)
+
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        box = (256, 116, 128, 128)
+        microphone = np.zeros((128, 128), dtype=np.uint8)
+
+        # Filled microphone capsule, cradle, stem, and base. It is centered
+        # and high-contrast on a dark field to isolate the silhouette test.
+        cv2.rectangle(microphone, (52, 20), (76, 62), 255, -1)
+        cv2.circle(microphone, (64, 20), 12, 255, -1)
+        cv2.circle(microphone, (64, 62), 12, 255, -1)
+        cradle = np.asarray([
+            [40, 48], [40, 64], [43, 75], [51, 82],
+            [64, 86], [77, 82], [85, 75], [88, 64], [88, 48],
+        ], dtype=np.int32)
+        cv2.polylines(
+            microphone, [cradle], False, 255, 7, lineType=cv2.LINE_AA
+        )
+        cv2.line(microphone, (64, 85), (64, 105), 255, 7)
+        cv2.line(microphone, (48, 107), (80, 107), 255, 7)
+        frame[box[1]:box[1] + box[3], box[0]:box[0] + box[2]] = microphone
+
+        with patch(
+            "tools.session_detection._load_cutscene_star_templates",
+            return_value=(("Sol", template),),
+        ), patch(
+            "tools.chromatic_detection._match_star",
+            return_value=[(0.99, box)],
+        ):
+            result = detect_star_cutscene(frame)
+
+        self.assertFalse(result["detected"], result)
+        self.assertNotEqual(
+            result.get("radial_points"),
+            result.get("expected_radial_points"),
+            result,
+        )
 
     def test_star_cutscene_without_roll_button_uses_star_and_backdrop(self):
         from tools.chromatic_detection import (
