@@ -298,6 +298,43 @@ def should_refresh_star_scan_baseline(
         return False
     return elapsed >= max(0.0, float(max_hold_seconds))
 
+def should_rebase_star_scan_baseline(
+    baseline_exists: bool,
+    transition_seen: bool,
+    center_candidate_seen: bool,
+    hold_started_at: float | None,
+    baseline_updated_at: float | None,
+    now: float,
+    max_stable_age_seconds: float = 8.0,
+) -> bool:
+    """Keep a stable gameplay anchor long enough to detect gradual reveals.
+
+    While there is no active candidate, do not replace a fresh baseline on
+    every poll: doing so makes gradual HUD fades invisible. Rebase after the
+    stable window expires. If a transition/candidate was active, preserve the
+    existing hold/re-arm behavior from should_refresh_star_scan_baseline().
+    """
+    if not baseline_exists:
+        return True
+
+    if transition_seen or center_candidate_seen or hold_started_at is not None:
+        return should_refresh_star_scan_baseline(
+            transition_seen=transition_seen,
+            center_candidate_seen=center_candidate_seen,
+            hold_started_at=hold_started_at,
+            now=now,
+            max_hold_seconds=max_stable_age_seconds,
+        )
+
+    if baseline_updated_at is None:
+        return True
+    try:
+        age = float(now) - float(baseline_updated_at)
+        maximum_age = max(0.0, float(max_stable_age_seconds))
+    except (TypeError, ValueError, OverflowError):
+        return True
+    return age >= maximum_age
+
 
 def should_scan_for_reveal(
     roll_button_was_seen: bool,
