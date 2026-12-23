@@ -543,6 +543,8 @@ def detect_star_cutscene(
             target_height_ratios=phase_ratios,
             return_all_candidates=True,
             search_feature=search_feature,
+            candidate_center=(width / 2.0, height / 2.0),
+            candidate_center_tolerance=center_tolerance,
         ) or []
 
         for score, local_box in matches:
