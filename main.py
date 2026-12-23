@@ -4265,13 +4265,6 @@ class JaneWindow(QMainWindow):
                 "matched": matched,
                 "confidence": confidence,
                 "roll_match_debug": roll_match_debug,
-                "star_cutscene": star_cutscene,
-                "star_capture_frames": star_capture_frames,
-                "star_capture_started_at": star_capture_started_at,
-                "center_candidate_seen": center_candidate_seen,
-                "baseline_transition_seen": baseline_transition_seen,
-                "cutscene_obscured_seen": cutscene_obscured_seen,
-                "baseline_hold_started_at": baseline_hold_started_at,
                 **reveal_analysis,
             }
 
