@@ -874,6 +874,14 @@ def detect_chromatic_star(
     # fast hue changes without repeatedly scanning the complete Roblox window.
     full_search_interval = 8
 
+    def variant_score_threshold(variant):
+        # Once the dedicated Sol candidate has passed the eight-ray silhouette
+        # check, tolerate slightly weaker edge correlation during animated
+        # VFE/Chromatic color changes. Shape validation remains mandatory.
+        if variant.get("name") == "Sol":
+            return min(float(minimum_template_score), 0.32)
+        return float(minimum_template_score)
+
     def choose_valid_silhouette(frame, candidates, variant):
         """Reject partial rays/dots and keep the highest-scoring full star."""
         if not candidates:
@@ -929,7 +937,7 @@ def detect_chromatic_star(
             )
             if (
                 local_match is not None
-                and local_match[0] >= minimum_template_score
+                and local_match[0] >= variant_score_threshold(tracked_variant)
             ):
                 best_match = local_match
                 local_track_matches += 1
@@ -985,7 +993,7 @@ def detect_chromatic_star(
 
         template_score, box, selected_variant = best_match
         best_score = max(best_score, template_score)
-        if template_score < minimum_template_score:
+        if template_score < variant_score_threshold(selected_variant):
             continue
         matched_frames += 1
 
