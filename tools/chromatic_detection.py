@@ -260,8 +260,16 @@ def _match_star(
     target_height_ratios=None,
     return_all_candidates: bool = False,
     search_feature: np.ndarray | None = None,
+    candidate_center: tuple[float, float] | None = None,
+    candidate_center_tolerance: float | None = None,
 ):
-    """Find a star by normalized edge shape; optionally search every frame edge."""
+    """Find a star by normalized edge shape, optionally prioritizing a target center.
+
+    When a target center is supplied, spatial filtering happens before peak
+    ranking and before the per-scale candidate limit. The score floor is also
+    calculated from eligible peaks only, so stronger off-center matches cannot
+    suppress a weaker but correctly centered star.
+    """
     if not isinstance(frame, np.ndarray) or frame.size == 0:
         return None
 
@@ -342,13 +350,66 @@ def _match_star(
                 (peak_kernel_size, peak_kernel_size), dtype=np.uint8
             )
             local_maximum = cv2.dilate(response, peak_kernel)
-            peak_floor = max(0.16, score - 0.20)
+
+            # Start with local peaks above the absolute noise floor. If a
+            # target center is configured, discard off-center peaks before
+            # finding the relative score floor or applying the top-five cap.
             peak_mask = (
                 (response >= local_maximum - 1e-6)
-                & (response >= peak_floor)
+                & (response >= 0.16)
             )
             peak_y, peak_x = np.where(peak_mask)
             peak_scores = response[peak_y, peak_x]
+
+            if (
+                candidate_center is not None
+                and candidate_center_tolerance is not None
+                and peak_scores.size
+            ):
+                try:
+                    target_x, target_y = (
+                        float(candidate_center[0]),
+                        float(candidate_center[1]),
+                    )
+                    tolerance = float(candidate_center_tolerance)
+                    if (
+                        not np.isfinite(target_x)
+                        or not np.isfinite(target_y)
+                        or not np.isfinite(tolerance)
+                        or tolerance < 0.0
+                    ):
+                        raise ValueError("Invalid candidate-center constraint")
+                except (TypeError, ValueError, IndexError, OverflowError):
+                    target_x = target_y = tolerance = None
+
+                if target_x is not None:
+                    candidate_centers_x = (
+                        left + peak_x.astype(np.float32)
+                        + target_width / 2.0
+                    )
+                    candidate_centers_y = (
+                        top + peak_y.astype(np.float32)
+                        + target_height / 2.0
+                    )
+                    centered = (
+                        (candidate_centers_x - target_x) ** 2
+                        + (candidate_centers_y - target_y) ** 2
+                        <= tolerance ** 2
+                    )
+                    peak_x = peak_x[centered]
+                    peak_y = peak_y[centered]
+                    peak_scores = peak_scores[centered]
+
+            if peak_scores.size == 0:
+                continue
+
+            # Do not let a high-scoring object elsewhere in the frame raise
+            # the relative floor for the centered star candidates.
+            peak_floor = max(0.16, float(np.max(peak_scores)) - 0.20)
+            above_floor = peak_scores >= peak_floor
+            peak_x = peak_x[above_floor]
+            peak_y = peak_y[above_floor]
+            peak_scores = peak_scores[above_floor]
             order = np.argsort(peak_scores)[::-1]
             selected_centers = []
             per_scale_count = 0
