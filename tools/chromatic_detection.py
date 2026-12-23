@@ -756,6 +756,7 @@ def detect_chromatic_star(
         "detected": False,
         "reason": "not enough reveal frames",
         "template_score": 0.0,
+        "template_variant": None,
         "matched_frames": 0,
         "color_frames": 0,
         "rgb_change": 0.0,
@@ -877,9 +878,22 @@ def detect_chromatic_star(
         """Reject partial rays/dots and keep the highest-scoring full star."""
         if not candidates:
             return None
-        for candidate_score, candidate_box in sorted(
+        ordered = sorted(
             candidates, key=lambda item: item[0], reverse=True
-        ):
+        )
+        # The Sol template is the dedicated eight-ray silhouette reference:
+        # validate its actual contour so round dots/partial peaks cannot pass.
+        # Explicit/general templates are also used by the Chromatic sequence
+        # tests and legacy installations; they retain their original normalized
+        # edge-match behavior instead of being constrained by the Sol mask.
+        if variant.get("name") != "Sol":
+            candidate_score, candidate_box = ordered[0]
+            return (
+                float(candidate_score),
+                tuple(int(value) for value in candidate_box),
+                variant,
+            )
+        for candidate_score, candidate_box in ordered:
             shape = _star_silhouette_check(
                 frame, candidate_box, variant["crop"]
             )
