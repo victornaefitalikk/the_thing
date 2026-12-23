@@ -161,24 +161,20 @@ def _spatial_gradient_similarity(
 
     first_float = first.astype(np.float32)
     second_float = second.astype(np.float32)
-    first_gradients = np.concatenate(
-        (
-            np.diff(first_float, axis=1),
-            np.diff(first_float, axis=0),
-        ),
-        axis=0,
+    first_horizontal = np.diff(first_float, axis=1)
+    second_horizontal = np.diff(second_float, axis=1)
+    first_vertical = np.diff(first_float, axis=0)
+    second_vertical = np.diff(second_float, axis=0)
+
+    # Keep horizontal and vertical transitions separate. Their arrays have
+    # different dimensions and must not be flattened into an artificial grid.
+    horizontal_score = _best_aligned_pattern_similarity(
+        first_horizontal, second_horizontal
     )
-    second_gradients = np.concatenate(
-        (
-            np.diff(second_float, axis=1),
-            np.diff(second_float, axis=0),
-        ),
-        axis=0,
+    vertical_score = _best_aligned_pattern_similarity(
+        first_vertical, second_vertical
     )
-    return _best_aligned_pattern_similarity(
-        first_gradients,
-        second_gradients,
-    )
+    return float((horizontal_score + vertical_score) / 2.0)
 
 
 def _center_star_background_histograms(
