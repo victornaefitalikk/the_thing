@@ -145,7 +145,7 @@ def _spatial_lab_similarity(
 def _best_aligned_gradient_similarity(
     first: np.ndarray,
     second: np.ndarray,
-    minimum_gradient: float = 2.0,
+    minimum_gradient: float = 8.0,
 ) -> float:
     """Compare local Lab gradient vectors by direction, not raw magnitude."""
     height, width = first.shape[:2]
@@ -159,8 +159,13 @@ def _best_aligned_gradient_similarity(
             if first_y1 <= first_y0 or first_x1 <= first_x0:
                 continue
 
-            left = first[first_y0:first_y1, first_x0:first_x1].reshape(-1, 3)
-            right = second[second_y0:second_y1, second_x0:second_x1].reshape(-1, 3)
+            left_grid = first[first_y0:first_y1, first_x0:first_x1]
+            right_grid = second[second_y0:second_y1, second_x0:second_x1]
+            coverage = (
+                left_grid.shape[0] * left_grid.shape[1]
+            ) / float(height * width)
+            left = left_grid.reshape(-1, 3)
+            right = right_grid.reshape(-1, 3)
             left_magnitude = np.linalg.norm(left, axis=1)
             right_magnitude = np.linalg.norm(right, axis=1)
             left_active = left_magnitude >= minimum_gradient
@@ -182,10 +187,9 @@ def _best_aligned_gradient_similarity(
                 edge_scores.extend([0.20] * int(np.count_nonzero(one_sided)))
 
             if not edge_scores:
-                score = 0.5
+                score = 1.0
             else:
                 score = float(np.mean(edge_scores))
-            coverage = (left.shape[0] * left.shape[1]) / float(height * width)
             best = max(best, score * (0.85 + 0.15 * coverage))
     return float(np.clip(best, 0.0, 1.0))
 
@@ -214,13 +218,25 @@ def _spatial_gradient_similarity(
     first_vertical = np.diff(first_float, axis=0)
     second_vertical = np.diff(second_float, axis=0)
 
-    horizontal_score = _best_aligned_gradient_similarity(
-        first_horizontal, second_horizontal
+    active_axis_scores = []
+    for first_edges, second_edges in (
+        (first_horizontal, second_horizontal),
+        (first_vertical, second_vertical),
+    ):
+        first_magnitude = float(np.max(np.linalg.norm(first_edges, axis=2)))
+        second_magnitude = float(np.max(np.linalg.norm(second_edges, axis=2)))
+        # Do not dilute a horizontal gradient with an axis that has no
+        # transition in either image. An axis that has a gradient in only
+        # one image still participates and is penalized.
+        if max(first_magnitude, second_magnitude) < 8.0:
+            continue
+        active_axis_scores.append(
+            _best_aligned_gradient_similarity(first_edges, second_edges)
+        )
+    return (
+        float(np.mean(active_axis_scores))
+        if active_axis_scores else 0.5
     )
-    vertical_score = _best_aligned_gradient_similarity(
-        first_vertical, second_vertical
-    )
-    return float((horizontal_score + vertical_score) / 2.0)
 
 
 def _center_star_background_histograms(
