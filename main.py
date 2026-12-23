@@ -4371,6 +4371,7 @@ class JaneWindow(QMainWindow):
             transition_hits = []
             last_star_diagnostics = None
             baseline_hold_started_at = None
+            cutscene_obscured_seen = False
             previous_box = previous_star_box
 
             # Capture runs near 30 FPS and this worker is polled every 150 ms.
@@ -4389,6 +4390,19 @@ class JaneWindow(QMainWindow):
                     "center_changed_ratio": 0.0,
                     "mean_difference": 0.0,
                 }
+                # Restore the Dec-19 first gate: never run star matching on
+                # normal gameplay or the Collections UI. Their outer HUD/menu
+                # remains visible even when the center contains a star-like icon.
+                obscuration = detect_cutscene_obscuration(record["gray"])
+                if not obscuration.get("detected"):
+                    continue
+
+                cutscene_obscured_seen = True
+                if baseline_hold_started_at is None:
+                    baseline_hold_started_at = float(
+                        record.get("captured_at") or time.monotonic()
+                    )
+
                 if baseline_reference is not None:
                     transition = detect_reveal_transition(
                         baseline_reference, record["gray"]
@@ -4401,14 +4415,13 @@ class JaneWindow(QMainWindow):
                         })
                         if first_usable_transition is None:
                             first_usable_transition = original_index
-                        if baseline_hold_started_at is None:
-                            baseline_hold_started_at = float(
-                                record.get("captured_at") or time.monotonic()
-                            )
 
-                # This is now the actual star detector: full-frame template
-                # matching followed by complete eight-ray silhouette validation.
-                # No darkness, low-detail, Roll-button, or center-color gate.
+                # Only inspect a star after the same frame proves that the
+                # surrounding gameplay/HUD is obscured and its scene changed.
+                # This mirrors the accurate Dec-19 ordering while retaining
+                # the newer complete-silhouette matcher.
+                if not transition.get("detected"):
+                    continue
                 star_result = detect_star_cutscene(
                     record["gray"],
                     search_phase=search_phase,
@@ -4429,11 +4442,8 @@ class JaneWindow(QMainWindow):
                         "star": star_result,
                         "center_color": center_color,
                         "transition": transition,
+                        "obscuration": obscuration,
                     })
-                    if baseline_hold_started_at is None:
-                        baseline_hold_started_at = float(
-                            record.get("captured_at") or time.monotonic()
-                        )
 
             star_capture_frames = []
             star_capture_started_at = None
@@ -4469,6 +4479,7 @@ class JaneWindow(QMainWindow):
                 roll_button_was_seen=roll_button_was_seen,
                 roll_button_matched=matched,
                 previous_roll_misses=previous_roll_misses,
+                cutscene_obscured_seen=cutscene_obscured_seen,
             ):
                 # Only a Roll button previously confirmed by Jane, then
                 # absent on consecutive scans, can arm no-star capture.
@@ -4588,9 +4599,12 @@ class JaneWindow(QMainWindow):
                 "star_capture_started_at": star_capture_started_at,
                 "center_candidate_seen": has_candidate,
                 "baseline_transition_seen": has_transition,
+                "cutscene_obscured_seen": cutscene_obscured_seen,
                 "baseline_hold_started_at": baseline_hold_started_at,
                 "baseline_candidate": (
-                    screenshot if not has_candidate and not has_transition else None
+                    screenshot
+                    if not has_candidate and not cutscene_obscured_seen
+                    else None
                 ),
             }
 
@@ -4619,10 +4633,13 @@ class JaneWindow(QMainWindow):
         window_title = result.get("window_title") or "Roblox"
         star = result.get("star_cutscene") or {}
 
-        # Hold the pre-reveal reference when either the full-screen transition
-        # or a validated star silhouette appears. No dark-background gate.
-        transition_seen = bool(result.get("baseline_transition_seen"))
-        center_candidate_seen = bool(result.get("center_candidate_seen"))
+        # Hold the pre-reveal reference while the older Dec-19 backdrop gate
+        # confirms that the normal gameplay/HUD has actually disappeared.
+        transition_seen = bool(result.get("cutscene_obscured_seen"))
+        center_candidate_seen = bool(
+            result.get("center_candidate_seen")
+            and result.get("cutscene_obscured_seen")
+        )
         if (
             (transition_seen or center_candidate_seen)
             and self._star_scan_baseline_frozen_at is None
