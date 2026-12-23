@@ -29,6 +29,28 @@ def _center_crops(frame: np.ndarray) -> list[np.ndarray]:
     return crops
 
 
+def _context_crop(
+    image: np.ndarray,
+    margin_fraction: float = 0.04,
+) -> np.ndarray:
+    """Retain almost the entire cutscene screenshot while excluding only its outer edge."""
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim < 2
+    ):
+        return image
+    height, width = image.shape[:2]
+    margin_x = min(max(0, int(round(width * margin_fraction))), max(0, width // 10))
+    margin_y = min(max(0, int(round(height * margin_fraction))), max(0, height // 10))
+    if width - 2 * margin_x < 16 or height - 2 * margin_y < 16:
+        return image
+    return image[
+        margin_y:height - margin_y,
+        margin_x:width - margin_x,
+    ]
+
+
 def _hsv_histogram(image: np.ndarray) -> np.ndarray | None:
     if image is None or image.size == 0:
         return None
@@ -969,7 +991,7 @@ class AuraReferenceLibrary:
                 # features. Keeping them with each reference avoids rebuilding
                 # ORB descriptors every frame and fixes the old color-only path.
                 reference_feature_image = (
-                    _center_crops(image)[1]
+                    _context_crop(image)
                     if "context" in reference_kind
                     else image
                 )
@@ -1019,7 +1041,14 @@ class AuraReferenceLibrary:
                     "hist": reference_histogram,
                     "star_hist": reference_star_histogram,
                     "background_ring_hist": reference_background_ring_histogram,
-                    "spatial_lab": _spatial_lab_signature(_center_crops(image)[1]),
+                    "context_hist": (
+                        reference_histogram
+                        if "context" in reference_kind else None
+                    ),
+                    "spatial_lab": (
+                        _spatial_lab_signature(reference_feature_image)
+                        if "context" in reference_kind else None
+                    ),
                     "descriptors": reference_descriptors,
                     "background_luma": reference_background_luma,
                     "background_saturation": reference_background_saturation,
@@ -1041,6 +1070,7 @@ class AuraReferenceLibrary:
 
     def _frame_signature(self, frame: np.ndarray) -> dict:
         crops = _center_crops(frame)
+        context_image = _context_crop(frame)
         crop_features = []
         for crop in crops:
             crop_features.append({
@@ -1067,9 +1097,11 @@ class AuraReferenceLibrary:
         background_luma, background_saturation = _background_signature(frame)
         return {
             "crops": crop_features,
+            "context_hist": _hsv_histogram(context_image),
+            "context_descriptors": _orb_descriptors(context_image),
             "star_hist": star_histogram,
             "background_ring_hist": background_ring_histogram,
-            "spatial_lab": _spatial_lab_signature(crops[1]),
+            "spatial_lab": _spatial_lab_signature(context_image),
             "star_points": star_points,
             "star_hue": star_hue,
             "center_hsv": center_hsv,
@@ -1090,10 +1122,25 @@ class AuraReferenceLibrary:
         return matcher
 
     def _coarse_reference_score(self, signature: dict, reference: dict) -> float:
-        color_score = max(
-            _hist_similarity(crop["hist"], reference["hist"])
-            for crop in signature["crops"]
-        )
+        context_hist = signature.get("context_hist")
+        reference_context_hist = reference.get("context_hist")
+        if context_hist is not None and reference_context_hist is not None:
+            full_frame_color_score = _hist_similarity(
+                context_hist, reference_context_hist
+            )
+            center_color_score = max(
+                _hist_similarity(crop["hist"], reference["hist"])
+                for crop in signature["crops"]
+            )
+            color_score = (
+                0.72 * full_frame_color_score
+                + 0.28 * center_color_score
+            )
+        else:
+            color_score = max(
+                _hist_similarity(crop["hist"], reference["hist"])
+                for crop in signature["crops"]
+            )
 
         # Compare the central star region separately from the ring around it.
         # Missing legacy features remain neutral rather than penalizing older
@@ -1168,8 +1215,15 @@ class AuraReferenceLibrary:
 
     def _score_reference(self, signature: dict, reference: dict) -> float:
         coarse_score = self._coarse_reference_score(signature, reference)
+        reference_kind = str(reference.get("kind", "")).casefold()
+        if "context" in reference_kind:
+            query_descriptors = signature.get("context_descriptors")
+            if query_descriptors is None:
+                query_descriptors = signature["crops"][1]["descriptors"]
+        else:
+            query_descriptors = signature["crops"][1]["descriptors"]
         orb_score = _orb_similarity(
-            signature["crops"][1]["descriptors"],
+            query_descriptors,
             reference["descriptors"],
             self._thread_matcher(),
         )
