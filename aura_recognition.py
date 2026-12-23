@@ -526,11 +526,15 @@ def _resize_recognition_frame(
     )
 
 
-_CENTER_CROP_FRACTIONS = (0.30, 0.40, 0.52, 0.66, 0.82)
+_CENTER_CROP_FRACTIONS = (0.24, 0.32, 0.42, 0.52, 0.66, 0.82)
+_CENTER_CROP_CONTEXT_FRACTIONS = (0.24, 0.32, 0.42, 0.52)
 _CENTER_CROP_SIZE = 96
 
 
-def _center_crop_signatures(image: np.ndarray) -> list[dict]:
+def _center_crop_signatures(
+    image: np.ndarray,
+    fractions: tuple[float, ...] = _CENTER_CROP_FRACTIONS,
+) -> list[dict]:
     """Build multi-scale signatures from the exact center of a cutscene."""
     if (
         not isinstance(image, np.ndarray)
@@ -547,7 +551,7 @@ def _center_crop_signatures(image: np.ndarray) -> list[dict]:
 
     center_x, center_y = width // 2, height // 2
     signatures = []
-    for fraction in _CENTER_CROP_FRACTIONS:
+    for fraction in fractions:
         side = max(8, min(minimum_side, int(round(minimum_side * fraction))))
         half = side // 2
         x0 = max(0, center_x - half)
@@ -565,6 +569,7 @@ def _center_crop_signatures(image: np.ndarray) -> list[dict]:
         lab = cv2.cvtColor(patch, cv2.COLOR_RGB2LAB).astype(np.float32)
         spatial_lab = _spatial_lab_signature(patch, grid_size=8)
         signatures.append({
+            "fraction": float(fraction),
             "spatial_lab": spatial_lab,
             "gradient_lab": spatial_lab,
             "hist": _hsv_histogram(patch),
@@ -576,6 +581,7 @@ def _center_crop_signatures(image: np.ndarray) -> list[dict]:
 def _center_crop_similarity(
     first: list[dict] | None,
     second: list[dict] | None,
+    same_scale: bool = False,
 ) -> float:
     """Return the nearest multi-scale center-crop similarity (0–1)."""
     if not first or not second:
@@ -584,6 +590,14 @@ def _center_crop_similarity(
     best = 0.0
     for left in first:
         for right in second:
+            if (
+                same_scale
+                and abs(
+                    float(left.get("fraction", -1.0))
+                    - float(right.get("fraction", -2.0))
+                ) > 1e-6
+            ):
+                continue
             pattern_score = _spatial_lab_similarity(
                 left.get("spatial_lab"), right.get("spatial_lab")
             )
@@ -1356,7 +1370,15 @@ class AuraReferenceLibrary:
                     "hist": reference_histogram,
                     "star_hist": reference_star_histogram,
                     "center_gradient": reference_center_gradient,
-                    "center_crop_signatures": _center_crop_signatures(image),
+                    "center_crop_signatures": _center_crop_signatures(
+                        image,
+                        fractions=(
+                            _CENTER_CROP_CONTEXT_FRACTIONS
+                            if "context" in reference_kind
+                            else _CENTER_CROP_FRACTIONS
+                        ),
+                    ),
+                    "center_crop_same_scale": "context" in reference_kind,
                     "background_ring_hist": reference_background_ring_histogram,
                     "context_hist": (
                         reference_histogram
@@ -1877,7 +1899,10 @@ class AuraReferenceLibrary:
         """Name an aura by comparing only the cutscene's centered image crops."""
         aura_references = [
             [
-                reference.get("center_crop_signatures")
+                (
+                    reference.get("center_crop_signatures"),
+                    bool(reference.get("center_crop_same_scale")),
+                )
                 for reference in aura.get("references", [])
                 if reference.get("center_crop_signatures")
             ]
@@ -1900,8 +1925,12 @@ class AuraReferenceLibrary:
             for references in aura_references:
                 best_score = max(
                     (
-                        _center_crop_similarity(query_signatures, reference)
-                        for reference in references
+                        _center_crop_similarity(
+                            query_signatures,
+                            reference_signatures,
+                            same_scale=same_scale,
+                        )
+                        for reference_signatures, same_scale in references
                     ),
                     default=0.0,
                 )
@@ -1957,11 +1986,11 @@ class AuraReferenceLibrary:
             for index in ranked[:3]
         ]
 
-        if best_score < 0.70:
+        if best_score < 0.75:
             self.last_diagnostics = {
                 "reason": (
                     f"Nearest center crop was {best_score:.1%} similar "
-                    "(need 70%)."
+                    "(need 75%)."
                 ),
                 "top_matches": top_matches,
                 "frames": frame_count,
