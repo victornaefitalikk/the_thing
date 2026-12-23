@@ -1152,6 +1152,614 @@ def _star_silhouette_check(
     })
     return result
 
+def detect_matrix_overdrive(
+    frames: list[np.ndarray],
+    baseline_hsv,
+    match_position=(50, 50),
+) -> dict:
+    """Spot Matrix: Overdrive's delayed red phase at Matrix-like saturation."""
+    result = {
+        "detected": False,
+        "reason": "not enough verification frames",
+        "samples": 0,
+        "red_samples": 0,
+        "red_ratio": 0.0,
+        "median_saturation": None,
+        "baseline_saturation": None,
+        "saturation_delta": None,
+        "rgb_trace": [],
+    }
+    if (
+        not isinstance(frames, (list, tuple))
+        or not isinstance(baseline_hsv, (list, tuple, np.ndarray))
+        or len(baseline_hsv) < 2
+    ):
+        result["reason"] = "Matrix baseline color unavailable"
+        return result
+
+    try:
+        baseline_hue = float(baseline_hsv[0])
+        baseline_saturation = float(baseline_hsv[1])
+        px = float(match_position[0]) / 100.0
+        py = float(match_position[1]) / 100.0
+    except (TypeError, ValueError, IndexError):
+        result["reason"] = "Matrix baseline color or position is invalid"
+        return result
+
+    result["baseline_saturation"] = baseline_saturation
+    # A red baseline cannot prove a delayed transition into red.
+    baseline_is_red = baseline_hue <= 10.0 or baseline_hue >= 170.0
+    if baseline_is_red:
+        result["reason"] = "baseline is already red; Overdrive transition is ambiguous"
+        return result
+
+    saturation_tolerance = max(16.0, min(42.0, baseline_saturation * 0.18))
+    observations = []
+    for frame in frames:
+        if (
+            not isinstance(frame, np.ndarray)
+            or frame.size == 0
+            or frame.ndim != 3
+            or frame.shape[2] < 3
+        ):
+            continue
+        height, width = frame.shape[:2]
+        cx = int(np.clip(round(px * width), 0, width - 1))
+        cy = int(np.clip(round(py * height), 0, height - 1))
+        radius = max(3, int(round(min(width, height) * 0.035)))
+        patch = frame[
+            max(0, cy - radius):min(height, cy + radius + 1),
+            max(0, cx - radius):min(width, cx + radius + 1),
+            :3,
+        ]
+        if patch.size == 0:
+            continue
+        hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+        valid = (hsv[:, :, 1] >= max(35.0, baseline_saturation * 0.40)) & (
+            hsv[:, :, 2] >= 35
+        )
+        if int(np.count_nonzero(valid)) < 4:
+            continue
+        hue = float(np.median(hsv[:, :, 0][valid]))
+        saturation = float(np.median(hsv[:, :, 1][valid]))
+        red = hue <= 10.0 or hue >= 170.0
+        saturation_match = abs(saturation - baseline_saturation) <= saturation_tolerance
+        observations.append({
+            "hue": hue,
+            "saturation": saturation,
+            "red": bool(red),
+            "saturation_match": bool(saturation_match),
+        })
+
+    if len(observations) < 4:
+        result["reason"] = "fewer than four usable color samples"
+        result["samples"] = len(observations)
+        return result
+
+    red_samples = sum(1 for item in observations if item["red"] and item["saturation_match"])
+    median_saturation = float(np.median([
+        item["saturation"] for item in observations
+    ]))
+    red_ratio = red_samples / len(observations)
+    saturation_delta = abs(median_saturation - baseline_saturation)
+    detected = (
+        red_samples >= max(3, int(np.ceil(len(observations) * 0.55)))
+        and red_ratio >= 0.55
+        and saturation_delta <= saturation_tolerance
+    )
+    result.update({
+        "detected": bool(detected),
+        "reason": (
+            "delayed red phase confirmed at Matrix-like saturation"
+            if detected else
+            "no sustained red phase at Matrix-like saturation"
+        ),
+        "samples": len(observations),
+        "red_samples": red_samples,
+        "red_ratio": red_ratio,
+        "median_saturation": median_saturation,
+        "saturation_delta": saturation_delta,
+        "rgb_trace": [
+            [round(item["hue"], 1), round(item["saturation"], 1)]
+            for item in observations[:10]
+        ],
+    })
+    return result
+
+
+def _classify_virtual_fatal_color(rgb, tolerance=78.0, allow_dark=False):
+    """Classify a star or dim background tint against the VFE color palette.
+
+    Bright star pixels use the original RGB-distance check. The surrounding
+    reveal backdrop is intentionally much darker, so its hue is measured in
+    HSV instead of comparing its low brightness to the bright palette swatches.
+    """
+    color = np.asarray(rgb, dtype=np.float32).reshape(-1)[:3]
+    if color.size < 3:
+        return None
+    if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
+        return "white"
+
+    if allow_dark:
+        sample = np.clip(np.round(color), 0, 255).astype(np.uint8)
+        hsv = cv2.cvtColor(sample.reshape(1, 1, 3), cv2.COLOR_RGB2HSV)[0, 0]
+        hue, saturation, value = (float(component) for component in hsv)
+        if saturation >= 42.0 and value >= 5.0:
+            if hue <= 12.0 or hue >= 168.0:
+                return "red"
+            if 35.0 <= hue <= 86.0:
+                return "green"
+            if 96.0 <= hue <= 145.0:
+                return "blue"
+        return None
+
+    palette = {
+        "red": np.array([0xCC, 0x3D, 0x3D], dtype=np.float32),
+        "blue": np.array([0x3D, 0x4B, 0xCC], dtype=np.float32),
+        "green": np.array([0x3D, 0xCC, 0x4B], dtype=np.float32),
+    }
+    name, distance = min(
+        (
+            (key, float(np.linalg.norm(color - target)))
+            for key, target in palette.items()
+        ),
+        key=lambda item: item[1],
+    )
+    return name if distance <= tolerance else None
+
+def _classify_vfe_star_color(rgb, tolerance=45.0):
+    """Match VFE star colors by RGB proportions, even when captured dimly."""
+    color = np.asarray(rgb, dtype=np.float32).reshape(-1)[:3]
+    if color.size < 3:
+        return None
+    if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
+        return "white"
+
+    # The star fades into the dark reveal as it approaches. Exposure and
+    # blending can scale all three channels down, so compare chromaticity
+    # (channel proportions) instead of raw brightness.
+    total = float(np.sum(np.maximum(color, 0.0)))
+    if total < 40.0:
+        return None
+    chromaticity = color * (255.0 / total)
+    palette = {
+        "red": np.array([0xCC, 0x3D, 0x3D], dtype=np.float32),
+        "blue": np.array([0x3D, 0x4B, 0xCC], dtype=np.float32),
+        "green": np.array([0x3D, 0xCC, 0x4B], dtype=np.float32),
+    }
+    normalized_palette = {
+        name: value * (255.0 / float(np.sum(value)))
+        for name, value in palette.items()
+    }
+    name, distance = min(
+        (
+            (key, float(np.linalg.norm(chromaticity - target)))
+            for key, target in normalized_palette.items()
+        ),
+        key=lambda item: item[1],
+    )
+    return name if distance <= tolerance else None
+
+
+
+
+def _center_white_star_radial_shape(frame_rgb):
+    """Recognize a white star inside a fixed center ROI without template search."""
+    empty = {"points": None, "mask": None}
+    if (
+        not isinstance(frame_rgb, np.ndarray)
+        or frame_rgb.size == 0
+        or frame_rgb.ndim != 3
+        or frame_rgb.shape[2] < 3
+    ):
+        return empty
+
+    height, width = frame_rgb.shape[:2]
+    side = max(25, min(181, int(round(min(height, width) * 0.20))))
+    side = min(side, height, width)
+    if side < 15:
+        return empty
+    half = side // 2
+    center_x, center_y = width // 2, height // 2
+    patch = frame_rgb[
+        max(0, center_y - half):min(height, center_y + half + 1),
+        max(0, center_x - half):min(width, center_x + half + 1),
+        :3,
+    ]
+    if patch.size == 0:
+        return empty
+
+    pixels = patch.astype(np.int16)
+    white_mask = (
+        (np.min(pixels, axis=2) >= 172)
+        & ((np.max(pixels, axis=2) - np.min(pixels, axis=2)) <= 92)
+    ).astype(np.uint8)
+    if int(np.count_nonzero(white_mask)) < 8:
+        return empty
+    white_mask = cv2.morphologyEx(
+        white_mask,
+        cv2.MORPH_CLOSE,
+        np.ones((3, 3), dtype=np.uint8),
+        iterations=1,
+    )
+    contours, _hierarchy = cv2.findContours(
+        white_mask,
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE,
+    )
+    if not contours:
+        return empty
+
+    from tools.star_detection import radial_star_points
+
+    patch_height, patch_width = white_mask.shape[:2]
+    patch_area = float(patch_height * patch_width)
+    patch_center = (patch_width / 2.0, patch_height / 2.0)
+    candidates = []
+    for contour in contours:
+        area = float(cv2.contourArea(contour))
+        if area < max(8.0, patch_area * 0.001) or area > patch_area * 0.72:
+            continue
+        moments = cv2.moments(contour)
+        if moments["m00"] <= 0:
+            continue
+        contour_center = (
+            moments["m10"] / moments["m00"],
+            moments["m01"] / moments["m00"],
+        )
+        distance = float(np.hypot(
+            contour_center[0] - patch_center[0],
+            contour_center[1] - patch_center[1],
+        ))
+        if distance > min(patch_height, patch_width) * 0.18:
+            continue
+        x, y, box_width, box_height = cv2.boundingRect(contour)
+        aspect = box_width / max(1.0, float(box_height))
+        if not 0.45 <= aspect <= 2.2:
+            continue
+        points = radial_star_points(contour, contour_center)
+        if points is None or not 4 <= int(points) <= 12:
+            continue
+        candidates.append((area, int(points), contour))
+
+    if not candidates:
+        return empty
+    _area, points, contour = max(candidates, key=lambda item: item[0])
+    star_mask = np.zeros_like(white_mask, dtype=np.uint8)
+    cv2.drawContours(star_mask, [contour], -1, 1, thickness=-1)
+    return {"points": points, "mask": star_mask.astype(bool)}
+
+
+def detect_virtual_fatal_error_center_color(
+    frames: list[np.ndarray],
+    frame_times=None,
+    sample_interval_seconds: float = 0.025,
+    final_check: bool = False,
+) -> dict:
+    """Confirm a delayed blue/green change after a white opening-star sample.
+
+    White only arms a provisional check. The center color must change to
+    blue or green roughly 5.5–8.5 seconds after the first white sample.
+    Red flickers are diagnostic only and never confirm the sequence.
+    """
+    result = {
+        "detected": False,
+        "candidate": False,
+        "reason": "not enough centered star-color samples",
+        "recognition_basis": "virtual_fatal_error_center_color_sequence",
+        "white_start": False,
+        "stable_frames": 0,
+        "samples": len(frames) if isinstance(frames, (list, tuple)) else 0,
+        "opening_white_samples": 0,
+        "opening_samples": 0,
+        "blue_window_samples": 0,
+        "green_window_samples": 0,
+        "red_window_samples": 0,
+        "target_window_samples": 0,
+        "target_color_samples": 0,
+        "target_color_ratio": 0.0,
+        "target_window_seconds": None,
+        "white_start_seconds": None,
+        "white_to_green_rgb_shift": 0.0,
+        "white_rgb": None,
+        "target_rgb": None,
+        "star_trace": [],
+        "match_position": [50, 50],
+        "thresholds": {
+            "center_patch": "fixed 5% center patch for color; 20% center ROI only for white-star shape",
+            "minimum_opening_white_samples": 1,
+            "opening_white_window_seconds": [0.0, 1.0],
+            "opening_white_shape": "4–12 radial tips in a fixed center ROI",
+            "blue_change_delay_seconds": [5.5, 8.5],
+            "minimum_blue_or_green_samples": 3,
+            "minimum_target_color_ratio": 0.25,
+            "minimum_target_color_span_seconds": 0.06,
+            "minimum_center_coverage": 0.035,
+            "minimum_center_pixels": 20,
+            "minimum_blue_green_pixels": "max(20, 3.5% of the small center patch)",
+            "white_anchor_shape": "4–12 radial tips in a fixed center ROI",
+        },
+    }
+
+    if not isinstance(frames, (list, tuple)) or len(frames) < 2:
+        result["reason"] = "fewer than 2 reveal frames captured"
+        return result
+
+    obscuration = analyze_cutscene_obscuration_sequence(frames)
+    result["cutscene_obscuration"] = obscuration
+    if not obscuration["detected"]:
+        result["reason"] = obscuration["reason"]
+        return result
+
+    obscured_indices = set(obscuration.get("obscured_frame_indices", []))
+    observations = []
+    for frame_index, frame in enumerate(frames):
+        if (
+            frame_index not in obscured_indices
+            or not isinstance(frame, np.ndarray)
+            or frame.size == 0
+        ):
+            continue
+
+        elapsed = None
+        if isinstance(frame_times, (list, tuple)) and frame_index < len(frame_times):
+            try:
+                elapsed = float(frame_times[frame_index])
+            except (TypeError, ValueError, OverflowError):
+                elapsed = None
+        if elapsed is None or not np.isfinite(elapsed):
+            elapsed = frame_index * max(0.001, float(sample_interval_seconds))
+        if elapsed < 0.0:
+            continue
+
+        if frame.ndim != 3 or frame.shape[2] < 3:
+            continue
+        height, width = frame.shape[:2]
+        minimum_side = min(height, width)
+        if minimum_side < 24:
+            continue
+        # Use the same tiny center patch as the live trigger for color.
+        # The larger ROI is reserved only for validating the opening star.
+        color_side = min(
+            49, max(7, int(round(minimum_side * 0.035)))
+        )
+        color_half = color_side // 2
+        center_x, center_y = width // 2, height // 2
+        patch = frame[
+            max(0, center_y - color_half):min(height, center_y + color_half + 1),
+            max(0, center_x - color_half):min(width, center_x + color_half + 1),
+            :3,
+        ]
+        if patch.size == 0:
+            continue
+        hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+        saturation = hsv[:, :, 1].astype(np.float32)
+        value = hsv[:, :, 2].astype(np.float32)
+        visible = (value >= 72.0) | ((saturation >= 65.0) & (value >= 48.0))
+        coverage = float(np.mean(visible))
+        visible_count = int(np.count_nonzero(visible))
+        if visible_count < 4 or coverage < 0.02:
+            continue
+
+        color = np.median(
+            patch[visible].astype(np.float32),
+            axis=0,
+        )
+        white_shape_points = None
+        if float(np.min(color)) >= 182.0 and float(np.ptp(color)) <= 86.0:
+            # A center glow or round map object is not enough. Only a compact
+            # radial silhouette in the larger fixed center ROI may arm VFE.
+            white_shape = _center_white_star_radial_shape(frame)
+            if white_shape["points"] is None:
+                continue
+            white_shape_points = int(white_shape["points"])
+            large_side = max(
+                25, min(181, int(round(minimum_side * 0.20)))
+            )
+            large_half = large_side // 2
+            large_patch = frame[
+                max(0, center_y - large_half):min(height, center_y + large_half + 1),
+                max(0, center_x - large_half):min(width, center_x + large_half + 1),
+                :3,
+            ]
+            color = np.median(
+                large_patch[white_shape["mask"]].astype(np.float32),
+                axis=0,
+            )
+            label = "white"
+        else:
+            # Reject sparse center pixels instead of treating a map speck as
+            # an observation of the reveal star.
+            minimum_color_pixels = max(
+                20, int(np.ceil(patch.size * 0.035))
+            )
+            if visible_count < minimum_color_pixels or coverage < 0.035:
+                continue
+            label = _classify_vfe_star_color(color, tolerance=32.0)
+        if label is None:
+            continue
+
+        observations.append({
+            "frame": int(frame_index),
+            "elapsed_seconds": float(elapsed),
+            "color": label,
+            "rgb": [int(round(float(value))) for value in color],
+            "coverage": coverage,
+            "white_star_points": white_shape_points,
+        })
+
+    result["stable_frames"] = len(observations)
+    result["star_trace"] = [
+        {
+            "frame": item["frame"],
+            "time_seconds": round(item["elapsed_seconds"], 3),
+            "color": item["color"],
+            "rgb": item["rgb"],
+            "coverage": round(item["coverage"], 3),
+        }
+        for item in observations[::max(1, len(observations) // 64 or 1)][:64]
+    ]
+
+    opening = [
+        item for item in observations
+        if 0.0 <= item["elapsed_seconds"] <= 1.0
+    ]
+    opening_white = [
+        item for item in opening if item["color"] == "white"
+    ]
+    result["opening_samples"] = len(opening)
+    result["opening_white_samples"] = len(opening_white)
+    result["opening_white_shape_samples"] = sum(
+        1 for item in opening_white
+        if item.get("white_star_points") is not None
+    )
+
+    # One sample is enough only because every white anchor above has already
+    # passed the local radial-tip check. This preserves short opening stars
+    # without allowing a round white map glow to arm VFE.
+    minimum_white_samples = 1
+    white_ratio = (
+        len(opening_white) / len(opening)
+        if opening else 0.0
+    )
+    white_start = len(opening_white) >= minimum_white_samples
+    result["white_start"] = bool(white_start)
+
+    # Anchor the delay to the actual first white-star sample, not to the
+    # beginning of capture. A white star only arms VFE; it must never confirm
+    # the aura. Look for the later blue/green change roughly six seconds after
+    # that white frame, allowing for slow screenshot delivery.
+    white_start_seconds = (
+        float(opening_white[0]["elapsed_seconds"])
+        if opening_white else None
+    )
+    target_start = (
+        white_start_seconds + 5.5
+        if white_start_seconds is not None else float("inf")
+    )
+    target_end = (
+        white_start_seconds + 8.5
+        if white_start_seconds is not None else float("-inf")
+    )
+    target = [
+        item for item in observations
+        if target_start <= item["elapsed_seconds"] <= target_end
+    ]
+    blue = [item for item in target if item["color"] == "blue"]
+    green = [item for item in target if item["color"] == "green"]
+    red = [item for item in observations if (
+        white_start_seconds is not None
+        and white_start_seconds <= item["elapsed_seconds"] <= target_end
+        and item["color"] == "red"
+    )]
+    target_colors = blue + green
+    target_ratio = (
+        len(target_colors) / len(target)
+        if target else 0.0
+    )
+    target_rgb = (
+        np.median(
+            np.asarray([item["rgb"] for item in target_colors], dtype=np.float32),
+            axis=0,
+        )
+        if target_colors else None
+    )
+    white_rgb = (
+        np.median(
+            np.asarray([item["rgb"] for item in opening_white], dtype=np.float32),
+            axis=0,
+        )
+        if opening_white else None
+    )
+    shift = (
+        float(np.linalg.norm(target_rgb - white_rgb))
+        if target_rgb is not None and white_rgb is not None
+        else 0.0
+    )
+    target_times = [
+        float(item["elapsed_seconds"]) for item in target_colors
+    ]
+    target_span = (
+        max(target_times) - min(target_times)
+        if len(target_times) >= 2 else 0.0
+    )
+
+    result.update({
+        "white_start_seconds": white_start_seconds,
+        "target_window_seconds": (
+            [round(target_start, 3), round(target_end, 3)]
+            if white_start_seconds is not None else None
+        ),
+        "blue_window_samples": len(blue),
+        "green_window_samples": len(green),
+        "red_window_samples": len(red),
+        "target_window_samples": len(target),
+        "target_color_samples": len(target_colors),
+        "target_color_ratio": float(target_ratio),
+        "target_color_span_seconds": float(target_span),
+        "white_ratio": float(white_ratio),
+        "white_rgb": (
+            [int(round(float(value))) for value in white_rgb]
+            if white_rgb is not None else None
+        ),
+        "target_rgb": (
+            [int(round(float(value))) for value in target_rgb]
+            if target_rgb is not None else None
+        ),
+        "white_to_green_rgb_shift": float(shift),
+        "white_to_target_rgb_shift": float(shift),
+    })
+
+    confirmed = (
+        white_start
+        and len(target_colors) >= 3
+        and target_ratio >= 0.25
+        and target_span >= 0.06
+        and shift >= 90.0
+    )
+    result["detected"] = bool(confirmed)
+    result["candidate"] = bool(white_start and not confirmed and not final_check)
+    if confirmed:
+        result.update({
+            "name": "Virtual: Fatal Error",
+            "confidence": 0.98,
+            "visual_score": 0.98,
+            "stability": target_ratio,
+            "votes": len(target_colors),
+            "reason": (
+                "repeated white opening sample followed by a sustained "
+                f"blue/green phase ({len(blue)} blue, {len(green)} green, "
+                f"{target_ratio:.0%} target-color ratio) "
+                f"{5.5:.1f}–{8.5:.1f} seconds later"
+            ),
+        })
+    elif not white_start:
+        result["reason"] = (
+            "no repeated white opening-star signal at the center; "
+            "VFE sequence not armed"
+        )
+    elif final_check:
+        result["reason"] = (
+            "radial white opening-star sample found; waiting for at least "
+            "three blue/green samples 5.5–8.5 seconds later"
+        )
+    else:
+        result["reason"] = (
+            "radial white opening-star sample found; waiting about 6 seconds "
+            "for a sustained blue/green phase"
+        )
+    return result
+
+
+def _sequence_switches(labels, allowed):
+    """Count color changes after ignoring unclassified/other frames."""
+    sequence = [label for label in labels if label in allowed]
+    return sum(
+        1 for previous, current in zip(sequence, sequence[1:])
+        if previous != current
+    ), sequence
+
+
 def _is_growth_compatible(box, previous_box, keep_largest=False) -> bool:
     """Reject smaller re-matches while a tracked reveal star is approaching."""
     if not keep_largest or previous_box is None:
