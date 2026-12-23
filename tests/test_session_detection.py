@@ -90,19 +90,27 @@ class CutsceneObscurationTests(unittest.TestCase):
         self.assertEqual(sequence["obscured_frames"], 0)
 
 class NonStarRevealTriggerTests(unittest.TestCase):
-    def test_single_verified_transition_starts_reference_capture(self):
-        self.assertTrue(should_start_nonstar_reveal_capture(
+    def test_transition_alone_does_not_trigger_without_confirmed_roll_ui(self):
+        self.assertFalse(should_start_nonstar_reveal_capture(
             transition_hits=1,
             roll_button_was_seen=False,
-            roll_button_matched=True,
+            roll_button_matched=False,
             previous_roll_misses=0,
         ))
 
-    def test_transition_does_not_depend_on_roll_matcher_result(self):
-        self.assertTrue(should_start_nonstar_reveal_capture(
-            transition_hits=1,
+    def test_visible_roll_ui_blocks_transition_capture(self):
+        self.assertFalse(should_start_nonstar_reveal_capture(
+            transition_hits=5,
             roll_button_was_seen=True,
             roll_button_matched=True,
+            previous_roll_misses=4,
+        ))
+
+    def test_transition_cannot_bypass_first_roll_miss(self):
+        self.assertFalse(should_start_nonstar_reveal_capture(
+            transition_hits=1,
+            roll_button_was_seen=True,
+            roll_button_matched=False,
             previous_roll_misses=0,
         ))
 
