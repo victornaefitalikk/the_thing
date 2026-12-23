@@ -46,5 +46,81 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertEqual(result["captured_frames"], 40)
 
 
+    def test_all_aura_entries_are_scored_even_when_their_coarse_rank_is_low(self):
+        library = object.__new__(AuraReferenceLibrary)
+        library.auras = [
+            {
+                "name": f"Aura {index}",
+                "references": [{"coarse": 1.0 - index * 0.001}],
+            }
+            for index in range(24)
+        ]
+        library.reference_count = len(library.auras)
+        signature = {
+            "crops": [],
+            "star_points": None,
+            "star_hue": None,
+            "center_hsv": None,
+            "center_contrast": 0.0,
+            "background_luma": 130.0,
+            "background_saturation": 35.0,
+        }
+        library._frame_signature = lambda _frame: signature
+        library._coarse_reference_score = (
+            lambda _signature, reference: reference["coarse"]
+        )
+        scored_names = []
+
+        def score_aura(_signature, aura):
+            scored_names.append(aura["name"])
+            return 0.92 if aura["name"] == "Aura 23" else 0.31
+
+        library._score_aura = score_aura
+        frames = [
+            np.full((48, 48, 3), 120, dtype=np.uint8)
+            for _ in range(4)
+        ]
+        result = library._recognize_image_references(frames)
+
+        self.assertEqual(len(scored_names), 24)
+        self.assertIn("Aura 23", scored_names)
+        self.assertEqual(result["name"], "Aura 23")
+        self.assertEqual(result["votes"], 4)
+
+    def test_full_frame_context_match_does_not_require_star_geometry(self):
+        library = object.__new__(AuraReferenceLibrary)
+        library.auras = [{
+            "name": "No-star cutscene",
+            "tier": "10M",
+            "references": [{
+                "kind": "cutscene full-frame context",
+                "star_points": None,
+            }],
+        }]
+        library.reference_count = 1
+        signature = {
+            "crops": [],
+            "star_points": None,
+            "star_hue": None,
+            "center_hsv": None,
+            "center_contrast": 0.0,
+            "background_luma": 165.0,
+            "background_saturation": 70.0,
+        }
+        library._frame_signature = lambda _frame: signature
+        library._coarse_reference_score = lambda _signature, _reference: 0.8
+        library._score_aura = lambda _signature, _aura: 0.88
+        frames = [
+            np.full((48, 48, 3), 165, dtype=np.uint8)
+            for _ in range(4)
+        ]
+
+        result = library._recognize_image_references(frames)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "No-star cutscene")
+        self.assertEqual(result["votes"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()
