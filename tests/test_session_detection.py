@@ -298,6 +298,35 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreater(result["changed_ratio"], 0.18)
         self.assertLess(result["hud_changed_ratio"], 0.14)
 
+    def test_hud_disappears_and_small_center_effect_starts_reveal(self):
+        before = np.full((360, 640), 30, dtype=np.uint8)
+        # Mock the Roll UI and other controls in the outside HUD bands.
+        cv2.rectangle(before, (18, 18), (150, 62), 210, 3)
+        cv2.putText(
+            before, "ROLL", (28, 48),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.75, 240, 2, cv2.LINE_AA,
+        )
+        cv2.rectangle(before, (8, 300), (225, 354), 180, 3)
+        cv2.putText(
+            before, "SETTINGS INVENTORY", (18, 333),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.42, 230, 1, cv2.LINE_AA,
+        )
+        cv2.rectangle(before, (450, 300), (630, 354), 180, 3)
+        cv2.putText(
+            before, "MENU", (478, 333),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.50, 230, 1, cv2.LINE_AA,
+        )
+
+        # The cutscene clears the HUD and introduces only a modest center effect.
+        after = np.full((360, 640), 30, dtype=np.uint8)
+        cv2.circle(after, (320, 180), 28, 220, -1)
+
+        result = detect_reveal_transition(before, after)
+        self.assertTrue(result["detected"], result)
+        self.assertGreaterEqual(result["changed_ratio"], 0.025)
+        self.assertGreaterEqual(result["hud_changed_ratio"], 0.045)
+        self.assertGreaterEqual(result["center_changed_ratio"], 0.012)
+
     def test_hud_and_center_change_can_start_reveal(self):
         before = np.full((360, 640), 35, dtype=np.uint8)
         after = before.copy()
