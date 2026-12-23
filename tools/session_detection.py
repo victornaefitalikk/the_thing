@@ -343,7 +343,7 @@ def should_stop_aura_reveal_capture(
     consecutive_clear_frames: int,
     minimum_elapsed_seconds: float = 0.35,
     minimum_captured_frames: int = 4,
-    required_clear_frames: int = 4,
+    required_clear_frames: int = 2,
 ) -> bool:
     """Stop sampling shortly after the reveal backdrop/HUD returns.
 
