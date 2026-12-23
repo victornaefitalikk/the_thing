@@ -104,7 +104,7 @@ def should_start_nonstar_reveal_capture(
     roll_button_was_seen: bool,
     roll_button_matched: bool,
     previous_roll_misses: int,
-    cutscene_obscured_seen: bool = False,
+    cutscene_obscured_hits: int = 0,
 ) -> bool:
     """Start no-star capture only while the surrounding screen is obscured.
 
@@ -116,11 +116,12 @@ def should_start_nonstar_reveal_capture(
     try:
         max(0, int(transition_hits))
         misses = max(0, int(previous_roll_misses))
+        obscured_hits = max(0, int(cutscene_obscured_hits))
     except (TypeError, ValueError, OverflowError):
         return False
 
     return bool(
-        cutscene_obscured_seen
+        obscured_hits >= 2
         and roll_button_was_seen
         and not roll_button_matched
         and misses >= 1
