@@ -296,71 +296,118 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreater(result["center_changed_ratio"], 0.20)
         self.assertGreater(result["hud_changed_ratio"], 0.06)
 
-    def test_star_cutscene_without_roll_button_uses_star_and_backdrop(self):
-        from tools.chromatic_detection import (
-            _default_template_path,
-            _extract_star_crop,
-        )
-        template_path = _default_template_path()
-        self.assertIsNotNone(template_path)
-        template_image = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
-        self.assertIsNotNone(template_image)
-        star_crop = _extract_star_crop(template_image)
-        self.assertIsNotNone(star_crop)
+    @staticmethod
+    def _make_centered_reveal_star(
+        background=12,
+        radius=28,
+        frame_size=(360, 640),
+        center=None,
+        rays=8,
+        star_value=235,
+    ):
+        frame_height, frame_width = frame_size
+        if center is None:
+            center = (frame_width // 2, frame_height // 2)
+        points = []
+        for index in range(rays * 2):
+            angle = -np.pi / 2 + index * np.pi / rays
+            point_radius = radius if index % 2 == 0 else radius * 0.34
+            points.append([
+                round(center[0] + point_radius * np.cos(angle)),
+                round(center[1] + point_radius * np.sin(angle)),
+            ])
+        frame = np.full(frame_size, background, dtype=np.uint8)
+        cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], star_value)
+        return frame
 
-        frame = np.full((720, 1280), 145, dtype=np.uint8)
-        target_height = 86
-        target_width = max(
-            24,
-            round(star_crop.shape[1] * target_height / star_crop.shape[0]),
-        )
-        star = cv2.resize(
-            star_crop,
-            (target_width, target_height),
-            interpolation=cv2.INTER_AREA,
-        )
-        # Deliberately offset and keep the star below the old 18% scale floor.
-        left, top = 810, 140
-        frame[top:top + target_height, left:left + target_width] = star
-
+    def test_centered_radial_star_is_detected(self):
+        frame = self._make_centered_reveal_star(radius=26)
         result = detect_star_cutscene(frame)
         self.assertTrue(result["detected"], result)
-        self.assertGreaterEqual(result["template_score"], 0.36)
-        self.assertLess(result["box"][3] / frame.shape[0], 0.18)
-
-    def test_tiny_offset_star_is_found_without_roll_button(self):
-        from tools.chromatic_detection import (
-            _default_template_path,
-            _extract_star_crop,
+        self.assertEqual(result["template"], "center_radial_8")
+        self.assertEqual(result["radial_points"], 8)
+        self.assertGreaterEqual(result["template_score"], 0.62)
+        self.assertIsNotNone(result["center_roi_box"])
+        self.assertLess(
+            abs(result["center"][0] - frame.shape[1] / 2),
+            frame.shape[0] * 0.03,
+        )
+        self.assertLess(
+            abs(result["center"][1] - frame.shape[0] / 2),
+            frame.shape[0] * 0.03,
         )
 
-        template_path = _default_template_path()
-        self.assertIsNotNone(template_path)
-        template_image = cv2.imread(str(template_path), cv2.IMREAD_COLOR)
-        self.assertIsNotNone(template_image)
-        star_crop = _extract_star_crop(template_image)
-        self.assertIsNotNone(star_crop)
-
-        frame = np.full((720, 1280), 18, dtype=np.uint8)
-        # 32px is below the old 6% normal-search floor (43px at this height).
-        target_height = 32
-        target_width = max(
-            24,
-            round(star_crop.shape[1] * target_height / star_crop.shape[0]),
-        )
-        star = cv2.resize(
-            star_crop,
-            (target_width, target_height),
-            interpolation=cv2.INTER_AREA,
-        )
-        left, top = 905, 210
-        frame[top:top + target_height, left:left + target_width] = star
-
-        # No Roll-button event is simulated: this is the normal initial phase.
+    def test_small_center_star_is_detected_without_template_scale_floor(self):
+        frame = self._make_centered_reveal_star(radius=8)
         result = detect_star_cutscene(frame, search_phase="normal")
         self.assertTrue(result["detected"], result)
-        self.assertGreaterEqual(result["template_score"], 0.36)
-        self.assertLess(result["box"][3] / frame.shape[0], 0.06)
+        self.assertEqual(result["radial_points"], 8)
+        self.assertLessEqual(result["box"][2], 20)
+
+    def test_off_center_star_is_rejected(self):
+        frame = self._make_centered_reveal_star(
+            radius=28, center=(445, 180)
+        )
+        result = detect_star_cutscene(frame)
+        self.assertFalse(result["detected"], result)
+
+    def test_microphone_ui_glyph_is_not_a_star(self):
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        microphone = np.zeros((72, 72), dtype=np.uint8)
+        cv2.rectangle(microphone, (21, 10), (43, 36), 235, -1)
+        cv2.circle(microphone, (32, 10), 11, 235, -1)
+        cv2.circle(microphone, (32, 36), 11, 235, -1)
+        cradle = np.asarray([
+            [16, 25], [16, 39], [20, 47], [26, 51],
+            [32, 53], [38, 51], [44, 47], [48, 39], [48, 25],
+        ], dtype=np.int32)
+        cv2.polylines(microphone, [cradle], False, 235, 4)
+        cv2.line(microphone, (32, 53), (32, 66), 235, 4)
+        cv2.line(microphone, (22, 68), (42, 68), 235, 4)
+        frame[144:216, 284:356] = microphone
+        result = detect_star_cutscene(frame)
+        self.assertFalse(result["detected"], result)
+
+    def test_round_center_glow_is_not_a_star(self):
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        cv2.circle(frame, (320, 180), 24, 235, -1)
+        result = detect_star_cutscene(frame)
+        self.assertFalse(result["detected"], result)
+
+    def test_roll_disappearance_and_hud_transition_are_required_reveal_evidence(self):
+        from tools.session_detection import (
+            detect_cutscene_obscuration,
+            should_scan_for_reveal,
+        )
+
+        baseline = np.full((360, 640), 55, dtype=np.uint8)
+        cv2.rectangle(baseline, (12, 12), (150, 54), 220, 2)
+        cv2.putText(
+            baseline, "HUD", (24, 42), cv2.FONT_HERSHEY_SIMPLEX,
+            0.7, 240, 2, cv2.LINE_AA,
+        )
+        reveal = self._make_centered_reveal_star(
+            background=12, radius=28
+        )
+
+        self.assertFalse(should_scan_for_reveal(
+            roll_button_was_seen=False,
+            roll_button_matched=False,
+            consecutive_misses=8,
+        ))
+        self.assertFalse(should_scan_for_reveal(
+            roll_button_was_seen=True,
+            roll_button_matched=False,
+            consecutive_misses=2,
+        ))
+        self.assertTrue(should_scan_for_reveal(
+            roll_button_was_seen=True,
+            roll_button_matched=False,
+            consecutive_misses=3,
+        ))
+        self.assertTrue(detect_reveal_transition(baseline, reveal)["detected"])
+        self.assertTrue(detect_cutscene_obscuration(reveal)["detected"])
+        self.assertTrue(detect_star_cutscene(reveal)["detected"])
 
     def test_virtual_fatal_error_reference_video_triggers_cutscene_gate(self):
         from pathlib import Path
