@@ -81,6 +81,85 @@ class CutsceneReferenceDetectionTests(unittest.TestCase):
         self.assertIn("catalog", result["reason"].lower())
 
 
+    def _synthetic_detector(self, names, score_for_frame_and_name):
+        detector = object.__new__(CutsceneReferenceDetector)
+        detector.references = [
+            {
+                "name": name,
+                "tier": "10M",
+                "file": f"{name.replace(' ', '_')}.png",
+                "histograms": [1.0],
+            }
+            for name in names
+        ]
+        detector._prepare_image = lambda frame, source_is_rgb: {
+            "histograms": [1.0],
+            "descriptors": object(),
+            "frame_id": int(frame[0, 0, 0]),
+        }
+        detector._histogram_similarity = lambda _first, _second: 1.0
+
+        def compare(query, reference, _histogram_score):
+            score = score_for_frame_and_name(
+                query["frame_id"], reference["name"]
+            )
+            if score >= 0.60:
+                return {
+                    "score": score,
+                    "good_matches": 24,
+                    "inliers": 20,
+                    "inlier_ratio": 0.83,
+                }
+            return {
+                "score": score,
+                "good_matches": 4,
+                "inliers": 2,
+                "inlier_ratio": 0.50,
+            }
+
+        detector._compare = compare
+        return detector
+
+    def test_one_strong_frame_cannot_name_an_aura(self):
+        detector = self._synthetic_detector(
+            ["Target Aura", "Decoy Aura"],
+            lambda frame, name: (
+                0.95 if frame == 0 and name == "Target Aura"
+                else 0.20 if name == "Decoy Aura"
+                else 0.05
+            ),
+        )
+        frames = [
+            np.full((48, 48, 3), index, dtype=np.uint8)
+            for index in range(4)
+        ]
+
+        result = detector.detect(frames)
+
+        self.assertFalse(result["detected"], result)
+        self.assertIsNone(result["name"])
+        self.assertEqual(result["votes"], 1)
+        self.assertGreaterEqual(result["required_votes"], 3)
+
+    def test_close_sequence_scores_do_not_force_a_name(self):
+        detector = self._synthetic_detector(
+            ["Candidate A", "Candidate B"],
+            lambda _frame, name: (
+                0.92 if name == "Candidate A" else 0.89
+            ),
+        )
+        frames = [
+            np.full((48, 48, 3), index, dtype=np.uint8)
+            for index in range(4)
+        ]
+
+        result = detector.detect(frames)
+
+        self.assertFalse(result["detected"], result)
+        self.assertIsNone(result["name"])
+        self.assertEqual(result["votes"], 4)
+        self.assertLess(result["margin"], 0.06)
+
     def test_orb_checks_references_beyond_the_old_56_candidate_limit(self):
         detector = object.__new__(CutsceneReferenceDetector)
         detector.references = [
