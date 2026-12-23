@@ -37,6 +37,81 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         library._recognize_image_references = Mock(return_value=None)
         return library
 
+    def test_center_crop_nearest_match_uses_star_region_not_outer_scene(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library_dir = root / "library"
+            library_dir.mkdir()
+
+            def make_reference(name, reverse_gradient, outside_color):
+                image = np.full((450, 800, 3), outside_color, dtype=np.uint8)
+                image[:] = (11, 15, 24)
+                for x in range(320, 481):
+                    amount = (x - 320) / 160.0
+                    if reverse_gradient:
+                        amount = 1.0 - amount
+                    color = (
+                        int(30 + 210 * amount),
+                        int(28 + 20 * amount),
+                        int(235 - 205 * amount),
+                    )
+                    image[145:306, x] = color
+                image[:35, :] = outside_color
+                image[-35:, :] = outside_color
+                image[:, :35] = outside_color
+                image[:, -35:] = outside_color
+                return image
+
+            references = [
+                ("Aura Gradient A", make_reference(
+                    "Aura Gradient A", False, (170, 20, 20)
+                )),
+                ("Aura Gradient B", make_reference(
+                    "Aura Gradient B", True, (20, 20, 170)
+                )),
+            ]
+            entries = []
+            for name, image in references:
+                filename = name.replace(" ", "_") + ".png"
+                self.assertTrue(cv2.imwrite(
+                    str(library_dir / filename),
+                    cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
+                ))
+                entries.append({
+                    "name": name,
+                    "slug": name.lower().replace(" ", "-"),
+                    "tier": "10M",
+                    "images": [{
+                        "file": filename,
+                        "kind": "cutscene full-frame context",
+                    }],
+                })
+
+            (library_dir / "catalog.json").write_text(
+                json.dumps({
+                    "schema_version": 7,
+                    "local_only": True,
+                    "aura_count": len(entries),
+                    "image_count": len(entries),
+                    "auras": entries,
+                }),
+                encoding="utf-8",
+            )
+            target = references[1][1].copy()
+            # Change the outer cutscene while leaving every centered crop
+            # unchanged. The result must follow the center gradient alone.
+            target[:35, :] = (235, 190, 30)
+            target[-35:, :] = (235, 190, 30)
+            target[:, :35] = (235, 190, 30)
+            target[:, -35:] = (235, 190, 30)
+            library = AuraReferenceLibrary(library_dir)
+            result = library.recognize([target.copy() for _ in range(6)])
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Aura Gradient B")
+        self.assertEqual(result["verification_basis"], "center_crop_nearest")
+        self.assertGreaterEqual(result["visual_score"], 0.85)
+
     def test_color_similarity_alone_never_assigns_an_aura_name(self):
         library = self.make_library()
         frames = [
