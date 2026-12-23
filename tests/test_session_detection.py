@@ -12,6 +12,7 @@ from tools.session_detection import (
     detect_reveal_transition,
     detect_star_cutscene,
     should_refresh_star_scan_baseline,
+    should_start_nonstar_reveal_capture,
     detect_virtual_fatal_error,
     detect_virtual_fatal_error_center_color,
 )
@@ -86,6 +87,47 @@ class CutsceneObscurationTests(unittest.TestCase):
         self.assertGreater(single["hud_edge_ratio"], 0.025)
         self.assertFalse(sequence["detected"], sequence)
         self.assertEqual(sequence["obscured_frames"], 0)
+
+class NonStarRevealTriggerTests(unittest.TestCase):
+    def test_single_verified_transition_starts_reference_capture(self):
+        self.assertTrue(should_start_nonstar_reveal_capture(
+            transition_hits=1,
+            roll_button_was_seen=False,
+            roll_button_matched=True,
+            previous_roll_misses=0,
+        ))
+
+    def test_transition_does_not_depend_on_roll_matcher_result(self):
+        self.assertTrue(should_start_nonstar_reveal_capture(
+            transition_hits=1,
+            roll_button_was_seen=True,
+            roll_button_matched=True,
+            previous_roll_misses=0,
+        ))
+
+    def test_confirmed_roll_disappearance_starts_capture_without_star(self):
+        self.assertTrue(should_start_nonstar_reveal_capture(
+            transition_hits=0,
+            roll_button_was_seen=True,
+            roll_button_matched=False,
+            previous_roll_misses=1,
+        ))
+
+    def test_unseen_roll_button_and_no_transition_do_not_trigger(self):
+        self.assertFalse(should_start_nonstar_reveal_capture(
+            transition_hits=0,
+            roll_button_was_seen=False,
+            roll_button_matched=False,
+            previous_roll_misses=5,
+        ))
+
+    def test_one_missed_roll_scan_is_not_enough(self):
+        self.assertFalse(should_start_nonstar_reveal_capture(
+            transition_hits=0,
+            roll_button_was_seen=True,
+            roll_button_matched=False,
+            previous_roll_misses=0,
+        ))
 
 class StarScanBaselineTests(unittest.TestCase):
     def test_baseline_refreshes_while_screen_is_stable(self):
