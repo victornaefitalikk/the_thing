@@ -441,6 +441,32 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertEqual(result["radial_points"], 8)
         self.assertLessEqual(result["box"][2], 30)
 
+    def test_tiny_match_box_still_recovers_the_full_centered_star(self):
+        from tools.chromatic_detection import _load_sol_star_template
+        from tools.session_detection import _star_silhouette_check
+
+        frame = self._make_centered_reveal_star(radius=42)
+        template = _load_sol_star_template()
+        self.assertIsNotNone(template)
+
+        # Simulate the template matcher locking onto only a tiny central
+        # fragment. The silhouette validator must inspect the centered
+        # context and return the bounds of the complete star.
+        result = _star_silhouette_check(
+            frame,
+            (314, 174, 12, 12),
+            template,
+            centered_search=True,
+        )
+        self.assertTrue(result["valid"], result)
+        self.assertIsNotNone(result["contour_box"], result)
+        _x, _y, width, height = result["contour_box"]
+        self.assertGreaterEqual(width, 55, result)
+        self.assertGreaterEqual(height, 55, result)
+        center_x, center_y = result["center"]
+        self.assertAlmostEqual(center_x, frame.shape[1] / 2, delta=8)
+        self.assertAlmostEqual(center_y, frame.shape[0] / 2, delta=8)
+
     def test_off_center_sol_star_is_rejected(self):
         frame = self._make_centered_reveal_star(
             radius=42, center=(445, 180)
