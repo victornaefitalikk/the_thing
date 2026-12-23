@@ -473,6 +473,7 @@ class AuraReferenceLibrary:
         self.auras: list[dict] = []
         self.reference_count = 0
         self.error: str | None = None
+        self._orb = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
         self._load()
 
     @property
@@ -1030,6 +1031,8 @@ class AuraReferenceLibrary:
         scores: dict[int, list[float]] = {}
         for result in per_frame:
             winner = result["winner"]
+            if winner is None:
+                continue
             votes[winner] = votes.get(winner, 0) + 1
             scores.setdefault(winner, []).append(result["score"])
 
