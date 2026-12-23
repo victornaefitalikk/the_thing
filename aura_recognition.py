@@ -1739,9 +1739,9 @@ class AuraReferenceLibrary:
                 f"best candidate won {votes[best_index]}/{len(per_frame)} frames "
                 f"(need {required_votes})"
             )
-        if stability < 0.62:
+        if stability < 0.50:
             rejection_reasons.append(
-                f"frame agreement was {stability:.0%} (need 62%)"
+                f"frame agreement was {stability:.0%} (need 50%)"
             )
         if mean_score < 0.54:
             rejection_reasons.append(
@@ -1770,7 +1770,7 @@ class AuraReferenceLibrary:
                 "center_presence_votes": center_presence_votes,
                 "thresholds": {
                     "average_score": 0.54,
-                    "frame_agreement": 0.62,
+                    "frame_agreement": 0.50,
                     "runner_up_margin": 0.06,
                 },
             }
