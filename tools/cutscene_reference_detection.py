@@ -16,7 +16,6 @@ import numpy as np
 
 REFERENCE_KIND = "cutscene full-frame context"
 MAX_QUERY_FRAMES = 12
-MAX_ORB_CANDIDATES = 56
 MIN_SCORE = 0.60
 MIN_INLIERS = 9
 MIN_INLIER_RATIO = 0.30
@@ -247,6 +246,7 @@ class CutsceneReferenceDetector:
 
         best_by_aura: dict[str, dict] = {}
         frame_votes: dict[str, int] = {}
+        references_checked = 0
         for frame_index, frame in selected:
             query = self._prepare_image(frame, source_is_rgb=True)
             if query is None or query["descriptors"] is None:
@@ -259,8 +259,11 @@ class CutsceneReferenceDetector:
                 )
                 ranked_by_color.append((hist_score, reference_index))
             ranked_by_color.sort(reverse=True)
+            # Histogram similarity is an ordering hint only. A different
+            # background/palette must not block ORB verification of a reference.
+            references_checked += len(ranked_by_color)
 
-            for hist_score, reference_index in ranked_by_color[:MAX_ORB_CANDIDATES]:
+            for hist_score, reference_index in ranked_by_color:
                 reference = self.references[reference_index]
                 metrics = self._compare(query, reference, hist_score)
                 if metrics["score"] <= 0.0:
@@ -289,6 +292,8 @@ class CutsceneReferenceDetector:
                 "detected": False,
                 "reason": "No stable ORB feature correspondences in the reveal frames",
                 "top_matches": [],
+                "references_loaded": len(self.references),
+                "references_checked": references_checked,
             }
 
         best = ranked[0]
@@ -335,6 +340,8 @@ class CutsceneReferenceDetector:
             "matched_frame_index": int(best["frame_index"]),
             "reference_file": best["file"],
             "top_matches": top_matches,
+            "references_loaded": len(self.references),
+            "references_checked": references_checked,
         }
 
 
