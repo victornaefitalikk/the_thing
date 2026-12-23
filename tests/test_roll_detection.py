@@ -48,7 +48,7 @@ class RollDetectionTests(unittest.TestCase):
         screen = np.random.default_rng(7).integers(
             8, 28, size=(360, 640), dtype=np.uint8
         )
-        rendered = cv2.resize(label, None, fx=1.35, fy=1.35, interpolation=cv2.INTER_CUBIC)
+        rendered = cv2.resize(template, None, fx=1.35, fy=1.35, interpolation=cv2.INTER_CUBIC)
         height, width = rendered.shape[:2]
         x, y = 265, 250
         screen[y:y + height, x:x + width] = rendered
@@ -58,7 +58,7 @@ class RollDetectionTests(unittest.TestCase):
         )
         self.assertTrue(matched, details)
         self.assertGreaterEqual(score, 0.76)
-        self.assertEqual(details["matcher"], "roll_label_text")
+        self.assertEqual(details["matcher"], "full_roll_button_template")
         self.assertEqual(details["label"], "full_button")
         self.assertLessEqual(abs(details["box"][0] - x), 2)
         self.assertLessEqual(abs(details["box"][1] - y), 2)
@@ -83,13 +83,17 @@ class RollDetectionTests(unittest.TestCase):
         screen = np.random.default_rng(11).integers(
             8, 28, size=(360, 640), dtype=np.uint8
         )
-        height, width = label.shape[:2]
-        screen[35:35 + template.shape[0], 250:250 + template.shape[1]] = template
-        matched, _score, details = find_roll_button_match(
+        height, width = template.shape[:2]
+        x, y = 250, 35
+        screen[y:y + height, x:x + width] = template
+        matched, score, details = find_roll_button_match(
             screen, template, return_details=True
         )
         self.assertTrue(matched, details)
         self.assertGreaterEqual(score, 0.76)
+        self.assertEqual(details["matcher"], "full_roll_button_template")
+        self.assertLessEqual(abs(details["box"][0] - x), 2)
+        self.assertLessEqual(abs(details["box"][1] - y), 2)
 
     def test_unrelated_gameplay_noise_is_not_a_roll_button(self):
         template = make_template()
