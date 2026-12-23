@@ -289,21 +289,35 @@ def recognize_chromatic_or_library(
             return cutscene_diagnostics
 
     if library is None or not library.ready:
-        return {
-            "name": None,
-            "_chromatic_diagnostics": (
-                chromatic if chromatic.get("center_color_samples") else None
-            ),
-            "_virtual_fatal_error_diagnostics": virtual_debug,
-            "_cutscene_reference_diagnostics": cutscene_diagnostics,
-        }
+        result = None
+    else:
+        result = library.recognize(frames)
 
-    result = library.recognize(frames)
     if result is not None:
         if chromatic.get("center_color_samples"):
             result["_chromatic_diagnostics"] = chromatic
         result["_virtual_fatal_error_diagnostics"] = virtual_debug
         return result
+
+    # Star-silhouette reveals first use the centered local matcher. If that
+    # matcher cannot name the aura, fall back to the dedicated full-screenshot
+    # ORB matcher: catalog images are full cutscene screenshots, so their
+    # surrounding effects/background can be the deciding identity evidence.
+    # This fallback runs only after local recognition fails, avoiding the
+    # extra full-catalog pass for ordinary successful matches.
+    if cutscene_diagnostics is None:
+        try:
+            cutscene_diagnostics = get_cutscene_reference_detector(
+                BASE_DIR / "assets" / "aura_library"
+            ).detect(frames)
+        except Exception as error:
+            cutscene_diagnostics = {
+                "detected": False,
+                "reason": f"Full-frame cutscene fallback failed: {error}",
+                "top_matches": [],
+            }
+    if cutscene_diagnostics.get("detected"):
+        return cutscene_diagnostics
 
     return {
         "name": None,
@@ -312,7 +326,10 @@ def recognize_chromatic_or_library(
         ),
         "_virtual_fatal_error_diagnostics": virtual_debug,
         "_cutscene_reference_diagnostics": cutscene_diagnostics,
-        "_aura_match_diagnostics": getattr(library, "last_diagnostics", None),
+        "_aura_match_diagnostics": (
+            getattr(library, "last_diagnostics", None)
+            if library is not None else None
+        ),
     }
 
 
