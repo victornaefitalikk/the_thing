@@ -1030,6 +1030,21 @@ class AuraReferenceLibrary:
             ],
             "top_matches": top_matches,
         }
+    def _coarse_aura_upper_bound(self, signature: dict, aura: dict) -> float:
+        """Upper bound an aura's final score without running ORB matching."""
+        upper_bounds = []
+        for reference in aura.get("references", []):
+            coarse = self._coarse_reference_score(signature, reference)
+            kind = str(reference.get("kind", "")).casefold()
+            if "star crop" in kind:
+                upper = 0.46 * coarse + 0.54
+            elif "star full context" in kind:
+                upper = 0.60 * coarse + 0.40
+            else:
+                upper = 0.70 * coarse + 0.30
+            upper_bounds.append(float(upper))
+        return max(upper_bounds, default=0.0)
+
     def _recognize_image_references(self, frames: list[np.ndarray]) -> dict | None:
         if not (self.auras and self.reference_count) or len(frames) < 4:
             return None
@@ -1043,31 +1058,38 @@ class AuraReferenceLibrary:
             return None
 
         per_frame: list[dict] = []
-
         for signature in signatures:
-            coarse_rank = []
-            for index, aura in enumerate(self.auras):
-                coarse_score = max(
-                    self._coarse_reference_score(signature, reference)
-                    for reference in aura["references"]
+            # Cheap scoring visits every aura. Expensive ORB checks follow an
+            # exact upper-bound order and stop only when the second-best exact
+            # score is at least as high as every unscored aura's possible max.
+            ranked_bounds = [
+                (self._coarse_aura_upper_bound(signature, aura), index)
+                for index, aura in enumerate(self.auras)
+            ]
+            ranked_bounds.sort(reverse=True)
+            exact_scores = []
+
+            for rank_position, (_upper_bound, aura_index) in enumerate(ranked_bounds):
+                score = float(self._score_aura(signature, self.auras[aura_index]))
+                exact_scores.append((score, aura_index))
+                if len(exact_scores) < 2:
+                    continue
+
+                current_ranked = sorted(exact_scores, reverse=True)
+                second_exact_score = current_ranked[1][0]
+                next_upper_bound = (
+                    ranked_bounds[rank_position + 1][0]
+                    if rank_position + 1 < len(ranked_bounds)
+                    else -1.0
                 )
-                coarse_rank.append((coarse_score, index))
+                if second_exact_score >= next_upper_bound:
+                    break
 
-            # Coarse color/background similarity orders the references, but
-            # it must not discard the correct aura before visual verification.
-            # Every loaded aura gets the same reference-scoring pass.
-            coarse_rank.sort(reverse=True)
-            scored = []
-            for _coarse_score, index in coarse_rank:
-                aura = self.auras[index]
-                score = self._score_aura(signature, aura)
-                scored.append((score, index))
-
-            scored.sort(reverse=True)
-            if not scored:
+            exact_scores.sort(reverse=True)
+            if not exact_scores:
                 continue
-            best_score, best_index = scored[0]
-            next_score = scored[1][0] if len(scored) > 1 else 0.0
+            best_score, best_index = exact_scores[0]
+            next_score = exact_scores[1][0] if len(exact_scores) > 1 else 0.0
             per_frame.append({
                 "winner": (
                     best_index
@@ -1117,9 +1139,6 @@ class AuraReferenceLibrary:
         ]))
         confidence = 0.70 * mean_score + 0.30 * stability
 
-        # Apply shape/center safeguards to the winning aura's own reference
-        # type, not globally to the entire catalog. Full-frame context captures
-        # without a star can still be identified from repeated visual context.
         winning_references = self.auras[best_index].get("references", [])
         winning_has_context = any(
             "context" in str(reference.get("kind", "")).casefold()
@@ -1201,7 +1220,6 @@ class AuraReferenceLibrary:
                 item["background_luma"] for item in winning_frames
             ])),
         }
-
 
     def recognize(self, frames: list[np.ndarray]) -> dict | None:
         """Name ordinary auras only from repeated local visual-reference matches.
