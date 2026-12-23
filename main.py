@@ -88,6 +88,10 @@ from tools.session_detection import (
     should_scan_for_reveal,
     detect_virtual_fatal_error_center_color,
 )
+from tools.roll_detection import (
+    find_roll_button_match as find_roll_label_match,
+    same_candidate_location as same_roll_candidate_location,
+)
 
 from tools.chromatic_detection import (
     MINIMUM_STAR_TEMPLATE_SCORE,
@@ -1424,62 +1428,12 @@ def find_roll_button_match(
     display_scale=1.0,
     return_details=False,
 ):
-    """Run the original cached multi-scale Roll template match."""
-    details = {
-        "box": None,
-        "scale": None,
-        "threshold": 0.76,
-        "template_available": bool(
-            isinstance(template, np.ndarray) and template.size
-        ),
-    }
-    if (
-        screen_image is None
-        or not isinstance(screen_image, np.ndarray)
-        or screen_image.size == 0
-        or template is None
-    ):
-        return (False, 0.0, details) if return_details else (False, 0.0)
-
-    frame_h, frame_w = screen_image.shape[:2]
-    best_score = 0.0
-    best_location = None
-    best_dimensions = None
-    best_scale = None
-    for scaled, width, height in _get_roll_template_variants(
-        template, display_scale
-    ):
-        if width > frame_w or height > frame_h:
-            continue
-        result = cv2.matchTemplate(
-            screen_image, scaled, cv2.TM_CCOEFF_NORMED
-        )
-        _minimum, maximum, _min_location, max_location = cv2.minMaxLoc(result)
-        score = float(maximum)
-        if score > best_score:
-            best_score = score
-            best_location = max_location
-            best_dimensions = (width, height)
-            base_width = max(
-                1,
-                int(round(template.shape[1] * max(0.01, min(1.0, float(display_scale))))),
-            )
-            best_scale = width / float(base_width)
-        if best_score >= 0.93:
-            break
-
-    if best_location is not None and best_dimensions is not None:
-        details["box"] = (
-            int(best_location[0]),
-            int(best_location[1]),
-            int(best_dimensions[0]),
-            int(best_dimensions[1]),
-        )
-        details["scale"] = float(best_scale) if best_scale is not None else None
-    matched = best_score >= 0.76
-    return (
-        (matched, best_score, details)
-        if return_details else (matched, best_score)
+    """Match the actual ROLL label only in its expected lower-center region."""
+    return find_roll_label_match(
+        screen_image,
+        template,
+        display_scale=display_scale,
+        return_details=return_details,
     )
 
 
@@ -3044,6 +2998,7 @@ class JaneWindow(QMainWindow):
         self.roblox_window_handle = None
         self._roll_button_visible = False
         self._roll_match_hits = 0
+        self._roll_match_last_box = None
         self._roll_match_misses = 0
         self._roll_button_was_seen = False
         # Star-cutscene matching is the primary reveal trigger; Roll is optional.
@@ -3116,6 +3071,7 @@ class JaneWindow(QMainWindow):
         self._roll_last_match_scale = None
         self._roll_last_match_result = (False, 0.0)
         self._roll_last_match_details = {}
+        self._roll_match_last_box = None
         self._scan_generation = 0
         # Limit background work so recognition cannot occupy every CPU core.
         self.thread_pool = QThreadPool(self)
@@ -3815,6 +3771,7 @@ class JaneWindow(QMainWindow):
         self._roll_button_visible = False
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
+        self._roll_match_last_box = None
         self._roll_match_misses = 0
         self._star_cutscene_streak = 0
         self._star_cutscene_misses = 0
@@ -3899,6 +3856,7 @@ class JaneWindow(QMainWindow):
         self._roll_button_visible = False
         self._roll_button_was_seen = False
         self._roll_match_hits = 0
+        self._roll_match_last_box = None
         self._roll_match_misses = 0
         self._star_cutscene_streak = 0
         self._star_cutscene_misses = 0
@@ -4306,6 +4264,7 @@ class JaneWindow(QMainWindow):
                 "Live scan: Roblox game window not found. Keep the game open."
             )
             self._roll_match_hits = 0
+        self._roll_match_last_box = None
             self._roll_match_misses = 0
             self._roll_button_visible = False
             self._roll_button_was_seen = False
@@ -4500,7 +4459,7 @@ class JaneWindow(QMainWindow):
                 star_cutscene = {
                     "detected": True,
                     "reason": "Star silhouette and obscured reveal backdrop confirmed after a scene transition",
-                    "trigger_mode": "center_radial_star",
+                    "trigger_mode": "star_template",
                     "template": shape.get("template"),
                     "template_score": float(shape.get("template_score") or 0.0),
                     "dark_ratio": float(shape.get("dark_ratio") or 0.0),
@@ -4597,7 +4556,7 @@ class JaneWindow(QMainWindow):
                         star_match_debug.get("box")
                         if isinstance(star_match_debug, dict) else None
                     ),
-                    "trigger_mode": "center_radial_star",
+                    "trigger_mode": "star_template",
                 }
 
             return {
@@ -4639,6 +4598,12 @@ class JaneWindow(QMainWindow):
         matched = bool(result["matched"])
         confidence = float(result["confidence"])
         roll_match_debug = result.get("roll_match_debug") or {}
+        roll_box = roll_match_debug.get("box")
+        matched = bool(
+            matched
+            and isinstance(roll_box, (tuple, list))
+            and len(roll_box) == 4
+        )
         self._roll_last_match_details = roll_match_debug
         self._latest_roll_debug_data = {
             "frame": screenshot,
@@ -4690,7 +4655,16 @@ class JaneWindow(QMainWindow):
         # The Roll button is a hard gate, not merely a status indicator.
         # A positive match immediately disarms candidate accumulation.
         if matched:
-            self._roll_match_hits += 1
+            previous_roll_box = self._roll_match_last_box
+            if same_roll_candidate_location(
+                previous_roll_box,
+                roll_box,
+                screenshot.shape[:2],
+            ):
+                self._roll_match_hits += 1
+            else:
+                self._roll_match_hits = 1
+            self._roll_match_last_box = tuple(roll_box)
             self._roll_match_misses = 0
             self._last_roll_ui_frame = screenshot
             self._star_cutscene_streak = 0
@@ -4718,6 +4692,7 @@ class JaneWindow(QMainWindow):
             return
 
         self._roll_match_hits = 0
+        self._roll_match_last_box = None
         self._roll_match_misses += 1
         if self._roll_button_visible and self._star_search_phase_started_at is None:
             # The Roll UI disappearing starts the phased star-size search.
@@ -4762,13 +4737,13 @@ class JaneWindow(QMainWindow):
             score = float(star.get("template_score") or 0.0)
             shape = float(star.get("shape_similarity") or 0.0)
             strong_single_frame = (
-                star.get("trigger_mode") == "center_radial_star"
+                star.get("trigger_mode") == "star_template"
                 and score >= 0.72
                 and shape >= 0.72
                 and float(star.get("star_contrast") or 0.0) >= 40.0
             )
             buffered_confirmation = (
-                star.get("trigger_mode") == "center_radial_star"
+                star.get("trigger_mode") == "star_template"
                 and int(star.get("batch_hits") or 0) >= 2
             )
             full_frame_confirmation = (
@@ -7129,7 +7104,7 @@ class JaneWindow(QMainWindow):
 
         # Always draw the exact centered square used by detect_star_cutscene.
         frame_h, frame_w = overlay.shape[:2]
-        roi_side = max(48, int(round(min(frame_h, frame_w) * 0.42)))
+        roi_side = max(48, int(round(min(frame_h, frame_w) * 0.92)))
         roi_side = min(roi_side, frame_h, frame_w)
         roi_left = (frame_w - roi_side) // 2
         roi_top = (frame_h - roi_side) // 2

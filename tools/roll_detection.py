@@ -10,7 +10,7 @@ import numpy as np
 
 # A text-only match is more specific than comparing the whole rounded
 # button. Jane looks for the actual "ROLL" word in the lower-center UI band.
-ROLL_MATCH_THRESHOLD = 0.76
+ROLL_MATCH_THRESHOLD = 0.82
 ROLL_TEMPLATE_SCALES = (
     0.62, 0.72, 0.82, 0.92, 1.00, 1.10, 1.22, 1.36,
     1.52, 1.72, 1.94, 2.18, 2.44, 2.72,
@@ -84,6 +84,7 @@ def find_roll_button_match(
         "matcher": "roll_label_text",
         "label": "ROLL",
         "text_score": 0.0,
+        "search_region": None,
     }
     screen = _gray(screen_image)
     reference = extract_roll_label_template(template)
@@ -108,11 +109,12 @@ def find_roll_button_match(
     frame_h, frame_w = screen.shape[:2]
     # The Roll button sits below the game center; searching this area avoids
     # unrelated top-corner icons and general HUD text.
-    left = int(round(frame_w * 0.08))
-    right = int(round(frame_w * 0.92))
-    top = int(round(frame_h * 0.43))
-    bottom = int(round(frame_h * 0.99))
+    left = int(round(frame_w * 0.16))
+    right = int(round(frame_w * 0.84))
+    top = int(round(frame_h * 0.52))
+    bottom = int(round(frame_h * 0.98))
     search = screen[top:bottom, left:right]
+    details["search_region"] = (left, top, right - left, bottom - top)
     ref_h, ref_w = reference.shape[:2]
 
     best_score = -1.0

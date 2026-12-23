@@ -77,6 +77,19 @@ class RollDetectionTests(unittest.TestCase):
         )
         self.assertFalse(matched, details)
 
+    def test_exact_roll_word_outside_control_band_is_not_detected(self):
+        template = make_template()
+        label = extract_roll_label_template(template)
+        screen = np.random.default_rng(11).integers(
+            8, 28, size=(360, 640), dtype=np.uint8
+        )
+        height, width = label.shape[:2]
+        screen[35:35 + height, 250:250 + width] = label
+        matched, _score, details = find_roll_button_match(
+            screen, template, return_details=True
+        )
+        self.assertFalse(matched, details)
+
     def test_unrelated_gameplay_noise_is_not_a_roll_button(self):
         template = make_template()
         rng = np.random.default_rng(9)

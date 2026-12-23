@@ -306,28 +306,42 @@ class RevealTransitionTests(unittest.TestCase):
         rays=8,
         star_value=235,
     ):
+        from tools.chromatic_detection import _load_sol_star_template
+
         frame_height, frame_width = frame_size
         if center is None:
             center = (frame_width // 2, frame_height // 2)
-        points = []
-        for index in range(rays * 2):
-            angle = -np.pi / 2 + index * np.pi / rays
-            point_radius = radius if index % 2 == 0 else radius * 0.34
-            points.append([
-                round(center[0] + point_radius * np.cos(angle)),
-                round(center[1] + point_radius * np.sin(angle)),
-            ])
+        template = _load_sol_star_template()
+        if template is None:
+            raise AssertionError("the_sol_star.png could not be loaded")
+        side = max(16, int(round(radius * 2)))
+        rendered = cv2.resize(
+            template, (side, side), interpolation=cv2.INTER_CUBIC
+        )
+        rendered = np.clip(
+            rendered.astype(np.float32) * (float(star_value) / 255.0),
+            0,
+            255,
+        ).astype(np.uint8)
         frame = np.full(frame_size, background, dtype=np.uint8)
-        cv2.fillPoly(frame, [np.asarray(points, dtype=np.int32)], star_value)
+        x = int(round(center[0] - side / 2))
+        y = int(round(center[1] - side / 2))
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(frame_width, x + side), min(frame_height, y + side)
+        frame[y0:y1, x0:x1] = np.maximum(
+            frame[y0:y1, x0:x1],
+            rendered[y0 - y:y1 - y, x0 - x:x1 - x],
+        )
         return frame
 
-    def test_centered_radial_star_is_detected(self):
-        frame = self._make_centered_reveal_star(radius=26)
+    def test_supplied_sol_star_template_matches_at_screen_center(self):
+        frame = self._make_centered_reveal_star(radius=42)
         result = detect_star_cutscene(frame)
         self.assertTrue(result["detected"], result)
-        self.assertEqual(result["template"], "center_radial_8")
+        self.assertEqual(result["template"], "Sol")
+        self.assertEqual(result["trigger_mode"], "star_template")
         self.assertEqual(result["radial_points"], 8)
-        self.assertGreaterEqual(result["template_score"], 0.62)
+        self.assertGreaterEqual(result["template_score"], 0.30)
         self.assertIsNotNone(result["center_roi_box"])
         self.assertLess(
             abs(result["center"][0] - frame.shape[1] / 2),
@@ -338,21 +352,29 @@ class RevealTransitionTests(unittest.TestCase):
             frame.shape[0] * 0.03,
         )
 
-    def test_small_center_star_is_detected_without_template_scale_floor(self):
-        frame = self._make_centered_reveal_star(radius=8)
+    def test_small_center_star_is_detected_by_scaled_reference_template(self):
+        frame = self._make_centered_reveal_star(radius=12)
         result = detect_star_cutscene(frame, search_phase="normal")
         self.assertTrue(result["detected"], result)
+        self.assertEqual(result["template"], "Sol")
         self.assertEqual(result["radial_points"], 8)
-        self.assertLessEqual(result["box"][2], 20)
+        self.assertLessEqual(result["box"][2], 30)
 
-    def test_off_center_star_is_rejected(self):
+    def test_off_center_sol_star_is_rejected(self):
         frame = self._make_centered_reveal_star(
-            radius=28, center=(445, 180)
+            radius=42, center=(445, 180)
         )
         result = detect_star_cutscene(frame)
         self.assertFalse(result["detected"], result)
 
-    def test_microphone_ui_glyph_is_not_a_star(self):
+    def test_partial_sol_star_fragment_is_not_accepted(self):
+        frame = self._make_centered_reveal_star(radius=42)
+        center_x = frame.shape[1] // 2
+        frame[135:225, center_x + 4:center_x + 52] = 12
+        result = detect_star_cutscene(frame)
+        self.assertFalse(result["detected"], result)
+
+    def test_microphone_ui_glyph_is_not_a_star_template_match(self):
         frame = np.full((360, 640), 12, dtype=np.uint8)
         microphone = np.zeros((72, 72), dtype=np.uint8)
         cv2.rectangle(microphone, (21, 10), (43, 36), 235, -1)
@@ -369,7 +391,7 @@ class RevealTransitionTests(unittest.TestCase):
         result = detect_star_cutscene(frame)
         self.assertFalse(result["detected"], result)
 
-    def test_round_center_glow_is_not_a_star(self):
+    def test_round_center_glow_is_not_a_star_template_match(self):
         frame = np.full((360, 640), 12, dtype=np.uint8)
         cv2.circle(frame, (320, 180), 24, 235, -1)
         result = detect_star_cutscene(frame)
@@ -387,9 +409,7 @@ class RevealTransitionTests(unittest.TestCase):
             baseline, "HUD", (24, 42), cv2.FONT_HERSHEY_SIMPLEX,
             0.7, 240, 2, cv2.LINE_AA,
         )
-        reveal = self._make_centered_reveal_star(
-            background=12, radius=28
-        )
+        reveal = self._make_centered_reveal_star(background=12, radius=42)
 
         self.assertFalse(should_scan_for_reveal(
             roll_button_was_seen=False,
@@ -409,7 +429,6 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertTrue(detect_reveal_transition(baseline, reveal)["detected"])
         self.assertTrue(detect_cutscene_obscuration(reveal)["detected"])
         self.assertTrue(detect_star_cutscene(reveal)["detected"])
-
     def test_virtual_fatal_error_reference_video_triggers_cutscene_gate(self):
         from pathlib import Path
 
