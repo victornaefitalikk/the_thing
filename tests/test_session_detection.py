@@ -400,6 +400,26 @@ class RevealTransitionTests(unittest.TestCase):
         self.assertGreaterEqual(result["template_score"], 0.36)
         self.assertLess(result["box"][3] / frame.shape[0], 0.18)
 
+    def test_star_candidate_outside_center_square_is_rejected(self):
+        from tools.chromatic_detection import _load_sol_star_template
+
+        template = _load_sol_star_template()
+        self.assertIsNotNone(template)
+        frame = np.full((360, 640), 12, dtype=np.uint8)
+        off_center_box = (12, 130, 96, 96)
+
+        with patch(
+            "tools.session_detection._load_cutscene_star_templates",
+            return_value=(("Sol", template),),
+        ), patch(
+            "tools.chromatic_detection._match_star",
+            return_value=[(0.99, off_center_box)],
+        ):
+            result = detect_star_cutscene(frame)
+
+        self.assertFalse(result["detected"], result)
+        self.assertIn("centered green search square", result["reason"])
+
     def test_tiny_offset_star_is_found_without_roll_button(self):
         from tools.chromatic_detection import (
             _default_template_path,

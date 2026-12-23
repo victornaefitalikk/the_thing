@@ -6565,12 +6565,12 @@ class JaneWindow(QMainWindow):
         roll_preview_layout.setContentsMargins(14, 12, 14, 12)
         roll_preview_layout.setSpacing(8)
 
-        roll_preview_title = QLabel("Roll-button matcher · live view")
+        roll_preview_title = QLabel("Center star scan + ROLL label · live view")
         roll_preview_title.setObjectName("CardTitle")
         roll_preview_note = QLabel(
-            "The outline marks the highest-scoring place Jane compared with its "
-            "Roll reference. Green means accepted; orange means the candidate "
-            "was rejected by the 76% threshold."
+            "The green square is Jane's centered star-search area. The small "
+            "word box marks the literal ROLL label candidate; green means matched, "
+            "orange means rejected."
         )
         roll_preview_note.setObjectName("SmallMuted")
         roll_preview_note.setWordWrap(True)
@@ -6774,7 +6774,7 @@ class JaneWindow(QMainWindow):
         return page
 
     def render_latest_roll_debug_preview(self):
-        """Show the newest Roll matcher frame and its strongest candidate."""
+        """Show the center star-search square and the literal ROLL text candidate."""
         if not hasattr(self, "debugger_roll_frame_preview"):
             return
 
@@ -6802,6 +6802,25 @@ class JaneWindow(QMainWindow):
         details = data.get("details") or {}
         box = details.get("box")
         overlay = cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB)
+
+        # Always draw the exact centered square used by detect_star_cutscene.
+        frame_h, frame_w = overlay.shape[:2]
+        roi_side = max(24, int(round(min(frame_h, frame_w) * 0.88)))
+        roi_side = min(roi_side, frame_h, frame_w)
+        roi_left = (frame_w - roi_side) // 2
+        roi_top = (frame_h - roi_side) // 2
+        roi_right = roi_left + roi_side - 1
+        roi_bottom = roi_top + roi_side - 1
+        cv2.rectangle(
+            overlay, (roi_left, roi_top), (roi_right, roi_bottom),
+            (70, 225, 145), 2
+        )
+        cv2.putText(
+            overlay, "STAR SEARCH AREA",
+            (roi_left + 7, min(frame_h - 8, roi_top + 19)),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.48, (70, 225, 145), 1,
+            cv2.LINE_AA
+        )
 
         candidate_crop = None
         if isinstance(box, (tuple, list)) and len(box) == 4:
@@ -6840,8 +6859,9 @@ class JaneWindow(QMainWindow):
 
             match_scale = details.get("scale")
             self.debugger_roll_details_label.setText(
-                f"Confidence: {confidence:.1%} · required: 76.0%\n"
-                f"Result: {'ACCEPTED' if matched else 'REJECTED'}\n"
+                f"ROLL text match: {confidence:.1%} · required: "
+                f"{float(details.get('threshold') or 0.76):.0%}\n"
+                f"Result: {'MATCHED' if matched else 'REJECTED'}\n"
                 f"Box: x={x}, y={y}, w={width}, h={height}\n"
                 f"Template scale: {float(match_scale):.2f}× · "
                 f"Frame: {frame_w}×{frame_h}"
@@ -6853,7 +6873,8 @@ class JaneWindow(QMainWindow):
         else:
             template_available = bool(details.get("template_available"))
             self.debugger_roll_details_label.setText(
-                f"Confidence: {confidence:.1%} · required: 76.0%\n"
+                f"ROLL text match: {confidence:.1%} · required: "
+                f"{float(details.get('threshold') or 0.76):.0%}\n"
                 + (
                     "No candidate location returned by template matching."
                     if template_available
@@ -6863,10 +6884,10 @@ class JaneWindow(QMainWindow):
             )
 
         self.debugger_roll_status_label.setText(
-            "ROLL MATCH ACCEPTED" if matched
-            else "BEST CANDIDATE · BELOW MATCH THRESHOLD"
+            "ROLL LABEL FOUND" if matched
+            else "ROLL TEXT CANDIDATE · BELOW THRESHOLD"
             if box is not None
-            else "NO ROLL CANDIDATE"
+            else "NO ROLL TEXT CANDIDATE"
         )
         frame_image = self._debug_qimage(overlay)
         if frame_image is not None:

@@ -415,6 +415,29 @@ def _load_cutscene_star_template_features():
     )
 
 
+def center_star_search_roi(frame_shape, fraction: float = 0.88):
+    """Return the fixed centered square used for reveal-star searches.
+
+    The square occupies 88% of the shorter frame dimension. A previously
+    tracked star can grow beyond it during the approach phase.
+    """
+    if not isinstance(frame_shape, (tuple, list)) or len(frame_shape) < 2:
+        return None
+    try:
+        height, width = int(frame_shape[0]), int(frame_shape[1])
+        fraction = float(fraction)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if min(height, width) < 32 or not np.isfinite(fraction):
+        return None
+    fraction = float(np.clip(fraction, 0.40, 1.0))
+    side = max(24, int(round(min(height, width) * fraction)))
+    side = min(side, height, width)
+    left = (width - side) // 2
+    top = (height - side) // 2
+    return (left, top, side, side)
+
+
 def detect_star_cutscene(
     frame_gray,
     minimum_template_score: float = 0.36,
@@ -494,6 +517,13 @@ def detect_star_cutscene(
         0.09, 0.12, 0.16, 0.22, 0.30, 0.40, 0.52, 0.66,
     ))
 
+    center_roi = center_star_search_roi(frame.shape)
+    if center_roi is None:
+        result = dict(empty)
+        result["reason"] = "Could not calculate the center star-search square"
+        return result
+    roi_x, roi_y, roi_w, roi_h = center_roi
+
     candidates = []
     for name, template in templates:
         matches = _match_star(
@@ -503,21 +533,33 @@ def detect_star_cutscene(
             target_height_ratios=phase_ratios,
             return_all_candidates=True,
         ) or []
-        candidates.extend(
-            (score, box, name, template)
-            for score, box in matches
-            if _is_growth_compatible(
+        for score, box in matches:
+            if not _is_growth_compatible(
                 box,
                 previous_box,
-                keep_largest=(
-                    search_phase == "approach_wide"
-                ),
-            )
-        )
+                keep_largest=(search_phase == "approach_wide"),
+            ):
+                continue
+            # Initial detection is deliberately center-only. Once the actual
+            # star is tracked, allow that same candidate to expand beyond the
+            # green square during its approach animation.
+            if previous_box is None:
+                bx, by, bw, bh = (int(value) for value in box)
+                candidate_cx = bx + bw / 2.0
+                candidate_cy = by + bh / 2.0
+                if not (
+                    roi_x <= candidate_cx <= roi_x + roi_w
+                    and roi_y <= candidate_cy <= roi_y + roi_h
+                ):
+                    continue
+            candidates.append((score, box, name, template))
 
     if not candidates:
         result = dict(empty)
-        result["reason"] = "No star-shaped template match"
+        result["center_roi_box"] = center_roi
+        result["reason"] = (
+            "No star-template candidate inside the centered green search square"
+        )
         return result
 
     # Do not blindly choose the single highest correlation: small background
@@ -536,6 +578,7 @@ def detect_star_cutscene(
             "template_score": float(score),
             "template": template_name,
             "box": (x, y, box_width, box_height),
+            "center_roi_box": center_roi,
         })
         if score < minimum_template_score:
             if best_debug is None:

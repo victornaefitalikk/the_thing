@@ -8,10 +8,31 @@ import cv2
 import numpy as np
 
 
-ROLL_MATCH_THRESHOLD = 0.82
+# A text-only match is more specific than comparing the whole rounded
+# button. Jane looks for the actual "ROLL" word in the lower-center UI band.
+ROLL_MATCH_THRESHOLD = 0.76
 ROLL_TEMPLATE_SCALES = (
-    0.70, 0.82, 0.95, 1.00, 1.08, 1.22, 1.38, 1.56, 1.76, 1.98, 2.22, 2.48,
+    0.34, 0.42, 0.50, 0.60, 0.72, 0.84, 0.98, 1.14,
+    1.32, 1.52, 1.76, 2.02, 2.32, 2.66,
 )
+
+
+def extract_roll_label_template(template: np.ndarray | None) -> np.ndarray | None:
+    """Extract only the visible Roll word from the stored button reference."""
+    reference = _gray(template)
+    if reference is None:
+        return None
+    height, width = reference.shape[:2]
+    if width < 24 or height < 12:
+        return None
+    # The label is centered inside the button. Exclude the corner decorations,
+    # outer border and tiny luck subtitle so they cannot influence the match.
+    x0, x1 = int(round(width * 0.24)), int(round(width * 0.74))
+    y0, y1 = int(round(height * 0.12)), int(round(height * 0.70))
+    crop = reference[y0:y1, x0:x1]
+    if crop.size == 0 or min(crop.shape[:2]) < 6 or float(np.std(crop)) < 3.0:
+        return None
+    return np.ascontiguousarray(crop)
 
 
 def _gray(image: np.ndarray | None) -> np.ndarray | None:
@@ -47,11 +68,11 @@ def find_roll_button_match(
     display_scale: float = 1.0,
     return_details: bool = False,
 ):
-    """Find the strongest candidate, then validate brightness and edge structure.
+    """Find the literal ROLL label, not any similarly shaped UI icon.
 
-    The previous matcher trusted a single normalized correlation value. Flat
-    gradients and unrelated UI panels could score surprisingly well. This
-    version requires grayscale and edge agreement at the same location.
+    The matcher searches only the lower-center UI band where the Roll control
+    lives. It compares a crop of the word from the bundled reference at several
+    scales. The returned box encloses the text itself for a clear debug overlay.
     """
     details = {
         "box": None,
@@ -60,12 +81,12 @@ def find_roll_button_match(
         "template_available": bool(
             isinstance(template, np.ndarray) and template.size
         ),
-        "gray_score": 0.0,
-        "edge_score": 0.0,
-        "texture_ratio": 0.0,
+        "matcher": "roll_label_text",
+        "label": "ROLL",
+        "text_score": 0.0,
     }
     screen = _gray(screen_image)
-    reference = _gray(template)
+    reference = extract_roll_label_template(template)
     if screen is None or reference is None:
         return (False, 0.0, details) if return_details else (False, 0.0)
 
@@ -85,59 +106,44 @@ def find_roll_button_match(
         )
 
     frame_h, frame_w = screen.shape[:2]
-    reference_h, reference_w = reference.shape[:2]
-    reference_std = float(np.std(reference))
-    reference_edges = cv2.Canny(reference, 55, 145)
-    if reference_std < 3.0 or float(np.mean(reference_edges > 0)) < 0.002:
-        return (False, 0.0, details) if return_details else (False, 0.0)
+    # The Roll button sits below the game center; searching this area avoids
+    # unrelated top-corner icons and general HUD text.
+    left = int(round(frame_w * 0.18))
+    right = int(round(frame_w * 0.82))
+    top = int(round(frame_h * 0.43))
+    bottom = int(round(frame_h * 0.99))
+    search = screen[top:bottom, left:right]
+    ref_h, ref_w = reference.shape[:2]
 
-    screen_edges = cv2.Canny(screen, 55, 145)
     best_score = -1.0
-    best_gray = 0.0
-    best_edge = 0.0
-    best_texture = 0.0
     best_box = None
     best_scale = None
-
     for factor in ROLL_TEMPLATE_SCALES:
-        width = max(8, int(round(reference_w * factor)))
-        height = max(8, int(round(reference_h * factor)))
-        if width > frame_w or height > frame_h:
+        width = max(8, int(round(ref_w * factor)))
+        height = max(6, int(round(ref_h * factor)))
+        if width > search.shape[1] or height > search.shape[0]:
             continue
         interpolation = cv2.INTER_AREA if factor < 1.0 else cv2.INTER_CUBIC
-        scaled_gray = cv2.resize(reference, (width, height), interpolation=interpolation)
-        scaled_edges = cv2.Canny(scaled_gray, 55, 145)
-        if float(np.mean(scaled_edges > 0)) < 0.002:
-            continue
+        scaled = cv2.resize(reference, (width, height), interpolation=interpolation)
         try:
-            gray_response = cv2.matchTemplate(
-                screen, scaled_gray, cv2.TM_CCOEFF_NORMED
-            )
-            edge_response = cv2.matchTemplate(
-                screen_edges, scaled_edges, cv2.TM_CCOEFF_NORMED
+            response = cv2.matchTemplate(
+                search, scaled, cv2.TM_CCOEFF_NORMED
             )
         except cv2.error:
             continue
-
-        combined = np.nan_to_num(
-            0.68 * gray_response + 0.32 * edge_response,
-            nan=-1.0, posinf=-1.0, neginf=-1.0,
+        response = np.nan_to_num(
+            response, nan=-1.0, posinf=-1.0, neginf=-1.0
         )
-        _minimum, maximum, _minimum_location, location = cv2.minMaxLoc(combined)
+        _minimum, maximum, _minimum_location, location = cv2.minMaxLoc(response)
         score = float(maximum)
-        x, y = int(location[0]), int(location[1])
-        patch = screen[y:y + height, x:x + width]
-        patch_std = float(np.std(patch)) if patch.size else 0.0
-        texture_ratio = min(patch_std, reference_std) / max(1.0, reference_std)
-        gray_score = float(gray_response[y, x])
-        edge_score = float(edge_response[y, x])
-
         if score > best_score:
             best_score = score
-            best_gray = gray_score
-            best_edge = edge_score
-            best_texture = texture_ratio
-            best_box = (x, y, width, height)
+            best_box = (
+                left + int(location[0]),
+                top + int(location[1]),
+                width,
+                height,
+            )
             best_scale = float(factor)
 
     if best_box is not None:
@@ -146,22 +152,16 @@ def find_roll_button_match(
             "scale": best_scale,
             "score": float(max(0.0, best_score)),
             "display_scale": display_scale,
-            "gray_score": best_gray,
-            "edge_score": best_edge,
-            "texture_ratio": best_texture,
+            "text_score": float(max(0.0, best_score)),
         })
 
     matched = bool(
         best_box is not None
         and best_score >= ROLL_MATCH_THRESHOLD
-        and best_gray >= 0.76
-        and best_edge >= 0.42
-        and best_texture >= 0.48
     )
     if return_details:
         return matched, max(0.0, float(best_score)), details
     return matched, max(0.0, float(best_score))
-
 
 def same_candidate_location(previous_box, current_box, frame_shape) -> bool:
     """Confirm that consecutive Roll matches refer to the same UI element."""

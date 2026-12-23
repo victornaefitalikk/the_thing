@@ -3,7 +3,11 @@ import unittest
 import cv2
 import numpy as np
 
-from tools.roll_detection import find_roll_button_match, same_candidate_location
+from tools.roll_detection import (
+    extract_roll_label_template,
+    find_roll_button_match,
+    same_candidate_location,
+ )
 
 
 def make_template():
@@ -29,6 +33,40 @@ class RollDetectionTests(unittest.TestCase):
         self.assertTrue(matched, details)
         self.assertGreaterEqual(score, 0.82)
         self.assertEqual(details["box"], (418, 245, 176, 54))
+
+    def test_roll_label_crop_is_found_without_matching_the_button_border(self):
+        template = make_template()
+        label = extract_roll_label_template(template)
+        self.assertIsNotNone(label)
+
+        screen = np.random.default_rng(7).integers(
+            8, 28, size=(360, 640), dtype=np.uint8
+        )
+        rendered = cv2.resize(label, None, fx=1.35, fy=1.35, interpolation=cv2.INTER_CUBIC)
+        height, width = rendered.shape[:2]
+        x, y = 265, 250
+        screen[y:y + height, x:x + width] = rendered
+
+        matched, score, details = find_roll_button_match(
+            screen, template, return_details=True
+        )
+        self.assertTrue(matched, details)
+        self.assertGreaterEqual(score, 0.76)
+        self.assertEqual(details["matcher"], "roll_label_text")
+        self.assertEqual(details["label"], "ROLL")
+        self.assertEqual(details["box"], (x, y, width, height))
+
+    def test_microphone_icon_is_not_a_roll_label(self):
+        template = make_template()
+        screen = np.random.default_rng(8).integers(
+            8, 28, size=(360, 640), dtype=np.uint8
+        )
+        cv2.circle(screen, (320, 260), 16, 235, -1)
+        cv2.rectangle(screen, (311, 241), (329, 274), 235, -1)
+        matched, _score, details = find_roll_button_match(
+            screen, template, return_details=True
+        )
+        self.assertFalse(matched, details)
 
     def test_unrelated_gameplay_noise_is_not_a_roll_button(self):
         template = make_template()
