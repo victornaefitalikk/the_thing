@@ -4439,7 +4439,8 @@ class JaneWindow(QMainWindow):
             star_capture_started_at = None
             trigger_mode = None
 
-            if star_hits:
+            ignored_star_hits_due_roll_ui = bool(star_hits and matched)
+            if star_hits and not matched:
                 first_hit = star_hits[0]
                 strongest = max(
                     star_hits,
@@ -4469,9 +4470,10 @@ class JaneWindow(QMainWindow):
                 roll_button_matched=matched,
                 previous_roll_misses=previous_roll_misses,
             ):
-                # A single verified whole-screen/HUD transition is enough:
-                # waiting for a second hit in this 150ms polling batch could
-                # lose a short cutscene. It is independent of the Roll match.
+                # Only a Roll button previously confirmed by Jane, then
+                # absent on consecutive scans, can arm no-star capture.
+                # Transition samples merely select the earliest pre-roll frame;
+                # they are never sufficient while normal gameplay is visible.
                 if transition_hits:
                     first_index = transition_hits[0]["index"]
                     strongest_transition = max(
@@ -4526,9 +4528,13 @@ class JaneWindow(QMainWindow):
                 star_cutscene = {
                     "detected": False,
                     "reason": (
-                        last_star_diagnostics.get("reason")
-                        if isinstance(last_star_diagnostics, dict)
-                        else "Waiting for a fresh star frame"
+                        "Roll UI is still visible; rejecting star-like gameplay frame"
+                        if ignored_star_hits_due_roll_ui
+                        else (
+                            last_star_diagnostics.get("reason")
+                            if isinstance(last_star_diagnostics, dict)
+                            else "Waiting for a fresh star frame"
+                        )
                     ),
                     "template_score": (
                         float(last_star_diagnostics.get("template_score") or 0.0)
