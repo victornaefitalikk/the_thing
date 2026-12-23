@@ -529,7 +529,7 @@ def _resize_recognition_frame(
 _CENTER_CROP_QUERY_FRACTIONS = (0.52,)
 _CENTER_CROP_REFERENCE_FRACTIONS = (0.24, 0.32, 0.42, 0.52, 0.66, 0.82)
 _CENTER_CROP_CONTEXT_FRACTIONS = (0.52,)
-_CENTER_CROP_SIZE = 72
+_CENTER_CROP_SIZE = 128
 
 
 def _center_crop_signatures(
@@ -569,7 +569,43 @@ def _center_crop_signatures(
         )
         lab = cv2.cvtColor(patch, cv2.COLOR_RGB2LAB).astype(np.float32)
         hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV).astype(np.float32)
-        spatial_lab = _spatial_lab_signature(patch, grid_size=8)
+        spatial_lab = _spatial_lab_signature(patch, grid_size=12)
+
+        # The whole crop contains a lot of dark sky. Also record the brighter
+        # pixels near the exact center so star hue, vividness and relative size
+        # are not diluted by the surrounding background.
+        center_y0 = patch.shape[0] // 4
+        center_y1 = max(center_y0 + 1, patch.shape[0] - center_y0)
+        center_x0 = patch.shape[1] // 4
+        center_x1 = max(center_x0 + 1, patch.shape[1] - center_x0)
+        center_hsv = hsv[center_y0:center_y1, center_x0:center_x1]
+        center_lab = lab[center_y0:center_y1, center_x0:center_x1]
+        center_value = center_hsv[:, :, 2]
+        brightness_floor = max(
+            24.0, float(np.percentile(center_value, 70))
+        )
+        core_mask = center_value >= brightness_floor
+        if int(np.count_nonzero(core_mask)) < 8:
+            core_mask = np.zeros(center_value.shape, dtype=bool)
+            brightest_count = min(
+                center_value.size,
+                max(8, int(math.ceil(center_value.size * 0.12))),
+            )
+            brightest_indices = np.argpartition(
+                center_value.reshape(-1), -brightest_count
+            )[-brightest_count:]
+            core_mask.reshape(-1)[brightest_indices] = True
+
+        core_hsv_pixels = center_hsv[core_mask]
+        core_lab_pixels = center_lab[core_mask]
+        core_hsv = (
+            np.median(core_hsv_pixels, axis=0)
+            if core_hsv_pixels.size else np.median(center_hsv.reshape(-1, 3), axis=0)
+        )
+        core_lab = (
+            np.median(core_lab_pixels, axis=0)
+            if core_lab_pixels.size else np.median(center_lab.reshape(-1, 3), axis=0)
+        )
         signatures.append({
             "fraction": float(fraction),
             "spatial_lab": spatial_lab,
@@ -577,6 +613,9 @@ def _center_crop_signatures(
             "hist": _hsv_histogram(patch),
             "mean_lab": np.mean(lab, axis=(0, 1)),
             "mean_hsv": np.mean(hsv, axis=(0, 1)),
+            "core_hsv": np.asarray(core_hsv, dtype=np.float32),
+            "core_lab": np.asarray(core_lab, dtype=np.float32),
+            "core_coverage": float(np.mean(core_mask)),
         })
     return signatures
 
@@ -668,15 +707,45 @@ def _center_crop_similarity(
             else:
                 hsv_palette_score = 0.5
 
-            # Preserve both gradient direction and palette intensity. This
-            # matters for similar-looking auras whose distinguishing cue is
-            # vividness/saturation rather than their broad hue family.
+            left_core = np.asarray(
+                left.get("core_hsv"), dtype=np.float32
+            ).reshape(-1)
+            right_core = np.asarray(
+                right.get("core_hsv"), dtype=np.float32
+            ).reshape(-1)
+            if left_core.shape == (3,) and right_core.shape == (3,):
+                core_hue_delta = abs(float(left_core[0] - right_core[0]))
+                core_hue_delta = min(core_hue_delta, 180.0 - core_hue_delta)
+                core_hue_score = float(np.exp(-core_hue_delta / 18.0))
+                core_saturation_score = float(np.exp(
+                    -abs(float(left_core[1] - right_core[1])) / 30.0
+                ))
+                core_value_score = float(np.exp(
+                    -abs(float(left_core[2] - right_core[2])) / 48.0
+                ))
+            else:
+                core_hue_score = core_saturation_score = core_value_score = 0.5
+            coverage_delta = abs(
+                float(left.get("core_coverage") or 0.0)
+                - float(right.get("core_coverage") or 0.0)
+            )
+            core_coverage_score = float(np.exp(-coverage_delta / 0.12))
+            core_score = (
+                0.30 * core_hue_score
+                + 0.32 * core_saturation_score
+                + 0.16 * core_value_score
+                + 0.22 * core_coverage_score
+            )
+
+            # Color at the bright star core is deliberately weighted apart
+            # from dark sky pixels across the rest of the crop.
             score = (
-                0.30 * pattern_score
-                + 0.30 * gradient_score
-                + 0.18 * histogram_score
-                + 0.10 * palette_score
-                + 0.12 * hsv_palette_score
+                0.27 * pattern_score
+                + 0.27 * gradient_score
+                + 0.16 * histogram_score
+                + 0.08 * palette_score
+                + 0.08 * hsv_palette_score
+                + 0.14 * core_score
             )
             best = max(best, float(score))
     return float(np.clip(best, 0.0, 1.0))
