@@ -51,6 +51,89 @@ def _hist_similarity(first: np.ndarray | None, second: np.ndarray | None) -> flo
     return float(np.clip((correlation + 1.0) / 2.0, 0.0, 1.0))
 
 
+def _spatial_lab_signature(
+    image: np.ndarray,
+    grid_size: int = 4,
+) -> np.ndarray | None:
+    """Keep coarse color placement instead of collapsing a reveal into one histogram."""
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim != 3
+        or image.shape[2] < 3
+        or grid_size < 2
+    ):
+        return None
+
+    cell_size = 12
+    resized = cv2.resize(
+        image[:, :, :3],
+        (grid_size * cell_size, grid_size * cell_size),
+        interpolation=cv2.INTER_AREA,
+    )
+    lab = cv2.cvtColor(resized, cv2.COLOR_RGB2LAB).astype(np.float32)
+    return lab.reshape(
+        grid_size, cell_size, grid_size, cell_size, 3
+    ).mean(axis=(1, 3))
+
+
+def _spatial_lab_similarity(
+    first: np.ndarray | None,
+    second: np.ndarray | None,
+) -> float | None:
+    """Compare matching image regions in Lab, including saturation and brightness."""
+    if first is None or second is None:
+        return None
+    if (
+        not isinstance(first, np.ndarray)
+        or not isinstance(second, np.ndarray)
+        or first.shape != second.shape
+        or first.ndim != 3
+        or first.shape[2] != 3
+    ):
+        return None
+    distances = np.linalg.norm(
+        first.astype(np.float32) - second.astype(np.float32),
+        axis=2,
+    )
+    return float(np.exp(-float(np.mean(distances)) / 48.0))
+
+
+def _spatial_gradient_similarity(
+    first: np.ndarray | None,
+    second: np.ndarray | None,
+) -> float | None:
+    """Compare the direction and strength of broad color transitions."""
+    if first is None or second is None:
+        return None
+    if (
+        not isinstance(first, np.ndarray)
+        or not isinstance(second, np.ndarray)
+        or first.shape != second.shape
+        or first.ndim != 3
+        or first.shape[2] != 3
+        or min(first.shape[:2]) < 2
+    ):
+        return None
+
+    first_gradients = np.concatenate(
+        (
+            np.diff(first.astype(np.float32), axis=1).reshape(-1, 3),
+            np.diff(first.astype(np.float32), axis=0).reshape(-1, 3),
+        ),
+        axis=0,
+    )
+    second_gradients = np.concatenate(
+        (
+            np.diff(second.astype(np.float32), axis=1).reshape(-1, 3),
+            np.diff(second.astype(np.float32), axis=0).reshape(-1, 3),
+        ),
+        axis=0,
+    )
+    distances = np.linalg.norm(first_gradients - second_gradients, axis=1)
+    return float(np.exp(-float(np.mean(distances)) / 36.0))
+
+
 def _center_star_background_histograms(
     image: np.ndarray,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
@@ -831,6 +914,7 @@ class AuraReferenceLibrary:
                     "hist": reference_histogram,
                     "star_hist": reference_star_histogram,
                     "background_ring_hist": reference_background_ring_histogram,
+                    "spatial_lab": _spatial_lab_signature(_center_crops(image)[1]),
                     "descriptors": reference_descriptors,
                     "background_luma": reference_background_luma,
                     "background_saturation": reference_background_saturation,
@@ -880,6 +964,7 @@ class AuraReferenceLibrary:
             "crops": crop_features,
             "star_hist": star_histogram,
             "background_ring_hist": background_ring_histogram,
+            "spatial_lab": _spatial_lab_signature(crops[1]),
             "star_points": star_points,
             "star_hue": star_hue,
             "center_hsv": center_hsv,
@@ -934,10 +1019,27 @@ class AuraReferenceLibrary:
             0.0, 1.0 - (0.7 * luma_delta + 0.3 * saturation_delta)
         )
 
-        # The outer visual histogram carries the broad cutscene palette;
-        # these two regional terms distinguish the actual star from its
-        # surrounding backdrop instead of treating the center as one blob.
-        regional_star_score = 0.78 * color_score + 0.22 * star_hist_score
+        spatial_score = _spatial_lab_similarity(
+            signature.get("spatial_lab"), reference.get("spatial_lab")
+        )
+        gradient_score = _spatial_gradient_similarity(
+            signature.get("spatial_lab"), reference.get("spatial_lab")
+        )
+        if spatial_score is None:
+            spatial_score = 0.5
+        if gradient_score is None:
+            gradient_score = 0.5
+
+        # A single HSV histogram cannot tell whether the same colors are
+        # arranged left-to-right, center-to-edge, or as a vivid gradient.
+        # Keep the broad palette, but make regional Lab color and gradient
+        # structure substantial parts of the comparison.
+        regional_star_score = (
+            0.40 * color_score
+            + 0.18 * star_hist_score
+            + 0.27 * spatial_score
+            + 0.15 * gradient_score
+        )
         background_score = (
             0.58 * background_level_score + 0.42 * background_ring_score
         )
@@ -1221,7 +1323,7 @@ class AuraReferenceLibrary:
         return {
             "winner": (
                 best_index
-                if best_score >= 0.50 and margin >= 0.02 - 1e-9
+                if best_score >= 0.54 and margin >= 0.06 - 1e-9
                 else None
             ),
             "score": best_score,
@@ -1336,14 +1438,14 @@ class AuraReferenceLibrary:
         if not ranked:
             self.last_diagnostics = {
                 "reason": (
-                    "No frame produced a usable aura match: each needs at "
-                    "least 50% similarity and a 2-point lead over its runner-up."
+                    "No frame produced a decisive aura match: each needs at "
+                    "least 54% similarity and a 6-point lead over its runner-up."
                 ),
                 "top_matches": top_matches,
                 "frames": len(per_frame),
                 "thresholds": {
-                    "per_frame_score": 0.50,
-                    "runner_up_margin": 0.02,
+                    "per_frame_score": 0.54,
+                    "runner_up_margin": 0.06,
                 },
             }
             return None
@@ -1406,21 +1508,21 @@ class AuraReferenceLibrary:
                 f"best candidate won {votes[best_index]}/{len(per_frame)} frames "
                 f"(need {required_votes})"
             )
-        if stability < 0.50:
+        if stability < 0.62:
             rejection_reasons.append(
-                f"frame agreement was {stability:.0%} (need 50%)"
+                f"frame agreement was {stability:.0%} (need 62%)"
             )
-        if mean_score < 0.52:
+        if mean_score < 0.54:
             rejection_reasons.append(
-                f"average similarity was {mean_score:.0%} (need 52%)"
+                f"average similarity was {mean_score:.0%} (need 54%)"
             )
         if len(ranked) > 1 and votes[best_index] <= second_votes:
             rejection_reasons.append(
                 f"top candidates tied on frame votes ({votes[best_index]} each)"
             )
-        if best_margin < 0.02 - 1e-9:
+        if best_margin < 0.06 - 1e-9:
             rejection_reasons.append(
-                f"winner led the runner-up by {best_margin:.1%} (need 2%)"
+                f"winner led the runner-up by {best_margin:.1%} (need 6%)"
             )
 
         if rejection_reasons:
@@ -1436,9 +1538,9 @@ class AuraReferenceLibrary:
                 "geometry_votes": geometry_votes,
                 "center_presence_votes": center_presence_votes,
                 "thresholds": {
-                    "average_score": 0.52,
-                    "frame_agreement": 0.50,
-                    "runner_up_margin": 0.02,
+                    "average_score": 0.54,
+                    "frame_agreement": 0.62,
+                    "runner_up_margin": 0.06,
                 },
             }
             return None
