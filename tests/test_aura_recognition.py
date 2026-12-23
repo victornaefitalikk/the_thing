@@ -499,6 +499,54 @@ class AuraRecognitionPipelineTests(unittest.TestCase):
         self.assertEqual(result["votes"], 5)
         self.assertAlmostEqual(result["stability"], 0.625)
 
+    def test_four_of_eight_clear_frames_can_confirm_an_aura(self):
+        library = object.__new__(AuraReferenceLibrary)
+        library.auras = [
+            {"name": "Stable aura", "references": [{"kind": "cutscene full-frame context"}]},
+            {"name": "Runner-up", "references": [{"kind": "cutscene full-frame context"}]},
+        ]
+        library.reference_count = 2
+        frame_results = []
+        for index in range(8):
+            if index < 4:
+                winner = 0
+                top = [(0, 0.66), (1, 0.51)]
+                margin = 0.15
+                score = 0.66
+            else:
+                winner = None
+                top = [(1, 0.52), (0, 0.50)]
+                margin = 0.02
+                score = 0.52
+            frame_results.append({
+                "winner": winner,
+                "score": score,
+                "margin": margin,
+                "star_points": None,
+                "center_hsv": None,
+                "background_luma": 120.0,
+                "background_saturation": 45.0,
+                "top_candidates": top,
+            })
+        library._frame_signature = lambda frame: {
+            "index": int(frame[0, 0, 0]),
+            "star_points": None,
+        }
+        library._score_frame_signature = lambda signature: frame_results[
+            signature["index"]
+        ]
+        frames = [
+            np.full((32, 32, 3), index, dtype=np.uint8)
+            for index in range(8)
+        ]
+
+        result = library._recognize_image_references(frames)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["name"], "Stable aura")
+        self.assertEqual(result["votes"], 4)
+        self.assertEqual(result["stability"], 0.5)
+
     def test_equal_multi_frame_votes_remain_unconfirmed(self):
         library = object.__new__(AuraReferenceLibrary)
         library.auras = [
