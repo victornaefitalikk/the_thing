@@ -2005,6 +2005,11 @@ def detect_virtual_fatal_error(
                         item for item in compatible
                         if item[0] >= max(0.34, top_score - 0.16)
                     ]
+                    # A weak late re-match can pass silhouette validation but
+                    # still fall below the near-best floor. Keep the last
+                    # verified track rather than calling max() on an empty set.
+                    if not near_best:
+                        continue
                     candidate = max(
                         near_best,
                         key=lambda item: (
