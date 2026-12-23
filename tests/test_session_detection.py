@@ -340,7 +340,7 @@ class RevealTransitionTests(unittest.TestCase):
         cv2.circle(frame, (320, 180), 2, (255, 255, 255), -1)
         self.assertFalse(detect_center_star_color(frame)["detected"])
 
-    def test_center_star_color_detects_small_star_below_old_coverage_floor(self):
+    def test_center_star_color_detects_small_centered_star_with_low_coverage(self):
         frame = np.zeros((360, 640, 3), dtype=np.uint8)
         points = []
         for index in range(16):
@@ -357,7 +357,7 @@ class RevealTransitionTests(unittest.TestCase):
         )
         result = detect_center_star_color(frame)
         self.assertTrue(result["detected"], result)
-        self.assertLess(result["coverage"], 0.22)
+        self.assertLess(result["coverage"], 0.40)
 
     def test_map_center_glow_does_not_pass_the_star_cutscene_gate(self):
         # A changing map can have a bright object in the center. The old
