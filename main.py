@@ -85,6 +85,7 @@ from tools.session_detection import (
     detect_cutscene_obscuration,
     detect_star_cutscene,
     should_refresh_star_scan_baseline,
+    should_start_nonstar_reveal_capture,
     detect_virtual_fatal_error_center_color,
 )
 from tools.chromatic_detection import (
@@ -4349,6 +4350,8 @@ class JaneWindow(QMainWindow):
             else:
                 search_phase = "approach_wide"
         previous_star_box = self._last_star_cutscene_box
+        roll_button_was_seen = bool(self._roll_button_was_seen)
+        previous_roll_misses = int(self._roll_match_misses)
 
         def inspect_roll_ui():
             if reuse_match:
@@ -4455,34 +4458,64 @@ class JaneWindow(QMainWindow):
                 first_index = first_hit["index"]
                 star_capture_started_at = first_hit["captured_at"]
                 trigger_mode = "star_silhouette"
-            elif len(transition_hits) >= 2 and not matched:
-                # Some auras do not expose the Sol-shaped star at all. A
-                # repeated broad screen/HUD transition still starts a short
-                # capture; the 175 full-frame aura references decide identity.
-                first_index = transition_hits[0]["index"]
-                strongest_transition = max(
-                    transition_hits,
-                    key=lambda item: float(
-                        item["transition"].get("changed_ratio") or 0.0
-                    ),
-                )
-                star_cutscene = {
-                    "detected": True,
-                    "reason": (
-                        "Repeated gameplay-to-reveal transition; "
-                        "checking full-frame aura references"
-                    ),
-                    "trigger_mode": "roll_transition",
-                    "template": None,
-                    "template_score": 0.0,
-                    "shape_similarity": 0.0,
-                    "dark_ratio": 0.0,
-                    "box": None,
-                    "transition": strongest_transition["transition"],
-                    "batch_hits": len(transition_hits),
-                }
-                star_capture_started_at = transition_hits[0]["captured_at"]
-                trigger_mode = "roll_transition"
+            elif should_start_nonstar_reveal_capture(
+                transition_hits=len(transition_hits),
+                roll_button_was_seen=roll_button_was_seen,
+                roll_button_matched=matched,
+                previous_roll_misses=previous_roll_misses,
+            ):
+                # A single verified whole-screen/HUD transition is enough:
+                # waiting for a second hit in this 150ms polling batch could
+                # lose a short cutscene. It is independent of the Roll match.
+                if transition_hits:
+                    first_index = transition_hits[0]["index"]
+                    strongest_transition = max(
+                        transition_hits,
+                        key=lambda item: float(
+                            item["transition"].get("changed_ratio") or 0.0
+                        ),
+                    )
+                    star_cutscene = {
+                        "detected": True,
+                        "reason": (
+                            "Gameplay-to-reveal transition detected; "
+                            "checking full-frame aura references"
+                        ),
+                        "trigger_mode": "roll_transition",
+                        "template": None,
+                        "template_score": 0.0,
+                        "shape_similarity": 0.0,
+                        "dark_ratio": 0.0,
+                        "box": None,
+                        "transition": strongest_transition["transition"],
+                        "batch_hits": len(transition_hits),
+                    }
+                    star_capture_started_at = transition_hits[0]["captured_at"]
+                    trigger_mode = "roll_transition"
+                else:
+                    # The Roll button was recognized earlier and is now
+                    # missing in consecutive scans. Start capture even when
+                    # the aura's cutscene has no Sol-shaped star.
+                    first_index = max(
+                        0, len(buffered_records) - len(records_to_inspect)
+                    )
+                    star_cutscene = {
+                        "detected": True,
+                        "reason": (
+                            "Previously confirmed Roll button disappeared; "
+                            "checking full-frame aura references"
+                        ),
+                        "trigger_mode": "roll_disappeared",
+                        "template": None,
+                        "template_score": 0.0,
+                        "shape_similarity": 0.0,
+                        "dark_ratio": 0.0,
+                        "box": None,
+                        "transition": None,
+                        "batch_hits": previous_roll_misses + 1,
+                    }
+                    star_capture_started_at = buffered_records[first_index]["captured_at"]
+                    trigger_mode = "roll_disappeared"
             else:
                 first_index = None
                 star_cutscene = {
@@ -4621,12 +4654,17 @@ class JaneWindow(QMainWindow):
             score = float(star.get("template_score") or 0.0)
             shape = float(star.get("shape_similarity") or 0.0)
             strong_single_frame = (
-                star.get("trigger_mode") == "star_silhouette"
-                and score >= 0.58
-                and shape >= 0.68
+                (
+                    star.get("trigger_mode") == "star_silhouette"
+                    and score >= 0.58
+                    and shape >= 0.68
+                )
+                or star.get("trigger_mode") in (
+                    "roll_transition", "roll_disappeared"
+                )
             )
             buffered_confirmation = (
-                star.get("trigger_mode") in ("star_silhouette", "roll_transition")
+                star.get("trigger_mode") == "star_silhouette"
                 and int(star.get("batch_hits") or 0) >= 2
             )
             if (
@@ -4763,12 +4801,18 @@ class JaneWindow(QMainWindow):
             self.set_monitor_status("Reveal cutscene detected · sampling aura")
             return
 
-        star_reason = star.get("reason", "waiting for the star silhouette")
-        self.set_monitor_status(f"Waiting for star silhouette · {star_reason}")
+        star_reason = star.get("reason", "no reveal candidate yet")
+        roll_history = (
+            "Roll button was seen; watching for its disappearance or a reveal transition."
+            if self._roll_button_was_seen
+            else "Waiting for a reveal transition or a known star silhouette."
+        )
+        self.set_monitor_status(
+            f"Waiting for reveal transition or star silhouette · {star_reason}"
+        )
         self.aura_result_label.setText(
-            "Star scan: " + star_reason + ". Jane checks the complete star "
-            "template and silhouette; background darkness is not required. "
-            "Full-frame references are checked after a reveal transition."
+            "Reveal scan: " + star_reason + ". " + roll_history
+            + " Full-frame aura references are checked even when no star is present."
         )
 
     def on_roll_scan_failed(self, message):
