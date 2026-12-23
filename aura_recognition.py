@@ -2340,7 +2340,8 @@ class AuraReferenceLibrary:
         # accepted by the local visual matcher above, with center-star features
         # used as a secondary verification signal.
         result["recognition_basis"] = "center_star_color"
-        result["verification_basis"] = "local_visual_references"
+        if result.get("verification_basis") != "center_crop_nearest":
+            result["verification_basis"] = "local_visual_references"
         result["match_position"] = [50, 50]
         result["analysis_frames"] = len(selected)
         result["captured_frames"] = captured_count
