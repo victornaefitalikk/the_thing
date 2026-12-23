@@ -659,10 +659,58 @@ class AuraReferenceLibrary:
                     color_samples.append(reference_center_hsv)
                 if detected_reference_center is not None:
                     color_samples.append(detected_reference_center)
+                # The visual matcher consumes these precomputed reference
+                # features. Keeping them with each reference avoids rebuilding
+                # ORB descriptors every frame and fixes the old color-only path.
+                reference_feature_image = (
+                    _center_crops(image)[1]
+                    if "context" in reference_kind
+                    else image
+                )
+                reference_histogram = _hsv_histogram(reference_feature_image)
+                reference_descriptors = _orb_descriptors(reference_feature_image)
+                reference_background_luma, reference_background_saturation = (
+                    _background_signature(image)
+                )
+
+                detected_points, detected_hue, detected_center = (
+                    _detect_star_geometry(image)
+                )
+                if "context" in reference_kind and reference_star_points is None:
+                    reference_star_points = detected_points
+                if detected_reference_center is None:
+                    detected_reference_center = detected_center
+
+                if color_samples:
+                    center_hsv = [
+                        float(value)
+                        for value in np.median(
+                            np.asarray(color_samples, dtype=np.float32),
+                            axis=0,
+                        )
+                    ]
+                else:
+                    center_hsv = None
+                dominant_hue = (
+                    float(detected_hue)
+                    if detected_hue is not None
+                    else (
+                        float(center_hsv[0])
+                        if center_hsv is not None and len(center_hsv) >= 3
+                        else None
+                    )
+                )
+
                 references.append({
                     "kind": image_entry.get("kind", "unknown"),
                     "star_points": reference_star_points,
                     "center_color_samples": color_samples,
+                    "center_hsv": center_hsv,
+                    "dominant_hue": dominant_hue,
+                    "hist": reference_histogram,
+                    "descriptors": reference_descriptors,
+                    "background_luma": reference_background_luma,
+                    "background_saturation": reference_background_saturation,
                 })
 
 
