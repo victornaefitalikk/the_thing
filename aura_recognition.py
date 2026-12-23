@@ -309,6 +309,132 @@ def _spatial_gradient_similarity(
     )
 
 
+def _center_gradient_signature(
+    image: np.ndarray,
+    grid_size: int = 8,
+    inner_fraction: float = 0.36,
+    outer_fraction: float = 0.68,
+) -> dict | None:
+    """Describe the center star's spatial color gradient relative to its backdrop."""
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim != 3
+        or image.shape[2] < 3
+        or grid_size < 4
+    ):
+        return None
+
+    height, width = image.shape[:2]
+    minimum_side = min(height, width)
+    if minimum_side < 12:
+        return None
+
+    lab = cv2.cvtColor(image[:, :, :3], cv2.COLOR_RGB2LAB).astype(np.float32)
+    center_x, center_y = width // 2, height // 2
+    inner_side = max(8, int(round(minimum_side * inner_fraction)))
+    outer_side = max(inner_side + 4, int(round(minimum_side * outer_fraction)))
+    inner_half, outer_half = inner_side // 2, outer_side // 2
+    ix0, ix1 = max(0, center_x - inner_half), min(width, center_x + inner_half + 1)
+    iy0, iy1 = max(0, center_y - inner_half), min(height, center_y + inner_half + 1)
+    ox0, ox1 = max(0, center_x - outer_half), min(width, center_x + outer_half + 1)
+    oy0, oy1 = max(0, center_y - outer_half), min(height, center_y + outer_half + 1)
+
+    ring_mask = np.zeros((height, width), dtype=bool)
+    ring_mask[oy0:oy1, ox0:ox1] = True
+    ring_mask[iy0:iy1, ix0:ix1] = False
+    backdrop_pixels = lab[ring_mask]
+    if backdrop_pixels.size == 0:
+        return None
+    backdrop_lab = np.median(backdrop_pixels, axis=0)
+
+    patch_lab = lab[iy0:iy1, ix0:ix1]
+    delta = patch_lab - backdrop_lab.reshape(1, 1, 3)
+    magnitude = np.linalg.norm(delta, axis=2)
+    active = magnitude >= 10.0
+    coverage = float(np.mean(magnitude >= 12.0))
+    strength = float(np.percentile(magnitude, 85))
+    if np.count_nonzero(active) < 4:
+        active = magnitude >= 6.0
+
+    grid_lab = cv2.resize(
+        delta, (grid_size, grid_size), interpolation=cv2.INTER_AREA
+    ).astype(np.float32)
+    grid_magnitude = np.linalg.norm(grid_lab, axis=2)
+    active_grid = grid_magnitude >= 6.0
+    mean_delta = (
+        np.mean(grid_lab[active_grid], axis=0)
+        if np.count_nonzero(active_grid) >= 3
+        else np.mean(grid_lab.reshape(-1, 3), axis=0)
+    )
+
+    hsv_patch = cv2.cvtColor(
+        image[iy0:iy1, ix0:ix1, :3], cv2.COLOR_RGB2HSV
+    )
+    selected_hsv = hsv_patch[active]
+    center_hsv = (
+        [int(round(float(value))) for value in np.median(
+            selected_hsv.astype(np.float32), axis=0
+        )]
+        if selected_hsv.size else None
+    )
+    return {
+        "grid": grid_lab,
+        "mean_delta": np.asarray(mean_delta, dtype=np.float32),
+        "strength": strength,
+        "coverage": coverage,
+        "center_hsv": center_hsv,
+        "box": (ix0, iy0, ix1 - ix0, iy1 - iy0),
+    }
+
+
+def _center_gradient_similarity(
+    first: dict | None,
+    second: dict | None,
+) -> float | None:
+    """Compare star gradient layout, direction and palette independently."""
+    if not isinstance(first, dict) or not isinstance(second, dict):
+        return None
+    left, right = first.get("grid"), second.get("grid")
+    if (
+        not isinstance(left, np.ndarray)
+        or not isinstance(right, np.ndarray)
+        or left.shape != right.shape
+        or left.ndim != 3
+        or left.shape[2] != 3
+    ):
+        return None
+
+    pattern_score = _spatial_lab_similarity(left, right)
+    gradient_score = _spatial_gradient_similarity(left, right)
+    if pattern_score is None:
+        pattern_score = 0.5
+    if gradient_score is None:
+        gradient_score = 0.5
+
+    first_mean = np.asarray(first.get("mean_delta"), dtype=np.float32).reshape(-1)
+    second_mean = np.asarray(second.get("mean_delta"), dtype=np.float32).reshape(-1)
+    if first_mean.shape != (3,) or second_mean.shape != (3,):
+        palette_score = 0.5
+    else:
+        palette_distance = float(np.linalg.norm(first_mean - second_mean))
+        palette_score = float(np.exp(-palette_distance / 72.0))
+
+    first_strength = max(0.0, float(first.get("strength") or 0.0))
+    second_strength = max(0.0, float(second.get("strength") or 0.0))
+    strength_score = float(np.exp(
+        -abs(np.log((first_strength + 8.0) / (second_strength + 8.0))) * 0.30
+    ))
+    return float(np.clip(
+        0.40 * pattern_score
+        + 0.25 * gradient_score
+        + 0.25 * palette_score
+        + 0.10 * strength_score,
+        0.0,
+        1.0,
+    ))
+
+
 def _center_star_background_histograms(
     image: np.ndarray,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
@@ -376,11 +502,44 @@ def _recognition_worker_count(task_count: int) -> int:
     return min(task_count, 6, cpu_count - 1)
 
 
+def _resize_recognition_frame(
+    image: np.ndarray,
+    maximum_dimension: int = 420,
+) -> np.ndarray:
+    if (
+        not isinstance(image, np.ndarray)
+        or image.size == 0
+        or image.ndim not in (2, 3)
+    ):
+        return image
+    longest = max(image.shape[:2])
+    if longest <= maximum_dimension:
+        return image
+    scale = maximum_dimension / float(longest)
+    return cv2.resize(
+        image,
+        (
+            max(1, int(round(image.shape[1] * scale))),
+            max(1, int(round(image.shape[0] * scale))),
+        ),
+        interpolation=cv2.INTER_AREA,
+    )
+
+
 def _orb_descriptors(image: np.ndarray):
     if image is None or image.size == 0:
         return None
+    image = _resize_recognition_frame(image, maximum_dimension=420)
+    if image.ndim == 3 and image.shape[2] > 3:
+        image = image[:, :, :3]
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
-    orb = cv2.ORB_create(nfeatures=650, scaleFactor=1.2, nlevels=8)
+    orb = cv2.ORB_create(
+        nfeatures=500,
+        scaleFactor=1.2,
+        nlevels=7,
+        edgeThreshold=15,
+        fastThreshold=12,
+    )
     _keypoints, descriptors = orb.detectAndCompute(gray, None)
     return descriptors
 
@@ -994,6 +1153,9 @@ class AuraReferenceLibrary:
                 ).casefold()
                 reference_star_points = image_entry.get("star_points")
                 detected_reference_center = None
+                detected_points = None
+                detected_hue = None
+                detected_center = None
                 if "context" in reference_kind:
                     # Full-frame references often contain a centered star but
                     # very little texture (for example, a star on a dark sky).
@@ -1002,9 +1164,10 @@ class AuraReferenceLibrary:
                     # few feature correspondences.
                     (
                         detected_points,
-                        _detected_hue,
-                        detected_reference_center,
+                        detected_hue,
+                        detected_center,
                     ) = _detect_star_geometry(image)
+                    detected_reference_center = detected_center
                     if reference_star_points is None:
                         reference_star_points = detected_points
 
@@ -1047,14 +1210,24 @@ class AuraReferenceLibrary:
                 reference_star_histogram, reference_background_ring_histogram = (
                     _center_star_background_histograms(image)
                 )
+                reference_center_gradient = _center_gradient_signature(image)
                 reference_descriptors = _orb_descriptors(reference_feature_image)
                 reference_background_luma, reference_background_saturation = (
                     _background_signature(image)
                 )
 
-                detected_points, detected_hue, detected_center = (
-                    _detect_star_geometry(image)
-                )
+                if (
+                    detected_points is None
+                    or detected_hue is None
+                    or detected_center is None
+                ):
+                    extra_points, extra_hue, extra_center = _detect_star_geometry(image)
+                    if detected_points is None:
+                        detected_points = extra_points
+                    if detected_hue is None:
+                        detected_hue = extra_hue
+                    if detected_center is None:
+                        detected_center = extra_center
                 if reference_star_points is None:
                     reference_star_points = detected_points
                 if detected_reference_center is None:
@@ -1088,6 +1261,7 @@ class AuraReferenceLibrary:
                     "dominant_hue": dominant_hue,
                     "hist": reference_histogram,
                     "star_hist": reference_star_histogram,
+                    "center_gradient": reference_center_gradient,
                     "background_ring_hist": reference_background_ring_histogram,
                     "context_hist": (
                         reference_histogram
@@ -1125,20 +1299,31 @@ class AuraReferenceLibrary:
             self.error = "Aura catalog has no readable reference images"
 
     def _frame_signature(self, frame: np.ndarray) -> dict:
-        crops = _center_crops(frame)
-        context_image = _context_crop(frame)
+        # Match the reference loader's 420px working size. Full-resolution
+        # 1080p/4K frames were rebuilding identical features at far higher cost.
+        analysis_frame = _resize_recognition_frame(frame, maximum_dimension=420)
+        crops = _center_crops(analysis_frame)
+        context_image = _context_crop(analysis_frame)
+
         crop_features = []
-        for crop in crops:
+        for index, crop in enumerate(crops):
             crop_features.append({
                 "hist": _hsv_histogram(crop),
-                "descriptors": _orb_descriptors(crop),
+                # Only the middle crop is used by non-context references.
+                "descriptors": (
+                    _orb_descriptors(crop) if index == 1 else None
+                ),
             })
+
         star_histogram, background_ring_histogram = (
-            _center_star_background_histograms(frame)
+            _center_star_background_histograms(analysis_frame)
         )
-        star_points, star_hue, center_hsv = _detect_star_geometry(frame)
+        center_gradient = _center_gradient_signature(analysis_frame)
+        star_points, star_hue, center_hsv = _detect_star_geometry(
+            analysis_frame
+        )
         observed_center_samples = _center_color_samples(
-            frame, fractions=(0.025, 0.04, 0.06), center=(0.5, 0.5)
+            analysis_frame, fractions=(0.025, 0.04, 0.06), center=(0.5, 0.5)
         )
         visible_center_samples = [
             sample for sample in observed_center_samples
@@ -1147,10 +1332,15 @@ class AuraReferenceLibrary:
         ]
         if center_hsv is None and visible_center_samples:
             center_hsv = visible_center_samples[len(visible_center_samples) // 2]
+        if center_hsv is None and center_gradient is not None:
+            center_hsv = center_gradient.get("center_hsv")
         if star_hue is None and center_hsv is not None:
             star_hue = float(center_hsv[0])
-        center_contrast = _center_context_contrast(frame)
-        background_luma, background_saturation = _background_signature(frame)
+
+        center_contrast = _center_context_contrast(analysis_frame)
+        background_luma, background_saturation = _background_signature(
+            analysis_frame
+        )
         return {
             "crops": crop_features,
             "context_hist": _hsv_histogram(context_image),
@@ -1158,6 +1348,15 @@ class AuraReferenceLibrary:
             "center_hist": crop_features[1]["hist"],
             "context_descriptors": _orb_descriptors(context_image),
             "star_hist": star_histogram,
+            "center_gradient": center_gradient,
+            "center_gradient_strength": (
+                float(center_gradient.get("strength") or 0.0)
+                if center_gradient is not None else 0.0
+            ),
+            "center_gradient_coverage": (
+                float(center_gradient.get("coverage") or 0.0)
+                if center_gradient is not None else 0.0
+            ),
             "background_ring_hist": background_ring_histogram,
             "spatial_lab": _spatial_lab_signature(context_image),
             "star_points": star_points,
@@ -1249,20 +1448,24 @@ class AuraReferenceLibrary:
         gradient_score = _spatial_gradient_similarity(
             signature.get("spatial_lab"), reference.get("spatial_lab")
         )
+        center_gradient_score = _center_gradient_similarity(
+            signature.get("center_gradient"),
+            reference.get("center_gradient"),
+        )
         if spatial_score is None:
             spatial_score = 0.5
         if gradient_score is None:
             gradient_score = 0.5
+        if center_gradient_score is None:
+            center_gradient_score = 0.5
 
-        # A single HSV histogram cannot tell whether the same colors are
-        # arranged left-to-right, center-to-edge, or as a vivid gradient.
-        # Keep the broad palette, but make regional Lab color and gradient
-        # structure substantial parts of the comparison.
+        # Compare the star itself separately from the full-scene gradient.
         regional_star_score = (
-            0.40 * color_score
-            + 0.18 * star_hist_score
-            + 0.27 * spatial_score
-            + 0.15 * gradient_score
+            0.34 * color_score
+            + 0.15 * star_hist_score
+            + 0.18 * spatial_score
+            + 0.11 * gradient_score
+            + 0.22 * center_gradient_score
         )
         background_score = (
             0.58 * background_level_score + 0.42 * background_ring_score
@@ -1316,6 +1519,12 @@ class AuraReferenceLibrary:
         )
         if center_color_score is not None:
             star_features.append(center_color_score)
+        center_gradient_score = _center_gradient_similarity(
+            signature.get("center_gradient"),
+            reference.get("center_gradient"),
+        )
+        if center_gradient_score is not None:
+            star_features.append(center_gradient_score)
         star_score = float(np.mean(star_features)) if star_features else 0.5
 
         reference_kind = str(reference.get("kind", "")).lower()
@@ -1706,24 +1915,39 @@ class AuraReferenceLibrary:
             if signature.get("star_points") is not None
         )
         minimum_geometry_votes = max(2, int(math.ceil(len(signatures) * 0.20)))
+        center_gradient_votes = sum(
+            1 for signature in signatures
+            if (
+                float(signature.get("center_gradient_strength") or 0.0) >= 12.0
+                and float(signature.get("center_gradient_coverage") or 0.0) >= 0.035
+            )
+        )
         center_presence_votes = sum(
             1 for signature in signatures
             if (
                 signature.get("center_hsv") is not None
-                and float(signature.get("center_contrast") or 0.0) >= 42.0
+                and (
+                    float(signature.get("center_contrast") or 0.0) >= 24.0
+                    or (
+                        float(signature.get("center_gradient_strength") or 0.0) >= 12.0
+                        and float(signature.get("center_gradient_coverage") or 0.0) >= 0.035
+                    )
+                )
             )
         )
-        minimum_center_votes = max(2, int(math.ceil(len(signatures) * 0.60)))
+        minimum_center_votes = max(2, int(math.ceil(len(signatures) * 0.50)))
         required_votes = max(3, int(math.ceil(len(per_frame) * 0.50)))
 
         rejection_reasons = []
         if (
             winning_has_star_reference
             and geometry_votes < minimum_geometry_votes
+            and center_gradient_votes < minimum_geometry_votes
         ):
             rejection_reasons.append(
                 f"star geometry appeared in {geometry_votes}/{len(signatures)} "
-                f"frames (need {minimum_geometry_votes})"
+                f"frames and gradient evidence in {center_gradient_votes}/"
+                f"{len(signatures)} frames (need {minimum_geometry_votes})"
             )
         if (
             not winning_has_context
@@ -1767,6 +1991,7 @@ class AuraReferenceLibrary:
                 "required_votes": required_votes,
                 "stability": stability,
                 "geometry_votes": geometry_votes,
+                "center_gradient_votes": center_gradient_votes,
                 "center_presence_votes": center_presence_votes,
                 "thresholds": {
                     "average_score": 0.54,
